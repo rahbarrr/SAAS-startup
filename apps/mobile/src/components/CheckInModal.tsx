@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React from "react";
 import {
   ActivityIndicator,
   Modal,
@@ -40,10 +40,10 @@ export function CheckInModal({
   const accuracy = currentCoords?.accuracyMeters;
   const isAccuracyPoor = accuracy !== null && accuracy !== undefined && accuracy > 50;
   const isOutside = distanceMeters !== null && distanceMeters > 150;
-  const hasCoords = currentCoords?.latitude !== null && currentCoords?.longitude !== null;
+  const hasCoords = currentCoords?.latitude != null && currentCoords?.longitude != null;
 
   return (
-    <Modal visible={visible} transparent animationType="slide">
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onCancel}>
       <View style={styles.overlay}>
         <View style={styles.modalCard}>
           <Text style={styles.title}>GPS Visit Check-in</Text>
@@ -107,8 +107,8 @@ export function CheckInModal({
           {!hasCoords && (
             <View style={styles.alertBanner}>
               <Text style={styles.alertText}>
-                Notice: Device location unavailable. Offline check-in will be marked
-                pending verification.
+                Device location is unavailable. Retry GPS or submit for review if your
+                organization permits it.
               </Text>
             </View>
           )}

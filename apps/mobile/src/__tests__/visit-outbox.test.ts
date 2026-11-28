@@ -1,0 +1,83 @@
+import { describe, expect, it, vi } from "vitest";
+import { FieldTrackMobileApiClient, MobileRequestError } from "../services/api";
+import { syncVisitOperations, visitRetryDelay } from "../services/visitOutbox";
+
+const { db } = vi.hoisted(() => ({
+  db: { getAllAsync: vi.fn(), getFirstAsync: vi.fn(), runAsync: vi.fn() },
+}));
+vi.mock("../services/visitDrafts", () => ({ getDatabase: async () => db }));
+vi.mock("@react-native-community/netinfo", () => ({default: {fetch: async () => ({isConnected: true})}}));
+vi.mock("expo/fetch", () => ({ fetch: vi.fn() }));
+vi.mock("../services/pendingEvidence", () => ({}));
+vi.mock("expo-secure-store", () => ({}));
+
+describe("visit outbox", () => {
+  it("retries transient errors with capped attempts and leaves validation errors for review", () => {
+    expect(visitRetryDelay(new TypeError("offline"), 1)).toBe(2_000);
+    expect(visitRetryDelay(new MobileRequestError("rate limited", 429), 4)).toBe(16_000);
+    expect(visitRetryDelay(new TypeError("offline"), 5)).toBeNull();
+    expect(visitRetryDelay(new MobileRequestError("required answer", 400), 1)).toBeNull();
+  });
+
+  it("deduplicates concurrent drains and preserves the operation order across an offline failure", async () => {
+    const client = new FieldTrackMobileApiClient({
+      baseUrl: "https://fieldtrack.example",
+      authToken: "test-token",
+      orgId: "org",
+    });
+    const checkIn = vi
+      .spyOn(client, "manualCheckIn")
+      .mockRejectedValueOnce(new TypeError("offline"));
+    const checkout = vi.spyOn(client, "manualCheckOut").mockResolvedValue(undefined);
+    const operations = [
+      {
+        id: "in",
+        trip_id: "trip",
+        payload: JSON.stringify({
+          kind: "check-in",
+          params: { tripStopId: "stop", idempotencyKey: "checkin:stop" },
+        }),
+        attempts: 0,
+        next_attempt: 0,
+        failure: null,
+      },
+      {
+        id: "out",
+        trip_id: "trip",
+        payload: JSON.stringify({
+          kind: "check-out",
+          params: { visitId: "local:stop", idempotencyKey: "checkout:visit" },
+        }),
+        attempts: 0,
+        next_attempt: 0,
+        failure: null,
+      },
+    ];
+    db.getAllAsync.mockResolvedValue(operations);
+    const first = syncVisitOperations("test-scope", client);
+    expect(syncVisitOperations("test-scope", client)).toBe(first);
+    await first;
+    expect(checkIn).toHaveBeenCalledTimes(1);
+    expect(checkout).not.toHaveBeenCalled();
+    expect(db.runAsync).toHaveBeenCalledWith(
+      expect.stringContaining("UPDATE visit_outbox"),
+      1,
+      expect.any(Number),
+      null,
+      "test-scope",
+      "in"
+    );
+    db.getFirstAsync.mockResolvedValueOnce({server_id: "visit"});
+    checkIn.mockResolvedValueOnce({ visitId: "visit" });
+    await syncVisitOperations("test-scope", client);
+    expect(checkout).toHaveBeenCalledExactlyOnceWith({
+      visitId: "visit",
+      idempotencyKey: "checkout:visit",
+    });
+    expect(db.runAsync).toHaveBeenCalledWith(
+      expect.stringContaining("DELETE FROM visit_outbox"),
+      "test-scope",
+      "out"
+    );
+  });
+});

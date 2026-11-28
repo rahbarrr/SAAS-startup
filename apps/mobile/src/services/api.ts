@@ -21,7 +21,7 @@ interface RawTripStopRecord {
   status: "planned" | "visited" | "skipped";
 }
 
-interface RawTripDetailResponse {
+export interface RawTripDetailResponse {
   trip: {
     id: string;
     orgId: string;
@@ -30,9 +30,19 @@ interface RawTripDetailResponse {
     startDate: string;
     endDate: string;
     purpose: string;
+    startLocation?: string | null;
+    destinationCity?: string | null;
+    submittedAt?: string | null;
+    decisionNote?: string | null;
     status: MobileTripSummary["status"];
   };
   stops: RawTripStopRecord[];
+  auditEvents?: Array<{
+    id: string;
+    eventType: string;
+    createdAt: string;
+    note?: string | null;
+  }>;
 }
 
 interface RawStoreRecord {
@@ -42,6 +52,49 @@ interface RawStoreRecord {
   city: string;
   latitude: number | null;
   longitude: number | null;
+}
+
+export interface MobileVisitSummary {
+  id: string;
+  tripStopId: string;
+  checkedInAt: string | null;
+  checkedOutAt: string | null;
+  status: "in_progress" | "submitted" | "reviewed";
+  notes: string;
+}
+
+export interface MobileChecklistItem {
+  id: string;
+  questionKey: string;
+  label: string;
+  answerType: "boolean" | "text" | "number" | "select";
+  answerValue: boolean | string | number | null;
+  completedAt: string | null;
+  required: boolean;
+  flagged: boolean;
+  answerText: string | null;
+}
+
+export interface MobileVisitDetail {
+  visit: MobileVisitSummary;
+  checklistItems: MobileChecklistItem[];
+  evidence: { id: string }[];
+}
+
+export interface MobileNotification {
+  auditEventId: string;
+  title: string;
+  message: string;
+  isRead: boolean;
+}
+
+export class MobileRequestError extends Error {
+  constructor(
+    message: string,
+    readonly status: number
+  ) {
+    super(message);
+  }
 }
 
 export class FieldTrackMobileApiClient {
@@ -167,6 +220,140 @@ export class FieldTrackMobileApiClient {
     }
 
     return (body?.data ?? []) as MobileTripSummary[];
+  }
+
+  private async request<T>(
+    path: string,
+    body?: object,
+    method = body === undefined ? "GET" : "POST"
+  ): Promise<T> {
+    const response = await fetch(
+      `${this.config.baseUrl}/api/orgs/${this.config.orgId}/${path}`,
+      {
+        method,
+        headers: this.getAuthHeaders(),
+        body: body === undefined ? undefined : JSON.stringify(body),
+      }
+    );
+    const result = await response.json();
+    if (!response.ok) {
+      throw new MobileRequestError(
+        result?.error?.message ?? `FieldTrack request failed (${response.status})`,
+        response.status
+      );
+    }
+    return result.data as T;
+  }
+
+  listNotifications() {
+    return this.request<{ items: MobileNotification[] }>(
+      "notifications?onlyUnread=true&limit=5"
+    );
+  }
+
+  markNotificationRead(auditEventId: string) {
+    return this.request("notifications", { auditEventId });
+  }
+
+  listVisits(employeeUserId: string, status?: "in_progress") {
+    const query = new URLSearchParams({ employeeUserId, limit: "50" });
+    if (status) query.set("status", status);
+    return this.request<MobileVisitSummary[]>(`visits?${query}`);
+  }
+
+  getVisit(visitId: string) {
+    return this.request<MobileVisitDetail>(`visits/${visitId}`);
+  }
+
+  saveChecklistAnswer(
+    visitId: string,
+    item: MobileChecklistItem,
+    answerValue: MobileChecklistItem["answerValue"]
+  ) {
+    return this.request<MobileVisitDetail>(
+      `visits/${visitId}`,
+      {
+        checklistItems: [
+          {
+            questionKey: item.questionKey,
+            label: item.label,
+            answerType: item.answerType,
+            required: item.required,
+            flagged: item.flagged,
+            answerValue,
+            completed: answerValue !== null && answerValue !== "",
+          },
+        ],
+      },
+      "PATCH"
+    );
+  }
+
+  requestEvidenceUpload(visitId: string, fileSize: number, originalFileName: string, fileType: "application/pdf" | "image/jpeg" = "application/pdf") {
+    return this.request<{ signedUploadUrl: string; storagePath: string }>(
+      `visits/${visitId}/evidence`,
+      { fileType, fileSize, originalFileName }
+    );
+  }
+
+  confirmEvidenceUpload(
+    visitId: string,
+    input: {
+      storagePath: string;
+      fileSize: number;
+      caption: string;
+      fileType?: "application/pdf" | "image/jpeg";
+      idempotencyKey: string;
+    }
+  ) {
+    return this.request(`visits/${visitId}/evidence?action=confirm`, {
+      ...input,
+      fileType: input.fileType ?? "application/pdf",
+    });
+  }
+
+  listStores() {
+    return this.request<RawStoreRecord[]>("stores?limit=100");
+  }
+
+  saveTripDraft(
+    input: {
+      title: string;
+      purpose: string;
+      startDate: string;
+      endDate: string;
+      stops: Array<{ storeId: string; sequenceNumber: number }>;
+      startLocation?: string;
+      destinationCity?: string;
+    },
+    tripId?: string
+  ) {
+    return this.request<RawTripDetailResponse>(
+      tripId ? `trips/${tripId}` : "trips",
+      input,
+      tripId ? "PATCH" : "POST"
+    );
+  }
+
+  getTripReview(tripId: string) {
+    return this.request<RawTripDetailResponse>(`trips/${tripId}`);
+  }
+
+  submitTrip(tripId: string) {
+    return this.request(`trips/${tripId}/submit`, {});
+  }
+
+  decideTrip(
+    tripId: string,
+    decision: "approved" | "rejected" | "changes_requested",
+    note: string,
+    expectedSubmittedAt?: string | null
+  ) {
+    return this.request(`trips/${tripId}/decision`, {
+      decision,
+      note,
+      expectedSubmittedAt: expectedSubmittedAt ?? undefined,
+    });
   }
 
   /**
@@ -333,10 +520,16 @@ export class FieldTrackMobileApiClient {
 
     const body = await response.json();
     if (!response.ok) {
-      throw new Error(body?.error?.message ?? `Check-in failed (${response.status})`);
+      throw new MobileRequestError(
+        body?.error?.message ?? `Check-in failed (${response.status})`,
+        response.status
+      );
     }
 
-    return { visitId: body?.data?.visit?.id };
+    const visitId = body?.data?.visit?.id;
+    if (typeof visitId !== "string")
+      throw new Error("Check-in response is missing the visit ID.");
+    return { visitId };
   }
 
   /**
@@ -375,7 +568,10 @@ export class FieldTrackMobileApiClient {
 
     if (!response.ok) {
       const body = await response.json();
-      throw new Error(body?.error?.message ?? `Check-out failed (${response.status})`);
+      throw new MobileRequestError(
+        body?.error?.message ?? `Check-out failed (${response.status})`,
+        response.status
+      );
     }
   }
 
@@ -456,8 +652,9 @@ export class FieldTrackMobileApiClient {
 
     if (!response.ok) {
       const body = await response.json();
-      throw new Error(
-        body?.error?.message ?? `Failed to send location update (${response.status})`
+      throw new MobileRequestError(
+        body?.error?.message ?? `Failed to send location update (${response.status})`,
+        response.status
       );
     }
   }

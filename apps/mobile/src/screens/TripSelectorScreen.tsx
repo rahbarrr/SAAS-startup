@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  Button,
   FlatList,
   StyleSheet,
   Text,
@@ -10,6 +11,7 @@ import {
 } from "react-native";
 import { FieldTrackMobileApiClient } from "../services/api";
 import { MobileAuthService } from "../services/auth";
+import { TripRequestScreen } from "./TripRequestScreen";
 import { MOBILE_THEME } from "../theme";
 import type { MobileAuthSession, MobileTrip, MobileTripSummary } from "../types";
 
@@ -40,6 +42,23 @@ export function TripSelectorScreen({
   const activeOrgId =
     session.activeOrgId ?? session.organizations[0]?.organization.id ?? null;
 
+  const [request, setRequest] = useState<{ tripId?: string } | null>(null);
+  const role = session.organizations.find(
+    (item) => item.organization.id === activeOrgId
+  )?.role;
+  const canReview = role === "admin" || role === "manager";
+  const reviewClient = useMemo(
+    () =>
+      activeOrgId
+        ? new FieldTrackMobileApiClient({
+            baseUrl: session.baseUrl,
+            authToken: session.accessToken,
+            orgId: activeOrgId,
+          })
+        : null,
+    [activeOrgId, session.accessToken, session.baseUrl]
+  );
+
   const loadTrips = useCallback(async () => {
     setIsLoading(true);
     setErrorMessage(null);
@@ -66,7 +85,7 @@ export function TripSelectorScreen({
       });
 
       const allUserTrips = await client.listTrips({
-        ownerUserId: session.user.id,
+        ownerUserId: canReview ? undefined : session.user.id,
         limit: 50,
       });
       setTrips(allUserTrips);
@@ -75,7 +94,7 @@ export function TripSelectorScreen({
     } finally {
       setIsLoading(false);
     }
-  }, [activeOrgId, onSessionUpdated, session]);
+  }, [activeOrgId, canReview, onSessionUpdated, session]);
 
   useEffect(() => {
     loadTrips();
@@ -174,10 +193,25 @@ export function TripSelectorScreen({
     }
   };
 
+  if (request && reviewClient) {
+    return (
+      <TripRequestScreen
+        client={reviewClient}
+        tripId={request.tripId}
+        userId={session.user.id}
+        canReview={canReview}
+        onClose={() => {
+          setRequest(null);
+          void loadTrips();
+        }}
+      />
+    );
+  }
+
   const executableTrips = trips.filter(
-    (t) =>
-      (t.status === "approved" || t.status === "in_progress") &&
-      t.ownerUserId === session.user.id
+    (item) =>
+      item.ownerUserId === session.user.id &&
+      (item.status === "approved" || item.status === "in_progress")
   );
   const pendingOrDraftCount = trips.filter(
     (t) =>
@@ -355,9 +389,7 @@ export function TripSelectorScreen({
       </View>
 
       <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>
-          Authorized Trips ({executableTrips.length})
-        </Text>
+        <Text style={styles.sectionTitle}>Trips ({trips.length})</Text>
         <TouchableOpacity
           style={styles.refreshBtn}
           onPress={loadTrips}
@@ -378,14 +410,15 @@ export function TripSelectorScreen({
         </View>
       ) : null}
 
+      {activeOrgId && <Button title="New trip request" onPress={() => setRequest({})} />}
       {isLoading ? (
         <View style={styles.centeredState}>
           <ActivityIndicator size="large" color="#0284c7" />
           <Text style={styles.stateText}>Loading your field trips…</Text>
         </View>
-      ) : executableTrips.length === 0 ? (
+      ) : trips.length === 0 ? (
         <View style={styles.emptyCard}>
-          <Text style={styles.emptyTitle}>No Approved or In-Progress Trips Found</Text>
+          <Text style={styles.emptyTitle}>No trips found</Text>
           <Text style={styles.emptySubtitle}>
             To start smart store geofencing, create a trip with store stops in FieldTrack
             and have a manager approve it. Once approved, tap Refresh above.
@@ -393,7 +426,7 @@ export function TripSelectorScreen({
         </View>
       ) : (
         <FlatList
-          data={executableTrips}
+          data={trips}
           keyExtractor={(item) => item.id}
           contentContainerStyle={styles.listContent}
           renderItem={({ item }) => {
@@ -425,7 +458,16 @@ export function TripSelectorScreen({
 
                 <TouchableOpacity
                   style={styles.selectTripBtn}
-                  onPress={() => handleOpenTrip(item)}
+                  onPress={() => {
+                    if (
+                      item.ownerUserId === session.user.id &&
+                      (item.status === "approved" || item.status === "in_progress")
+                    ) {
+                      void handleOpenTrip(item);
+                    } else {
+                      setRequest({ tripId: item.id });
+                    }
+                  }}
                   disabled={loadingTripId !== null}
                 >
                   <Text style={styles.selectTripBtnText}>

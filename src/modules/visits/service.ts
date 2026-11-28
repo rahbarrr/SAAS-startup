@@ -219,17 +219,6 @@ export async function checkInStopForOrg(params: {
     );
   }
 
-  if (
-    stopContext.trip.status !== "approved" &&
-    stopContext.trip.status !== "in_progress"
-  ) {
-    throw new AppError(
-      "CONFLICT",
-      `Cannot check in to a stop unless its parent trip is approved (current trip status: '${stopContext.trip.status}')`,
-      409
-    );
-  }
-
   const existingForStop = await params.visitsRepository.getVisitByTripStopId(
     context.orgId,
     input.tripStopId
@@ -266,6 +255,17 @@ export async function checkInStopForOrg(params: {
     throw new AppError(
       "CONFLICT",
       "You already have an active store visit in progress. Please check out of your current stop before checking into another stop.",
+      409
+    );
+  }
+
+  if (
+    stopContext.trip.status !== "approved" &&
+    stopContext.trip.status !== "in_progress"
+  ) {
+    throw new AppError(
+      "CONFLICT",
+      `Cannot check in to a stop unless its parent trip is approved (current trip status: '${stopContext.trip.status}')`,
       409
     );
   }
@@ -718,7 +718,7 @@ export async function checkOutVisitForOrg(params: {
 
   // Safe idempotent retry if the visit was already checked out with the same idempotencyKey
   if (
-    existing.visit.status === "submitted" &&
+    (existing.visit.status === "submitted" || existing.visit.status === "reviewed") &&
     input.idempotencyKey &&
     existing.visit.checkOutIdempotencyKey === input.idempotencyKey
   ) {

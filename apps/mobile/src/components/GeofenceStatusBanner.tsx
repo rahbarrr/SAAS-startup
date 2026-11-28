@@ -22,7 +22,7 @@ export function GeofenceStatusBanner({
     return (
       <View style={[styles.banner, styles.bannerInactive]}>
         <View style={styles.textContainer}>
-          <Text style={styles.title}>Automatic Geofencing Disabled</Text>
+          <Text style={styles.title}>Nearby Store Prompts Disabled</Text>
           <Text style={styles.description}>
             Consent not provided. Using manual check-in &amp; check-out.
           </Text>
@@ -64,7 +64,7 @@ export function GeofenceStatusBanner({
             ● Active Trip Geofencing ({monitoredRegionsCount} Stops)
           </Text>
           <Text style={styles.description}>
-            Hands-free check-in enabled (120m radius around planned stops).
+            Nearby store prompts enabled within 150 m of planned stops.
           </Text>
         </View>
         <TouchableOpacity style={styles.revokeButton} onPress={onRevokeConsent}>

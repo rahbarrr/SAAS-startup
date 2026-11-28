@@ -228,7 +228,7 @@ export class EventQueueManager {
   }
 
   static async clearQueue(): Promise<void> {
-    const existing = [...this.inMemoryQueue];
+    const existing = [...(await this.getQueue())];
     this.inMemoryQueue = [];
     this.isLoaded = true;
     try {

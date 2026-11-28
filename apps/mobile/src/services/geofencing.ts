@@ -1,39 +1,17 @@
 import * as Location from "expo-location";
-import * as SecureStore from "expo-secure-store";
 import * as TaskManager from "expo-task-manager";
 import type { GeofenceRegion, MobileTrip, MobileTripStop } from "../types";
-import { FieldTrackMobileApiClient } from "./api";
-import { MobileAuthService } from "./auth";
 import { ConsentManager } from "./consent";
-import { EventQueueManager } from "./eventQueue";
 
 export const FIELDTRACK_GEOFENCE_TASK = "FIELDTRACK_BACKGROUND_GEOFENCE_TASK";
-export const DEFAULT_GEOFENCE_RADIUS_METERS = 120;
+export const DEFAULT_GEOFENCE_RADIUS_METERS = 150;
 export const MIN_GEOFENCE_RADIUS_METERS = 50;
 export const MAX_GEOFENCE_RADIUS_METERS = 500;
 export const MAX_CONCURRENT_REGIONS = 20;
 
-const ENTRY_TIMESTAMPS_STORAGE_KEY = "fieldtrack_geofence_entries_v1";
-
-export interface GeofenceServiceConfig {
-  radiusMeters?: number;
-  minDwellSeconds?: number;
-  onEventProcessed?: (event: {
-    eventType: "geofence_entry" | "geofence_exit";
-    tripStopId: string;
-    storeId: string;
-    dwellTimeSeconds: number | null;
-  }) => Promise<void> | void;
-}
-
-// Memory cache for active trip stops, entry dwell tracking, and oscillation protection
 let activeMonitoredTrip: MobileTrip | null = null;
-let lastEventTimestamps: Record<string, number> = {};
-let stopEntryTimestamps: Record<string, number> = {};
-let config: GeofenceServiceConfig = {
-  radiusMeters: DEFAULT_GEOFENCE_RADIUS_METERS,
-  minDwellSeconds: 30,
-};
+const promptedStops = new Set<string>();
+let arrivalListener: ((stop: MobileTripStop) => void) | undefined;
 
 /**
  * Calculates Haversine distance in meters between two WGS84 coordinates.
@@ -53,7 +31,7 @@ export function calculateDistanceMeters(
       Math.cos((lat2 * Math.PI) / 180) *
       Math.sin(dLon / 2) *
       Math.sin(dLon / 2);
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a)));
   return Math.round(earthRadiusMeters * c);
 }
 
@@ -87,32 +65,6 @@ export function buildRegionIdentifier(
   return `${tripId}:${tripStopId}:${storeId}`;
 }
 
-async function loadEntryTimestamps(): Promise<Record<string, number>> {
-  if (Object.keys(stopEntryTimestamps).length > 0) {
-    return stopEntryTimestamps;
-  }
-  try {
-    const raw = await SecureStore.getItemAsync(ENTRY_TIMESTAMPS_STORAGE_KEY);
-    if (raw) {
-      stopEntryTimestamps = JSON.parse(raw) as Record<string, number>;
-    }
-  } catch {
-    // Non-blocking
-  }
-  return stopEntryTimestamps;
-}
-
-async function persistEntryTimestamps(): Promise<void> {
-  try {
-    await SecureStore.setItemAsync(
-      ENTRY_TIMESTAMPS_STORAGE_KEY,
-      JSON.stringify(stopEntryTimestamps)
-    );
-  } catch {
-    // Non-blocking
-  }
-}
-
 export interface GeofenceTaskPayload {
   data?: {
     eventType?: Location.GeofencingEventType;
@@ -129,117 +81,60 @@ export async function handleGeofenceTaskEvent({
   data,
   error,
 }: GeofenceTaskPayload): Promise<void> {
-  if (error) {
-    console.warn("[FieldTrack Geofence Task] TaskManager error:", error.message);
-    return;
-  }
-
-  if (!data?.region?.identifier || data.eventType === undefined) {
-    return;
-  }
-
+  if (error || !data?.region?.identifier) return;
   const parsed = parseRegionIdentifier(data.region.identifier);
-  if (!parsed) {
+  const trip = activeMonitoredTrip;
+  if (!parsed || !trip || parsed.tripId !== trip.id) return;
+  const stop = trip.stops.find(
+    (item) =>
+      item.id === parsed.tripStopId &&
+      item.storeId === parsed.storeId &&
+      item.status === "planned"
+  );
+  if (!stop || stop.latitude === null || stop.longitude === null) return;
+  if (data.eventType === Location.GeofencingEventType.Exit) {
+    promptedStops.delete(stop.id);
     return;
   }
-
-  // Verify employee consent and permissions are still valid
-  const isAuthorized = await ConsentManager.isGeofencingAuthorized();
-  if (!isAuthorized) {
-    console.warn(
-      "[FieldTrack Geofence Task] Event ignored: consent not granted or revoked."
-    );
+  if (
+    data.eventType !== Location.GeofencingEventType.Enter ||
+    promptedStops.has(stop.id) ||
+    !arrivalListener
+  )
+    return;
+  if (!(await ConsentManager.isGeofencingAuthorized())) {
     await GeofenceManager.stopGeofencing();
     return;
   }
-
-  const isEntry = data.eventType === Location.GeofencingEventType.Enter;
-  const isExit = data.eventType === Location.GeofencingEventType.Exit;
-
-  if (!isEntry && !isExit) {
+  const position = await Location.getLastKnownPositionAsync({ maxAge: 30_000 }).catch(
+    () => null
+  );
+  const point = position?.coords;
+  if (
+    !point ||
+    point.accuracy === null ||
+    !Number.isFinite(point.accuracy) ||
+    point.accuracy < 0 ||
+    point.accuracy > 50 ||
+    !Number.isFinite(point.latitude) ||
+    !Number.isFinite(point.longitude)
+  )
     return;
-  }
-
-  const eventType = isEntry ? "geofence_entry" : "geofence_exit";
-  const cacheKey = `${parsed.tripStopId}:${eventType}`;
-  const now = Date.now();
-
-  // Hysteresis & anti-oscillation: ignore rapid duplicate events within 15 seconds
-  const lastTimestamp = lastEventTimestamps[cacheKey] ?? 0;
-  if (now - lastTimestamp < 15_000) {
+  const distance = calculateDistanceMeters(
+    point.latitude,
+    point.longitude,
+    stop.latitude,
+    stop.longitude
+  );
+  if (
+    distance > DEFAULT_GEOFENCE_RADIUS_METERS ||
+    activeMonitoredTrip?.id !== trip.id ||
+    promptedStops.has(stop.id)
+  )
     return;
-  }
-  lastEventTimestamps[cacheKey] = now;
-
-  // Track entry timestamp and compute dwell time on exit
-  await loadEntryTimestamps();
-  let dwellTimeSeconds: number | null = null;
-  if (isEntry) {
-    stopEntryTimestamps[parsed.tripStopId] = now;
-    await persistEntryTimestamps();
-  } else {
-    const entryMs = stopEntryTimestamps[parsed.tripStopId];
-    if (entryMs !== undefined && now >= entryMs) {
-      dwellTimeSeconds = Math.round((now - entryMs) / 1000);
-      delete stopEntryTimestamps[parsed.tripStopId];
-      await persistEntryTimestamps();
-    }
-  }
-
-  // Capture device coordinates at the time of the event
-  let currentLat = data.region.latitude ?? 0;
-  let currentLng = data.region.longitude ?? 0;
-  let currentAccuracy: number | null = null;
-
-  try {
-    const position = await Location.getLastKnownPositionAsync();
-    if (position?.coords) {
-      currentLat = position.coords.latitude;
-      currentLng = position.coords.longitude;
-      currentAccuracy = position.coords.accuracy ?? null;
-    }
-  } catch {
-    // Fall back to region center
-  }
-
-  const recordedIso = new Date(now).toISOString();
-
-  // Enqueue event for offline resilience and chronological sync
-  await EventQueueManager.enqueueEvent({
-    eventType,
-    tripId: parsed.tripId,
-    tripStopId: parsed.tripStopId,
-    storeId: parsed.storeId,
-    latitude: currentLat,
-    longitude: currentLng,
-    accuracyMeters: currentAccuracy,
-    geofenceRadiusMeters:
-      data.region.radius ?? config.radiusMeters ?? DEFAULT_GEOFENCE_RADIUS_METERS,
-    dwellTimeSeconds,
-    deviceRecordedAt: recordedIso,
-  });
-
-  if (config.onEventProcessed) {
-    await config.onEventProcessed({
-      eventType,
-      tripStopId: parsed.tripStopId,
-      storeId: parsed.storeId,
-      dwellTimeSeconds,
-    });
-  } else {
-    try {
-      const savedSession = await MobileAuthService.getSavedSession();
-      if (savedSession?.activeOrgId) {
-        const client = new FieldTrackMobileApiClient({
-          baseUrl: savedSession.baseUrl,
-          authToken: savedSession.accessToken,
-          orgId: savedSession.activeOrgId,
-        });
-        await EventQueueManager.syncPendingEvents((evt) => client.sendGeofenceEvent(evt));
-      }
-    } catch {
-      // Non-blocking: event remains persisted in SecureStore for subsequent sync
-    }
+  if (arrivalListener) {
+    promptedStops.add(stop.id);
+    arrivalListener(stop);
   }
 }
 
@@ -255,17 +150,11 @@ ConsentManager.onConsentRevoked(async () => {
 });
 
 export class GeofenceManager {
-  /**
-   * Configures geofence parameters.
-   */
-  static configure(newConfig: Partial<GeofenceServiceConfig>): void {
-    config = { ...config, ...newConfig };
-    if (config.radiusMeters) {
-      config.radiusMeters = Math.max(
-        MIN_GEOFENCE_RADIUS_METERS,
-        Math.min(MAX_GEOFENCE_RADIUS_METERS, config.radiusMeters)
-      );
-    }
+  static subscribeToArrival(listener: (stop: MobileTripStop) => void): () => void {
+    arrivalListener = listener;
+    return () => {
+      if (arrivalListener === listener) arrivalListener = undefined;
+    };
   }
 
   /**
@@ -332,60 +221,25 @@ export class GeofenceManager {
       };
     }
 
-    const baseRadius = config.radiusMeters ?? DEFAULT_GEOFENCE_RADIUS_METERS;
-    const overlappingRegionWarnings: string[] = [];
-
-    // Compute per-stop radius, shrinking if two stops have overlapping geofence boundaries
-    const radii = validStops.map(() => baseRadius);
-    for (let i = 0; i < validStops.length; i++) {
-      for (let j = i + 1; j < validStops.length; j++) {
-        const stopA = validStops[i];
-        const stopB = validStops[j];
-        if (!stopA || !stopB) continue;
-
-        const dist = calculateDistanceMeters(
-          stopA.latitude as number,
-          stopA.longitude as number,
-          stopB.latitude as number,
-          stopB.longitude as number
-        );
-
-        const combinedRadius = (radii[i] ?? baseRadius) + (radii[j] ?? baseRadius);
-        if (dist < combinedRadius) {
-          const adjusted = Math.max(
-            MIN_GEOFENCE_RADIUS_METERS,
-            Math.floor(Math.max(0, dist - 10) / 2)
-          );
-          radii[i] = Math.min(radii[i] ?? baseRadius, adjusted);
-          radii[j] = Math.min(radii[j] ?? baseRadius, adjusted);
-          overlappingRegionWarnings.push(
-            `Stops '${stopA.storeName}' and '${stopB.storeName}' are ${dist}m apart; adjusted geofence radius to ${adjusted}m to reduce overlap.`
-          );
-        }
-      }
-    }
-
-    const regions: GeofenceRegion[] = validStops.map(
-      (stop: MobileTripStop, idx: number) => ({
-        identifier: buildRegionIdentifier(trip.id, stop.id, stop.storeId),
-        latitude: stop.latitude as number,
-        longitude: stop.longitude as number,
-        radius: radii[idx] ?? baseRadius,
-        notifyOnEnter: true,
-        notifyOnExit: true,
-      })
-    );
-
-    activeMonitoredTrip = trip;
+    const regions: GeofenceRegion[] = validStops.map((stop: MobileTripStop) => ({
+      identifier: buildRegionIdentifier(trip.id, stop.id, stop.storeId),
+      latitude: stop.latitude as number,
+      longitude: stop.longitude as number,
+      radius: DEFAULT_GEOFENCE_RADIUS_METERS,
+      notifyOnEnter: true,
+      notifyOnExit: true,
+    }));
 
     // Register with native OS geofencing provider via Expo Location
     await Location.startGeofencingAsync(FIELDTRACK_GEOFENCE_TASK, regions);
+    if (activeMonitoredTrip?.id !== trip.id) promptedStops.clear();
+    activeMonitoredTrip = trip;
 
     return {
       registeredCount: regions.length,
       regions,
       skippedUnconfiguredCount,
-      overlappingRegionWarnings,
+      overlappingRegionWarnings: [],
     };
   }
 
@@ -406,13 +260,7 @@ export class GeofenceManager {
     }
 
     activeMonitoredTrip = null;
-    lastEventTimestamps = {};
-    stopEntryTimestamps = {};
-    try {
-      await SecureStore.deleteItemAsync(ENTRY_TIMESTAMPS_STORAGE_KEY);
-    } catch {
-      // Non-blocking
-    }
+    promptedStops.clear();
   }
 
   /**

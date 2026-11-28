@@ -65,7 +65,7 @@ export function GeofenceConsentModal({
       if (!bgGranted) {
         Alert.alert(
           "Background Permission Optional",
-          "Without background location permission, automatic check-in when your phone screen is locked or in your pocket will be limited. You can still check in manually."
+          "You can still check in manually with foreground permissions."
         );
       }
 
@@ -87,7 +87,7 @@ export function GeofenceConsentModal({
       <View style={styles.modalOverlay}>
         <View style={styles.modalContainer}>
           <ScrollView contentContainerStyle={styles.scrollContent}>
-            <Text style={styles.title}>Automatic Visit Geofencing</Text>
+            <Text style={styles.title}>Nearby Store Prompts</Text>
 
             <View style={styles.infoBox}>
               <Text style={styles.infoTitle}>Privacy & Transparency Policy</Text>
@@ -97,13 +97,14 @@ export function GeofenceConsentModal({
                 trips.
               </Text>
               <Text style={styles.bulletPoint}>
-                • Only active trip stops (max 20) are monitored within a 120m radius.
+                • Only active trip stops (max 20) are monitored within a 150m radius.
               </Text>
               <Text style={styles.bulletPoint}>
-                • Monitoring stops automatically when your trip is completed or cancelled.
+                • Check-in always requires your confirmation.
               </Text>
               <Text style={styles.bulletPoint}>
-                • Continuous all-day breadcrumbs or off-shift tracking are never recorded.
+                • If you turn on live tracking during a trip, FieldTrack shares location
+                updates with authorized managers.
               </Text>
               <Text style={styles.bulletPoint}>
                 • You can revoke consent at any time and switch to manual check-in.
@@ -112,7 +113,7 @@ export function GeofenceConsentModal({
 
             <View style={styles.consentRow}>
               <Text style={styles.consentLabel}>
-                I consent to automatic visit tracking
+                I consent to location access for active trips
               </Text>
               <Switch
                 value={consentGiven}

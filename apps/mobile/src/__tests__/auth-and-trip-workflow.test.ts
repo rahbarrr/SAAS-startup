@@ -439,4 +439,45 @@ describe("FieldTrack Mobile Auth & Trip Loading Workflow", () => {
       /Only approved or in-progress trips can be executed on mobile/
     );
   });
+
+  it("preserves server checklist metadata when saving a false answer", async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(Response.json({ data: { checklistItems: [] } }));
+    const api = new FieldTrackMobileApiClient({
+      baseUrl: "https://fieldtrack.example",
+      authToken: "test-token",
+      orgId: "org-1",
+    });
+    await api.saveChecklistAnswer(
+      "visit-1",
+      {
+        id: "question-1",
+        questionKey: "shelf_full",
+        label: "Shelf is full",
+        answerType: "boolean",
+        answerValue: null,
+        completedAt: null,
+        required: false,
+        flagged: true,
+        answerText: null,
+      },
+      false
+    );
+    const request = fetchSpy.mock.calls[0]?.[1];
+    expect(request?.method).toBe("PATCH");
+    expect(JSON.parse(String(request?.body))).toEqual({
+      checklistItems: [
+        {
+          questionKey: "shelf_full",
+          label: "Shelf is full",
+          answerType: "boolean",
+          required: false,
+          flagged: true,
+          answerValue: false,
+          completed: true,
+        },
+      ],
+    });
+  });
 });
