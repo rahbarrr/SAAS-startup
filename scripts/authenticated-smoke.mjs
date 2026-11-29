@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { createClient } from "@supabase/supabase-js";
@@ -188,6 +188,37 @@ assert.ok(download.ok);
 assert.deepEqual(Buffer.from(await download.arrayBuffer()), photo);
 console.log(
   "Trip approval, visit execution, private evidence upload, checkout and authorized download passed."
+);
+
+// Exercise object recovery independently of the database backup in this disposable stack.
+const archived = await fixture.storage
+  .from("visit-evidence")
+  .download(ticket.storagePath);
+if (archived.error) throw archived.error;
+const backupFile = join(temp, "fieldtrack-evidence-" + randomUUID());
+const bytes = Buffer.from(await archived.data.arrayBuffer());
+await writeFile(backupFile, bytes, { flag: "wx", mode: 0o600 });
+const recoveryBucket = "restore-" + randomUUID();
+const bucket = await fixture.storage.createBucket(recoveryBucket, { public: false });
+if (bucket.error) throw bucket.error;
+const recovery = fixture.storage.from(recoveryBucket);
+const restored = await recovery.upload(ticket.storagePath, await readFile(backupFile), {
+  contentType: file.fileType,
+});
+if (restored.error) throw restored.error;
+const privateBucket = await fixture.storage.getBucket(recoveryBucket);
+assert.equal(privateBucket.data?.public, false);
+const restoredLink = await recovery.createSignedUrl(ticket.storagePath, 60);
+if (restoredLink.error) throw restoredLink.error;
+assert.equal(new URL(restoredLink.data.signedUrl).origin, backend);
+const restoredResponse = await fetch(restoredLink.data.signedUrl, { redirect: "error" });
+assert.ok(restoredResponse.ok);
+const restoredBytes = Buffer.from(await restoredResponse.arrayBuffer());
+const digest = (value) => createHash("sha256").update(value).digest("hex");
+assert.equal(digest(restoredBytes), digest(photo));
+assert.equal(restoredResponse.headers.get("content-type")?.split(";")[0], file.fileType);
+console.log(
+  "Private evidence recovered from disk into a new bucket with matching SHA-256 and MIME type."
 );
 
 const browser = await chromium.launch({ channel: "chrome" });
