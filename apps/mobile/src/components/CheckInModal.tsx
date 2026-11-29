@@ -43,6 +43,7 @@ export function CheckInModal({
   const accuracy = currentCoords?.accuracyMeters;
   const isAccuracyPoor = accuracy !== null && accuracy !== undefined && accuracy > 50;
   const isOutside = distanceMeters !== null && distanceMeters > 150;
+  const isReading = currentCoords === null;
   const hasCoords = currentCoords?.latitude != null && currentCoords?.longitude != null;
 
   return (
@@ -85,10 +86,15 @@ export function CheckInModal({
               <Text
                 style={[
                   styles.value,
-                  isOutside ? styles.warningText : styles.successText,
+                  distanceMeters !== null &&
+                    (isOutside ? styles.warningText : styles.successText),
                 ]}
               >
-                {distanceMeters !== null ? `${distanceMeters} meters` : "Calculating..."}
+                {distanceMeters !== null
+                  ? `${distanceMeters} meters`
+                  : isReading
+                    ? "Locating…"
+                    : "Unavailable"}
               </Text>
             </View>
 
@@ -97,12 +103,15 @@ export function CheckInModal({
               <Text
                 style={[
                   styles.value,
-                  isAccuracyPoor ? styles.warningText : styles.successText,
+                  accuracy != null &&
+                    (isAccuracyPoor ? styles.warningText : styles.successText),
                 ]}
               >
                 {accuracy !== null && accuracy !== undefined
                   ? `±${Math.round(accuracy)}m`
-                  : "Unavailable"}
+                  : isReading
+                    ? "Locating…"
+                    : "Unavailable"}
               </Text>
             </View>
 
@@ -130,7 +139,7 @@ export function CheckInModal({
             </View>
           )}
 
-          {!hasCoords && (
+          {!isReading && !hasCoords && (
             <View style={styles.alertBanner}>
               <Text style={styles.alertText}>
                 Device location is unavailable. Retry GPS or submit for review if your

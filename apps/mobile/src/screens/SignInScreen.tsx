@@ -91,7 +91,11 @@ export function SignInScreen({
           </Text>
 
           {errorMessage ? (
-            <View style={styles.errorBox}>
+            <View
+              style={styles.errorBox}
+              accessibilityRole="alert"
+              accessibilityLiveRegion="polite"
+            >
               <Text style={styles.errorTitle}>Sign-In Error</Text>
               <Text style={styles.errorText}>{errorMessage}</Text>
             </View>
@@ -102,6 +106,9 @@ export function SignInScreen({
             <TextInput
               style={styles.input}
               value={email}
+              accessibilityLabel="Work email"
+              autoComplete="email"
+              importantForAutofill="yes"
               onChangeText={setEmail}
               placeholder="name@company.com"
               placeholderTextColor="#94a3b8"
@@ -116,6 +123,10 @@ export function SignInScreen({
             <View style={styles.labelRow}>
               <Text style={styles.label}>Password</Text>
               <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel={showPassword ? "Hide password" : "Show password"}
+                accessibilityState={{ disabled: isSubmitting }}
+                style={styles.passwordToggle}
                 onPress={() => setShowPassword((prev) => !prev)}
                 disabled={isSubmitting}
               >
@@ -125,6 +136,9 @@ export function SignInScreen({
             <TextInput
               style={styles.input}
               value={password}
+              accessibilityLabel="Password"
+              autoComplete="current-password"
+              importantForAutofill="yes"
               onChangeText={setPassword}
               placeholder="••••••••"
               placeholderTextColor="#94a3b8"
@@ -137,6 +151,8 @@ export function SignInScreen({
 
           <View style={styles.serverSection}>
             <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityState={{ expanded: showServerConfig, disabled: isSubmitting }}
               style={styles.serverToggleBtn}
               onPress={() => setShowServerConfig((prev) => !prev)}
               disabled={isSubmitting}
@@ -152,6 +168,8 @@ export function SignInScreen({
                 <Text style={styles.label}>FieldTrack API Base URL</Text>
                 <TextInput
                   style={styles.input}
+                  accessibilityLabel="FieldTrack API base URL"
+                  autoComplete="off"
                   value={baseUrl}
                   onChangeText={setBaseUrl}
                   placeholder="http://192.168.1.10:3000 or https://your-app.vercel.app"
@@ -162,9 +180,7 @@ export function SignInScreen({
                   editable={!isSubmitting}
                 />
                 <Text style={styles.helperText}>
-                  For local development on a physical Android device, ensure `npm run dev`
-                  is running on your computer (port 3000) or enter your deployed Vercel
-                  URL.
+                  Enter the server URL provided by your workspace administrator.
                 </Text>
               </View>
             ) : null}
@@ -172,6 +188,8 @@ export function SignInScreen({
 
           <TouchableOpacity
             style={[styles.submitBtn, isSubmitting ? styles.submitBtnDisabled : null]}
+            accessibilityRole="button"
+            accessibilityState={{ busy: isSubmitting, disabled: isSubmitting }}
             onPress={handleSignIn}
             disabled={isSubmitting}
           >
@@ -326,11 +344,16 @@ const styles = StyleSheet.create({
     color: MOBILE_THEME.colors.textPrimary,
     marginBottom: 6,
   },
+  passwordToggle: {
+    minHeight: 48,
+    minWidth: 48,
+    justifyContent: "center",
+    alignItems: "flex-end",
+  },
   toggleText: {
     fontSize: 12,
     fontWeight: "700",
     color: MOBILE_THEME.colors.electricBlue,
-    marginBottom: 6,
   },
   input: {
     borderWidth: 1,
@@ -349,7 +372,9 @@ const styles = StyleSheet.create({
     paddingTop: 12,
   },
   serverToggleBtn: {
-    paddingVertical: 4,
+    minHeight: 48,
+    justifyContent: "center",
+    paddingVertical: 8,
   },
   serverToggleText: {
     fontSize: 12,
