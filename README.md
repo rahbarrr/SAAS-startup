@@ -140,3 +140,11 @@ All database schema and Row-Level Security (RLS) changes live as versioned SQL f
 - **Release Process & Deployment Checklist:** [docs/release-process.md](docs/release-process.md) (CI gates, reviewed production migrations, kill switches, and rollback protocol).
 - **Mobile Architecture Decision Memo:** [docs/mobile-architecture-decision-memo.md](docs/mobile-architecture-decision-memo.md) (evaluation of Responsive Web/PWA vs. Expo React Native, offline store visit requirements, and native blueprint).
 - **Billing & Subscription Architecture Specification:** [docs/billing-architecture-specification.md](docs/billing-architecture-specification.md) (pre-implementation plan matrix, entitlement limits, trial lifecycle, failed payment dunning, and webhook idempotency).
+
+## Codex design skill
+
+UI/UX Pro Max is bundled at `.agents/skills/ui-ux-pro-max/SKILL.md`, installed using `ui-ux-pro-max-cli@2.15.0` for Codex. Its data and Python search scripts run locally with Python 3. Open that skill when working on UI and preserve the existing FieldTrack design reference. The upstream MIT license is included alongside the skill. Bundled upstream assets keep their original formatting.
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 python3 .agents/skills/ui-ux-pro-max/scripts/search.py "mobile error states" --domain ux -n 3
+```

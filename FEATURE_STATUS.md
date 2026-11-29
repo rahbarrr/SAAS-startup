@@ -67,3 +67,63 @@ The native trip planner identifies invalid calendar dates, reversed date ranges,
 ## Stage 4 live tracking failure feedback
 
 Initial location and store loading failures now reach the existing error boundary instead of appearing as an empty tracking roster. Failed refreshes retain the loaded records and show an alert. Refresh requests are serialized to avoid overlapping timer and realtime requests. Empty rosters no longer report 100 percent fresh fixes. Hosted tracking verification remains pending.
+
+## Stage 4 notification email rendering
+
+Workflow notification and manager digest HTML now escape user-entered titles, notes, and store names. Invitations reuse the same existing escaping behavior through a shared helper. Regression tests verify that markup-shaped text remains text in HTML and stays readable in plain-text email. Provider delivery remains unverified.
+
+## Stage 4 manager digest authentication
+
+The digest endpoint distinguishes a scheduler secret from a signed-in bearer session. Mobile/API managers can use normal user verification and role enforcement. Invalid scheduler headers are rejected, and unauthenticated bearer tokens remain unauthorized. Existing scheduler bearer-secret and cookie-session flows are preserved. Actual outbound digest delivery remains unverified.
+
+## Stage 4 recipient-specific digest scope
+
+Manager digest emails now compute trip approvals, overdue stops, completed visits and flagged checklist counts from the manager's own work and active assigned employees. Administrator emails retain organization totals. Tests cover excluding another manager's employee and including a current assignment. Live delivery and staging role verification remain pending.
+
+## Stage 4 digest recipient completeness
+
+Digest delivery follows membership cursors to find active managers and administrators beyond the first 50 members. Duplicate membership rows are deduplicated by user. Missing profile email addresses produce an explicit failed-recipient result and never use an invented address. A regression covers the second page and missing-address handling. Provider idempotency and hosted delivery still require verification.
+
+## Stage 4 configurable digest email transport
+
+Digest dispatch and the workflow email service can use Resend when `NOTIFICATION_EMAIL_PROVIDER=resend`, `RESEND_API_KEY`, and `RESEND_FROM_EMAIL` are explicitly configured. The existing in-app workflows do not automatically send external messages. Provider requests have a 15-second timeout, pass idempotency keys, and return redacted failures. Tests use a local fetch stub; no email was sent. Provider acceptance is reported by the existing delivered field, which does not prove inbox delivery.
+
+## Stage 4 notification retry isolation
+
+Workflow email idempotency keys include the audit event and recipient user ID. Retrying one recipient uses the same key, while sending the event to another manager uses a different key. The regression test covers both cases without contacting a provider. Provider retention limits and hosted retry verification remain open.
+
+## Stage 4 missing-membership access
+
+The shared manager scope check denies another user's records when no membership is found for that owner in the workspace. It no longer grants access to accommodate partial test fixtures. AI planning fixtures now include explicit active employee assignments. Regression tests cover the denied owner lookup and preserved manager self access. Hosted role checks remain pending.
+
+## Stage 4 reproducible Codex skill installation
+
+The requested UI/UX Pro Max installation is included in Git with its upstream MIT license. Local search and data validation pass. Its 130 self-contained Python tests pass. Two bundled test modules require upstream repository maintenance scripts that the CLI does not install, so full upstream test discovery is unavailable in this distribution. Runtime data and search remain usable without those maintenance scripts.
+
+## Stage 4 unfinished native trip drafts
+
+New trip requests offer an explicit Save unfinished draft on device action. The SQLite draft is scoped by backend, workspace and user, and reopening a new request restores fields and selected stop order. Server save clears the local draft. Explicit sign-out clears it with the other offline data. Storage failures appear in the form. Physical-device restart and storage verification remain pending.
+
+## Stage 4 mobile layout and dashboard recovery
+
+The native trip planner, trip selector, sign-in alternatives and sync recovery actions reuse the existing Forest & Ivory action component. Trip planning, workspace setup and active-visit notes accommodate the keyboard. The trip selector and active itinerary place their content in one virtualized scrolling surface so headers and setup forms do not consume the space needed for routes or checklists. Visit notes expand to multiple lines, route navigation and check-in/out targets have a 48-point minimum height, and GPS confirmation uses semantic colors with wrapping status rows. Workspace setup has explicit field labels. User-triggered sync retry/discard failures display feedback.
+
+The web dashboard refreshes server data without discarding filters and shows pending refresh feedback. Failed approval, trip, visit, member or administrator audit requests reach the dashboard error state rather than displaying healthy empty queues. Managers no longer see the administrator-only audit panel. Preview counts identify loaded records, and the approval preview links to the complete inbox. No Supabase contracts, server permissions, or visit submission rules changed.
+
+Validation: mobile TypeScript, all 41 mobile service tests and both iOS/Android JavaScript bundle exports passed. Web lint, all 611 tests (including six new dashboard data-state regressions), and the production build passed. These automated checks do not establish signed-in browser behavior, physical-device keyboard/scroll behavior, VoiceOver/TalkBack behavior, or fresh native binary installability. Those checks still require isolated staging access and a supported simulator or physical device.
+
+## Stage 4 mobile profile preference feedback
+
+Profile waits for the stored arrival-reminder preference before enabling its toggle. A failed read displays an error and retry action. Preference changes display saving feedback and reject overlapping taps while device authentication or storage writes are pending. Failed writes retain the last confirmed setting and show the error. Mobile TypeScript, all 41 mobile tests and both platform JavaScript exports passed. Device permission dialogs and profile interactions still need physical-device verification.
+
+## Hosted access review, 2026-11-29
+
+Read-only connector checks now find the SAAS-startup Supabase project and saas-startup1 Vercel project. Supabase returns no development branches. Its migration history ends at `20261030100833_add_trip_route_origin_destination`. The hosted rate-limit function matches the existing bounded fixed-window implementation; anonymous execution is deliberately granted for pre-login routes. Revoking it alone would break sign-in throttling. This does not establish resistance to direct RPC bucket exhaustion: public callers can supply subjects, and the cleanup query is not row-bounded despite its comment. Further limiter hardening remains open. The advisor also reports disabled leaked-password protection and authenticated SECURITY DEFINER access that requires function-by-function authorization review. No hosted data, functions or configuration were changed, and staging isolation is still unverified.
+
+### Hosted schema confirmation
+
+A read-only catalog query confirms that `store_geofences`, `trip_tracking_sessions`, `location_events`, `latest_employee_locations`, and `geofence_events` are absent from the connected hosted project. The functions `can_access_employee_record`, `enforce_org_member_role_security`, `guard_raw_location_retention`, and `expire_raw_gps_history` are also absent. This is actual schema drift, not just missing migration history. Live tracking and the newer team-scope/retention behavior cannot be accepted against this database. Applying the repository migrations requires an identified isolated staging target or explicit authorization for production changes. No migrations were applied during this inspection.
+
+### Local migration authorization validation
+
+The local PostgreSQL-compatible integration suite applies all repository migrations before running workflow tests. A new regression verifies that administrators, managers, field employees and anonymous callers cannot execute the raw GPS retention deletion function. All 22 database integration tests passed; static checks passed for all 30 migrations with zero errors or warnings. This does not validate hosted migration ordering, the hosted scheduler, or production data compatibility.

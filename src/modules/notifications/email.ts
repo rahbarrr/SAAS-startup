@@ -1,3 +1,4 @@
+import { escapeHtml } from "@/lib/http/html";
 import "server-only";
 import { logger } from "@/lib/observability/logger";
 import type { InAppNotification } from "./domain";
@@ -53,10 +54,10 @@ export function buildSafeEmailContent(notification: InAppNotification): {
   const htmlContent = `
     <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 580px; margin: 0 auto; padding: 24px;">
       <h2 style="color: #1b3580; margin-bottom: 8px;">FieldTrack Notification</h2>
-      <p style="font-size: 16px; font-weight: 600; color: #111827; margin-bottom: 12px;">${notification.title}</p>
-      <p style="font-size: 14px; color: #4b5563; line-height: 1.5; margin-bottom: 20px;">${notification.message}</p>
+      <p style="font-size: 16px; font-weight: 600; color: #111827; margin-bottom: 12px;">${escapeHtml(notification.title)}</p>
+      <p style="font-size: 14px; color: #4b5563; line-height: 1.5; margin-bottom: 20px;">${escapeHtml(notification.message)}</p>
       <div style="background-color: #f3f4f6; padding: 12px 16px; border-radius: 8px; font-size: 12px; color: #6b7280; margin-bottom: 24px;">
-        <span>Logged at: ${notification.createdAtUtcLabel}</span>
+        <span>Logged at: ${escapeHtml(notification.createdAtUtcLabel)}</span>
       </div>
       <p style="font-size: 12px; color: #9ca3af;">FieldTrack Multi-Tenant Operations Platform. Location snapshots are point-in-time check-in records.</p>
     </div>
@@ -90,6 +91,65 @@ export class UnconfiguredEmailProvider implements EmailDeliveryProvider {
   }
 }
 
+export function createNotificationEmailProvider(
+  env: Record<string, string | undefined> = process.env,
+  fetchImpl: typeof fetch = fetch
+): EmailDeliveryProvider {
+  const apiKey = env.RESEND_API_KEY?.trim();
+  const from = env.RESEND_FROM_EMAIL?.trim();
+  if (env.NOTIFICATION_EMAIL_PROVIDER !== "resend" || !apiKey || !from)
+    return new UnconfiguredEmailProvider();
+
+  return {
+    async sendEmail(options) {
+      const attemptedAt = new Date().toISOString();
+      try {
+        const response = await fetchImpl("https://api.resend.com/emails", {
+          method: "POST",
+          signal: AbortSignal.timeout(15_000),
+          headers: {
+            Authorization: `Bearer ${apiKey}`,
+            "Content-Type": "application/json",
+            "Idempotency-Key": options.idempotencyKey,
+          },
+          body: JSON.stringify({
+            from,
+            to: [options.recipientEmail],
+            subject: options.subject,
+            html: options.htmlContent,
+            text: options.textContent,
+          }),
+        });
+        const payload = await response.json().catch(() => null);
+        if (!response.ok || typeof payload?.id !== "string") {
+          return {
+            provider: "resend",
+            delivered: false,
+            messageId: null,
+            error: "Email provider did not accept the message.",
+            attemptedAt,
+          };
+        }
+        return {
+          provider: "resend",
+          delivered: true,
+          messageId: payload.id,
+          error: null,
+          attemptedAt,
+        };
+      } catch {
+        return {
+          provider: "resend",
+          delivered: false,
+          messageId: null,
+          error: "Email provider could not be reached.",
+          attemptedAt,
+        };
+      }
+    },
+  };
+}
+
 /**
  * Safe, isolated email delivery attempt.
  * Guarantees that failures in the email service NEVER throw or abort
@@ -100,7 +160,7 @@ export async function attemptSafeNotificationEmail(params: {
   recipientEmail: string;
   notification: InAppNotification;
 }): Promise<EmailDeliveryResult> {
-  const provider = params.provider ?? new UnconfiguredEmailProvider();
+  const provider = params.provider ?? createNotificationEmailProvider();
   const safeContent = buildSafeEmailContent(params.notification);
 
   try {
@@ -109,7 +169,7 @@ export async function attemptSafeNotificationEmail(params: {
       subject: safeContent.subject,
       textContent: safeContent.textContent,
       htmlContent: safeContent.htmlContent,
-      idempotencyKey: `email:${params.notification.auditEventId}`,
+      idempotencyKey: `email:${params.notification.auditEventId}:${params.notification.recipientUserId}`,
     });
   } catch (err) {
     const errorMsg = err instanceof Error ? err.message : "Unknown email transport error";

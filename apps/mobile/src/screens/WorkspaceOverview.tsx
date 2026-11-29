@@ -48,13 +48,49 @@ export function WorkspaceOverview({
   onResumeTrip: () => void;
 }) {
   const lock = useDeviceLock();
-  const [arrivals, setArrivals] = useState(false);
+  const [arrivals, setArrivals] = useState<boolean | null>(null);
+  const [preferenceAttempt, setPreferenceAttempt] = useState(0);
+  const [loadingPreferences, setLoadingPreferences] = useState(true);
+  const [savingPreference, setSavingPreference] = useState(false);
+  const preferenceRequest = useRef(false);
+  const [preferenceError, setPreferenceError] = useState<string | null>(null);
   useEffect(() => {
-    if (tab === "Profile")
-      void arrivalsEnabled()
-        .then(setArrivals)
-        .catch(() => {});
-  }, [tab]);
+    if (tab !== "Profile") return;
+    let current = true;
+    setLoadingPreferences(true);
+    setPreferenceError(null);
+    void arrivalsEnabled()
+      .then((value) => {
+        if (current) setArrivals(value);
+      })
+      .catch(() => {
+        if (current)
+          setPreferenceError("Could not read arrival reminder settings. Try again.");
+      })
+      .finally(() => {
+        if (current) setLoadingPreferences(false);
+      });
+    return () => {
+      current = false;
+    };
+  }, [tab, preferenceAttempt]);
+
+  async function updatePreference(action: () => Promise<void>) {
+    if (preferenceRequest.current) return;
+    preferenceRequest.current = true;
+    setSavingPreference(true);
+    setPreferenceError(null);
+    try {
+      await action();
+    } catch (cause) {
+      setPreferenceError(
+        cause instanceof Error ? cause.message : "Could not save settings. Try again."
+      );
+    } finally {
+      preferenceRequest.current = false;
+      setSavingPreference(false);
+    }
+  }
   const membership = session.organizations.find(
     (item) => item.organization.id === session.activeOrgId
   );
@@ -382,16 +418,42 @@ export function WorkspaceOverview({
             Live location is shared with authorized workspace staff when you enable
             tracking on an active trip.
           </Text>
+          {preferenceError && (
+            <Text accessibilityRole="alert" style={styles.error}>
+              {preferenceError}
+            </Text>
+          )}
+          {arrivals === null && !loadingPreferences && (
+            <Action
+              text="Retry loading settings"
+              onPress={() => setPreferenceAttempt((value) => value + 1)}
+            />
+          )}
+          {savingPreference && (
+            <Text accessibilityLiveRegion="polite" style={styles.text}>
+              Saving settings…
+            </Text>
+          )}
           <Action
             text={lock.enabled ? "Disable device lock" : "Enable device lock"}
-            onPress={() => void lock.toggle().catch((error) => setError(error.message))}
+            disabled={savingPreference}
+            onPress={() => void updatePreference(lock.toggle)}
           />
           <Action
-            text={arrivals ? "Turn off arrival reminders" : "Turn on arrival reminders"}
+            text={
+              loadingPreferences
+                ? "Loading arrival settings…"
+                : arrivals
+                  ? "Turn off arrival reminders"
+                  : "Turn on arrival reminders"
+            }
+            disabled={savingPreference || loadingPreferences || arrivals === null}
             onPress={() =>
-              void setArrivalsEnabled(!arrivals)
-                .then(() => setArrivals(!arrivals))
-                .catch((error) => setError(error.message))
+              void updatePreference(async () => {
+                const next = !arrivals;
+                await setArrivalsEnabled(next);
+                setArrivals(next);
+              })
             }
           />
           <Action text="Sign out" onPress={onSignOut} />

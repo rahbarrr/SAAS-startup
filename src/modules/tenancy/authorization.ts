@@ -178,10 +178,7 @@ export const PROTECTED_ROUTE_PERMISSIONS: ReadonlyArray<{
 export function canAccessRoute(role: UserRole, pathname: string): boolean {
   const normalizedPath = pathname.split("?")[0] || "/";
   for (const rule of PROTECTED_ROUTE_PERMISSIONS) {
-    if (
-      normalizedPath === rule.prefix ||
-      normalizedPath.startsWith(`${rule.prefix}/`)
-    ) {
+    if (normalizedPath === rule.prefix || normalizedPath.startsWith(`${rule.prefix}/`)) {
       return hasAnyPermission(role, rule.permissions);
     }
   }
@@ -190,7 +187,11 @@ export function canAccessRoute(role: UserRole, pathname: string): boolean {
 
 export function getAuthorizedDashboardPath(role: UserRole): string {
   const normalized = normalizeOrgRole(role);
-  if (normalized === "admin" || normalized === "manager" || normalized === "field_employee") {
+  if (
+    normalized === "admin" ||
+    normalized === "manager" ||
+    normalized === "field_employee"
+  ) {
     return "/dashboard";
   }
   return "/dashboard";
@@ -353,8 +354,7 @@ export async function isUserInAuthorizedScope(params: {
   );
 
   if (!targetMembership) {
-    // If repository is a partial unit-test mock that only stubs caller's membership, allow unless restricted
-    return true;
+    return false;
   }
 
   if (targetMembership.orgId !== context.orgId || targetMembership.status !== "active") {

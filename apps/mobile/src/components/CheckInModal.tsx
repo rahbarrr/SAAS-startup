@@ -227,35 +227,37 @@ const styles = StyleSheet.create({
   },
   row: {
     flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
     justifyContent: "space-between",
     paddingVertical: 4,
   },
   label: {
     fontSize: 13,
-    color: "#093F52",
+    color: MOBILE_THEME.colors.textSecondary,
   },
   value: {
     fontSize: 13,
     fontWeight: "700",
-    color: "#021D24",
+    color: MOBILE_THEME.colors.textPrimary,
   },
   successText: {
-    color: "#10B981",
+    color: MOBILE_THEME.colors.emeraldText,
   },
   warningText: {
-    color: "#d97706",
+    color: MOBILE_THEME.colors.warningText,
   },
   alertBanner: {
-    backgroundColor: "#fef3c7",
+    backgroundColor: MOBILE_THEME.colors.warningSoft,
     borderLeftWidth: 4,
-    borderLeftColor: "#f59e0b",
+    borderLeftColor: MOBILE_THEME.colors.warningAmber,
     padding: 10,
     borderRadius: 10,
     marginBottom: 12,
   },
   alertText: {
     fontSize: 12,
-    color: "#92400e",
+    color: MOBILE_THEME.colors.warningText,
     lineHeight: 16,
   },
   buttonRow: {
@@ -273,12 +275,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: "#65A7C2",
+    borderColor: MOBILE_THEME.colors.borderStrong,
   },
   retryBtnText: {
     fontSize: 13,
     fontWeight: "700",
-    color: "#021D24",
+    color: MOBILE_THEME.colors.textPrimary,
   },
   cancelBtn: {
     minHeight: 48,
@@ -289,7 +291,7 @@ const styles = StyleSheet.create({
   cancelBtnText: {
     fontSize: 13,
     fontWeight: "600",
-    color: "#093F52",
+    color: MOBILE_THEME.colors.textSecondary,
   },
   confirmBtn: {
     backgroundColor: MOBILE_THEME.colors.electricBlue,

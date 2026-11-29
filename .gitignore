@@ -35,3 +35,6 @@ yarn-error.log*
 supabase/.temp/
 .vercel
 
+
+# Generated caches from the bundled UI/UX skill
+.agents/skills/ui-ux-pro-max/**/__pycache__/

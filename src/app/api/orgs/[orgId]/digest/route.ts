@@ -29,14 +29,18 @@ export async function POST(
     const bearerSecret = authHeader?.startsWith("Bearer ")
       ? authHeader.slice(7).trim()
       : null;
-    const providedSecret = cronHeader || bearerSecret;
 
     const configuredCronSecret = process.env.CRON_SECRET?.trim();
 
     let tenancyRepository: SupabaseTenancyRepository;
     let reportingRepository: SupabaseReportingRepository;
 
-    if (providedSecret) {
+    const schedulerCall =
+      cronHeader !== null ||
+      Boolean(configuredCronSecret && bearerSecret === configuredCronSecret);
+
+    if (schedulerCall) {
+      const providedSecret = cronHeader ?? bearerSecret;
       // Scheduler authentication flow
       if (!configuredCronSecret || providedSecret !== configuredCronSecret) {
         throw new AppError(

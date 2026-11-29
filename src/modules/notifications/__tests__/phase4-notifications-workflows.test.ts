@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   deriveInAppNotificationsFromCommittedEvents,
   type NotificationReadReceipt,
@@ -388,6 +388,35 @@ describe("Phase 4: In-App Notifications & Delivery Isolation", () => {
 
     const notif = overview.items[0];
     if (!notif) throw new Error("Expected notification item");
+
+    const sendEmail = vi.fn().mockResolvedValue({
+      provider: "resend",
+      delivered: true,
+      messageId: "test",
+      error: null,
+      attemptedAt: "",
+    });
+    await attemptSafeNotificationEmail({
+      provider: { sendEmail },
+      recipientEmail: "manager@company.com",
+      notification: notif,
+    });
+    await attemptSafeNotificationEmail({
+      provider: { sendEmail },
+      recipientEmail: "manager@company.com",
+      notification: notif,
+    });
+    await attemptSafeNotificationEmail({
+      provider: { sendEmail },
+      recipientEmail: "other@company.com",
+      notification: { ...notif, recipientUserId: "other-manager" },
+    });
+    expect(sendEmail.mock.calls[0]?.[0].idempotencyKey).toBe(
+      sendEmail.mock.calls[1]?.[0].idempotencyKey
+    );
+    expect(sendEmail.mock.calls[0]?.[0].idempotencyKey).not.toBe(
+      sendEmail.mock.calls[2]?.[0].idempotencyKey
+    );
 
     // 1. Unconfigured provider does not crash and reports truth
     const unconfigured = new UnconfiguredEmailProvider();

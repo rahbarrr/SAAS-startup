@@ -86,7 +86,7 @@ describe("Phase 6: Production Security, Cron Authentication, and Health Probes",
       const request = new NextRequest("http://localhost:3000/api/orgs/org-1/digest", {
         method: "POST",
         headers: {
-          authorization: "Bearer wrong-token",
+          "x-cron-secret": "wrong-token",
         },
       });
 
@@ -100,6 +100,17 @@ describe("Phase 6: Production Security, Cron Authentication, and Health Probes",
     } finally {
       process.env.CRON_SECRET = prevSecret;
     }
+  });
+
+  it("rejects an unverified bearer token through normal session validation", async () => {
+    const request = new NextRequest("http://localhost:3000/api/orgs/org-1/digest", {
+      method: "POST",
+      headers: { authorization: "Bearer unverified-user-token" },
+    });
+    const response = await digestPost(request, {
+      params: Promise.resolve({ orgId: "org-1" }),
+    });
+    expect(response.status).toBe(401);
   });
 
   it("authenticates valid scheduler call via Bearer CRON_SECRET or x-cron-secret", async () => {

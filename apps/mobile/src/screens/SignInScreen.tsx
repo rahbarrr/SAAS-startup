@@ -1,9 +1,9 @@
 import { googleSignIn, supportsGoogleSignIn } from "../services/googleSignIn";
 import * as Browser from "expo-web-browser";
+import { VisitAction } from "../components/VisitAction";
 import React, { useState } from "react";
 import {
   ActivityIndicator,
-  Button,
   KeyboardAvoidingView,
   NativeModules,
   Platform,
@@ -185,7 +185,7 @@ export function SignInScreen({
             )}
           </TouchableOpacity>
           {supportsGoogleSignIn(baseUrl) && (
-            <Button
+            <VisitAction
               title="Continue with Google"
               disabled={isSubmitting}
               onPress={async () => {
@@ -210,7 +210,7 @@ export function SignInScreen({
               ["Forgot password?", "/forgot-password"],
             ] as const
           ).map(([label, path]) => (
-            <Button
+            <VisitAction
               key={path}
               title={label}
               disabled={isSubmitting}

@@ -92,3 +92,9 @@ The `preview` and `production` profiles select their named EAS environments. Set
 3. Check the [mobile build instructions](mobile-implementation-report.md#eas-builds) for profile commands. Record the tested commit, backend environment, build identifiers and devices before preparing any store submission.
 4. Monitor native startup, auth refresh, syncing and provider failures alongside matching backend request logs. Record app version and request identifiers with reports. Keep tokens, signed URLs and field evidence out of logs.
 5. If a native release fails, pause rollout where the store supports it. Publish the last known-good source as a new signed build if a rollback is needed. Keep the backend compatible with mobile versions still installed and avoid changing a database back to older schema without a reviewed restore or forward fix.
+
+## 10. Notification email transport
+
+Workflow/digest email configuration is independent of invitation email configuration. It defaults to disabled. In an isolated staging environment, set `NOTIFICATION_EMAIL_PROVIDER=resend` and provide the server-only `RESEND_API_KEY` and verified `RESEND_FROM_EMAIL`. The authorized digest endpoint uses that transport. In-app notifications remain available independently. No automatic scheduler registration is included.
+
+Verify provider acceptance, receipt handling and repeated-request behavior with authorized test recipients before enabling production delivery. Resend retains idempotency keys for 24 hours. The transport returns a safe failure on timeout or rejected requests. Store the provider message ID for operational follow-up. A successful API response is not proof of delivery to an inbox.
