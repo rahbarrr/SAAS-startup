@@ -104,6 +104,20 @@ describe("PostgreSQL Schema, Migrations, RLS Policies, and Workflow Triggers", (
     }
   }
 
+  it("keeps raw GPS retention unavailable to application users", async () => {
+    for (const userId of [ALICE_ADMIN_ORG_A, MARCUS_MANAGER_ORG_A, FIONA_FIELD_ORG_A]) {
+      await expect(
+        runAsAuthenticatedUser(userId, () =>
+          db.query("select public.expire_raw_gps_history()")
+        )
+      ).rejects.toThrow(/permission denied/i);
+    }
+    const grants = await db.query<{ allowed: boolean }>(
+      "select has_function_privilege('anon', 'public.expire_raw_gps_history()', 'EXECUTE') as allowed"
+    );
+    expect(grants.rows[0]?.allowed).toBe(false);
+  });
+
   it("enforces cross-tenant isolation via RLS (Org B manager cannot see Org A stores, trips, visits, or evidence)", async () => {
     await runAsAuthenticatedUser(BRENDA_MANAGER_ORG_B, async () => {
       const orgAStores = await db.query<{ id: string }>(

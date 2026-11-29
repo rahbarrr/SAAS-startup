@@ -123,3 +123,7 @@ Read-only connector checks now find the SAAS-startup Supabase project and saas-s
 ### Hosted schema confirmation
 
 A read-only catalog query confirms that `store_geofences`, `trip_tracking_sessions`, `location_events`, `latest_employee_locations`, and `geofence_events` are absent from the connected hosted project. The functions `can_access_employee_record`, `enforce_org_member_role_security`, `guard_raw_location_retention`, and `expire_raw_gps_history` are also absent. This is actual schema drift, not just missing migration history. Live tracking and the newer team-scope/retention behavior cannot be accepted against this database. Applying the repository migrations requires an identified isolated staging target or explicit authorization for production changes. No migrations were applied during this inspection.
+
+### Local migration authorization validation
+
+The local PostgreSQL-compatible integration suite applies all repository migrations before running workflow tests. A new regression verifies that administrators, managers, field employees and anonymous callers cannot execute the raw GPS retention deletion function. All 22 database integration tests passed; static checks passed for all 30 migrations with zero errors or warnings. This does not validate hosted migration ordering, the hosted scheduler, or production data compatibility.
