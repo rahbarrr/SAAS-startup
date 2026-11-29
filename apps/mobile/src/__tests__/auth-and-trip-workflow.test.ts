@@ -29,6 +29,78 @@ describe("FieldTrack Mobile Auth & Trip Loading Workflow", () => {
     vi.restoreAllMocks();
   });
 
+  it("refreshes the new account independently of an older pending request", async () => {
+    const session = {
+      baseUrl: "https://fieldtrack.example",
+      accessToken: "old-access",
+      refreshToken: "old-refresh",
+      expiresAt: 1,
+      user: { id: "old-user", email: "old@example.com" },
+      organizations: [],
+      activeOrgId: null,
+    };
+    let completeOld!: (response: Response) => void;
+    const oldResponse = new Promise<Response>((resolve) => {
+      completeOld = resolve;
+    });
+    const fetchRefresh = vi
+      .fn()
+      .mockReturnValueOnce(oldResponse)
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            data: {
+              userId: "new-user",
+              accessToken: "updated-access",
+              refreshToken: "updated-refresh",
+              expiresAt: Math.floor(Date.now() / 1000) + 3600,
+            },
+          })
+        )
+      );
+    vi.stubGlobal("fetch", fetchRefresh);
+    await MobileAuthService.saveSession(session);
+    const refreshingOld = MobileAuthService.refreshSessionIfNeeded();
+    await vi.waitFor(() => expect(fetchRefresh).toHaveBeenCalledTimes(1));
+    await MobileAuthService.saveSession({
+      ...session,
+      accessToken: "new-access",
+      refreshToken: "new-refresh",
+      user: { id: "new-user", email: "new@example.com" },
+    });
+    const refreshingNew = MobileAuthService.refreshSessionIfNeeded();
+    completeOld(new Response(null, { status: 401 }));
+    await refreshingOld;
+    await expect(refreshingNew).resolves.toMatchObject({ accessToken: "updated-access" });
+    await expect(MobileAuthService.getSavedSession()).resolves.toMatchObject({
+      user: { id: "new-user" },
+      refreshToken: "updated-refresh",
+    });
+  });
+
+  it("shares one refresh for the same expired session and clears it after a 401", async () => {
+    await MobileAuthService.saveSession({
+      baseUrl: "https://fieldtrack.example",
+      accessToken: "expired",
+      refreshToken: "revoked",
+      expiresAt: 1,
+      user: { id: "employee", email: "rep@example.com" },
+      organizations: [],
+      activeOrgId: null,
+    });
+    const fetchRefresh = vi.fn().mockResolvedValue(new Response(null, { status: 401 }));
+    vi.stubGlobal("fetch", fetchRefresh);
+    await expect(
+      Promise.all([
+        MobileAuthService.refreshSessionIfNeeded(),
+        MobileAuthService.refreshSessionIfNeeded(),
+      ])
+    ).resolves.toEqual([null, null]);
+    expect(fetchRefresh).toHaveBeenCalledTimes(1);
+    MobileAuthService.resetMemoryCache();
+    await expect(MobileAuthService.getSavedSession()).resolves.toBeNull();
+  });
+
   it("preserves search and owner scope when following a trip cursor", async () => {
     const nextCursor = "next/page+token=";
     const fetchTrips = vi

@@ -139,7 +139,14 @@ export function resolveDefaultApiBaseUrl(options?: {
 export class MobileAuthService {
   private static cachedSession: MobileAuthSession | null = null;
 
-  private static refreshInFlight: Promise<MobileAuthSession | null> | null = null;
+  private static readonly refreshInFlight = new Map<
+    string,
+    Promise<MobileAuthSession | null>
+  >();
+
+  private static refreshScope(session: MobileAuthSession): string {
+    return JSON.stringify([session.baseUrl, session.user.id, session.refreshToken]);
+  }
 
   static async refreshSessionIfNeeded(): Promise<MobileAuthSession | null> {
     const session = await this.getSavedSession();
@@ -147,7 +154,9 @@ export class MobileAuthService {
       return session;
     if (!session.refreshToken)
       return session.expiresAt * 1000 > Date.now() ? session : null;
-    if (this.refreshInFlight) return this.refreshInFlight;
+    const scope = this.refreshScope(session);
+    const pending = this.refreshInFlight.get(scope);
+    if (pending) return pending;
     const token = session.refreshToken;
     const task = (async () => {
       const response = await fetch(`${session.baseUrl}/api/auth/mobile-refresh`, {
@@ -155,15 +164,16 @@ export class MobileAuthService {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ refreshToken: token }),
       });
-      if (this.cachedSession?.refreshToken !== token) return this.cachedSession;
+      const saved = this.cachedSession;
+      if (!saved || this.refreshScope(saved) !== scope) return saved;
       if (response.status === 401) {
         await this.clearSession();
         return null;
       }
-      if (!response.ok) return session;
+      if (!response.ok) return saved;
       const body = (await response.json()).data;
       const current = this.cachedSession;
-      if (!current || current.refreshToken !== token) return current;
+      if (!current || this.refreshScope(current) !== scope) return current;
       if (
         body?.userId !== current.user.id ||
         typeof body.accessToken !== "string" ||
@@ -180,9 +190,9 @@ export class MobileAuthService {
       await this.saveSession(updated);
       return updated;
     })().finally(() => {
-      this.refreshInFlight = null;
+      this.refreshInFlight.delete(scope);
     });
-    this.refreshInFlight = task;
+    this.refreshInFlight.set(scope, task);
     return task;
   }
 

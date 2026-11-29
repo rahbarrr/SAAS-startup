@@ -35,3 +35,7 @@ Startup now supports `APP_ENV=staging` with HTTPS and an explicit Supabase proje
 ## Stage 3 mobile evidence history
 
 Users can expand a visit in Activity and open its uploaded photos or PDFs. The app requests a fresh link from the existing authorized visits endpoint and hands it to the device browser. The mobile API test verifies workspace routing, bearer authorization and propagation of access denial. Opening an actual staging storage object on a physical device remains unverified.
+
+## Stage 3 mobile session refresh
+
+Mobile refresh requests share work only for the same backend, user, and refresh token. A delayed response from an old account cannot stop the new account from refreshing or clear the replacement session. Tests cover concurrent account replacement, single-request reuse, and credential removal after a rejected refresh. Automatic credential removal uses the existing path that keeps workspace-scoped offline visit data for the next sign-in.
