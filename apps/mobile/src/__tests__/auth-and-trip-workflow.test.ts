@@ -222,6 +222,30 @@ describe("FieldTrack Mobile Auth & Trip Loading Workflow", () => {
     );
   });
 
+  it("requests notification history with the selected filter and page size", async () => {
+    const overview = {
+      items: [{ auditEventId: "event-1", isRead: true }],
+      totalCount: 25,
+      unreadCount: 3,
+    };
+    const fetchInbox = vi
+      .fn()
+      .mockResolvedValue(new Response(JSON.stringify({ data: overview })));
+    vi.stubGlobal("fetch", fetchInbox);
+    const client = new FieldTrackMobileApiClient({
+      baseUrl: "https://fieldtrack.example",
+      orgId: "org-1",
+      authToken: "mobile-token",
+    });
+    await expect(
+      client.listNotifications({ onlyUnread: false, limit: 20 })
+    ).resolves.toEqual(overview);
+    const url = new URL(fetchInbox.mock.calls[0]?.[0] ?? "");
+    expect(url.pathname).toBe("/api/orgs/org-1/notifications");
+    expect(url.searchParams.get("onlyUnread")).toBe("false");
+    expect(url.searchParams.get("limit")).toBe("20");
+  });
+
   it("loads dashboard totals for the selected workspace and propagates rejected access", async () => {
     const metrics = {
       tripsAwaitingApproval: 2,

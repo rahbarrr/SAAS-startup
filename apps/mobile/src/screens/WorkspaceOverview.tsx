@@ -59,6 +59,12 @@ export function WorkspaceOverview({
   const canManage = membership?.role === "manager" || membership?.role === "admin";
   const [loadingMetrics, setLoadingMetrics] = useState(tab === "Home" && canManage);
   const [metrics, setMetrics] = useState<MobileDashboardMetrics | null>(null);
+  const [onlyUnread, setOnlyUnread] = useState(true);
+  const [inboxLimit, setInboxLimit] = useState(5);
+  const [inboxTotal, setInboxTotal] = useState(0);
+  const [inboxRevision, setInboxRevision] = useState(0);
+  const [loadingInbox, setLoadingInbox] = useState(true);
+  const [markingRead, setMarkingRead] = useState(false);
   const [notificationsError, setNotificationsError] = useState<string | null>(null);
   const [notifications, setNotifications] = useState<MobileNotification[] | null>(null);
   const [visits, setVisits] = useState<MobileVisitSummary[]>([]);
@@ -93,7 +99,6 @@ export function WorkspaceOverview({
     setPageError(null);
     setVisitCursor(null);
     setError(null);
-    setNotificationsError(null);
     const client = createClient();
     async function load() {
       try {
@@ -142,22 +147,43 @@ export function WorkspaceOverview({
           if (current) setLoadingMetrics(false);
         });
     }
-    if (tab === "Home") {
-      void client
-        .listNotifications()
-        .then((result) => {
-          if (current) setNotifications(result.items.filter((item) => !item.isRead));
-        })
-        .catch(() => {
-          if (current) setNotificationsError("Could not refresh notifications.");
-        });
-    }
     void load();
     return () => {
       current = false;
       pageRequest.current = null;
     };
   }, [canManage, createClient, revision, session.activeOrgId, session.user.id, tab]);
+
+  useEffect(() => {
+    if (tab !== "Home" || !session.activeOrgId) return;
+    let current = true;
+    setLoadingInbox(true);
+    setNotificationsError(null);
+    void createClient()
+      .listNotifications({ onlyUnread, limit: inboxLimit })
+      .then((result) => {
+        if (!current) return;
+        setNotifications(result.items);
+        setInboxTotal(onlyUnread ? result.unreadCount : result.totalCount);
+      })
+      .catch(() => {
+        if (current) setNotificationsError("Could not refresh notifications.");
+      })
+      .finally(() => {
+        if (current) setLoadingInbox(false);
+      });
+    return () => {
+      current = false;
+    };
+  }, [
+    createClient,
+    inboxLimit,
+    inboxRevision,
+    onlyUnread,
+    revision,
+    session.activeOrgId,
+    tab,
+  ]);
 
   useEffect(() => {
     if (tab !== "Activity") return;
@@ -435,43 +461,81 @@ export function WorkspaceOverview({
           {tab === "Home" && (
             <View style={styles.section}>
               <Text accessibilityRole="header" style={styles.title}>
-                Unread notifications
+                {onlyUnread ? "Unread notifications" : "Notification history"}
               </Text>
+              <Action
+                text={onlyUnread ? "Show notification history" : "Show unread only"}
+                disabled={markingRead}
+                onPress={() => {
+                  setNotifications(null);
+                  setInboxTotal(0);
+                  setInboxLimit(5);
+                  setOnlyUnread(!onlyUnread);
+                }}
+              />
               {notificationsError ? (
                 <Text style={styles.error} accessibilityRole="alert">
                   {notificationsError}
                 </Text>
               ) : null}
-              {!notificationsError && notifications?.length === 0 && (
-                <Text style={styles.text}>You’re caught up.</Text>
+              {notificationsError && (
+                <Action
+                  text="Retry inbox"
+                  disabled={loadingInbox}
+                  onPress={() => setInboxRevision((value) => value + 1)}
+                />
+              )}
+              {loadingInbox && (
+                <ActivityIndicator
+                  accessibilityLabel="Loading notifications"
+                  color={theme.colors.forest800}
+                />
+              )}
+              {!loadingInbox && !notificationsError && notifications?.length === 0 && (
+                <Text style={styles.text}>
+                  {onlyUnread ? "You’re caught up." : "No notifications yet."}
+                </Text>
               )}
               {notifications?.map((item) => (
                 <View key={item.auditEventId} style={styles.card}>
                   <Text style={styles.title}>{item.title}</Text>
                   <Text style={styles.text}>{item.message}</Text>
-                  <Action
-                    text="Mark as read"
-                    onPress={() => {
-                      void createClient()
-                        .markNotificationRead(item.auditEventId)
-                        .then(() => {
-                          setNotificationsError(null);
-                          setNotifications(
-                            (items) =>
-                              items?.filter(
-                                (entry) => entry.auditEventId !== item.auditEventId
-                              ) ?? null
-                          );
-                        })
-                        .catch(() =>
-                          setNotificationsError(
-                            "Could not mark notification as read. Try again."
+                  {item.isRead ? (
+                    <Text style={styles.text}>Read</Text>
+                  ) : (
+                    <Action
+                      text="Mark as read"
+                      disabled={markingRead || loadingInbox}
+                      onPress={() => {
+                        setMarkingRead(true);
+                        void createClient()
+                          .markNotificationRead(item.auditEventId)
+                          .then(() => setInboxRevision((value) => value + 1))
+                          .catch(() =>
+                            setNotificationsError(
+                              "Could not mark notification as read. Try again."
+                            )
                           )
-                        );
-                    }}
-                  />
+                          .finally(() => setMarkingRead(false));
+                      }}
+                    />
+                  )}
                 </View>
               ))}
+              {!notificationsError &&
+                notifications &&
+                notifications.length < inboxTotal &&
+                (inboxLimit < 100 ? (
+                  <Action
+                    text="Show more notifications"
+                    disabled={loadingInbox || markingRead}
+                    onPress={() => setInboxLimit((value) => Math.min(100, value + 15))}
+                  />
+                ) : (
+                  <Text style={styles.text}>
+                    Showing the latest {notifications.length} notifications.
+                  </Text>
+                ))}
             </View>
           )}
         </>

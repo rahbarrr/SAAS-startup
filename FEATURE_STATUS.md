@@ -39,3 +39,7 @@ Users can expand a visit in Activity and open its uploaded photos or PDFs. The a
 ## Stage 3 mobile session refresh
 
 Mobile refresh requests share work only for the same backend, user, and refresh token. A delayed response from an old account cannot stop the new account from refreshing or clear the replacement session. Tests cover concurrent account replacement, single-request reuse, and credential removal after a rejected refresh. Automatic credential removal uses the existing path that keeps workspace-scoped offline visit data for the next sign-in.
+
+## Stage 3 mobile notification inbox
+
+Home now offers unread and recent-history views. Users can request more items without marking newer events as read. After a read receipt is saved, the inbox reloads so the next unread item can appear. This uses the existing API window of up to 100 returned items and the repository's bounded recent-event dataset. Remote push delivery remains separate.

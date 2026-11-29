@@ -277,10 +277,16 @@ export class FieldTrackMobileApiClient {
     return result.metrics;
   }
 
-  listNotifications() {
-    return this.request<{ items: MobileNotification[] }>(
-      "notifications?onlyUnread=true&limit=5"
-    );
+  listNotifications({ onlyUnread = true, limit = 5 } = {}) {
+    const query = new URLSearchParams({
+      onlyUnread: String(onlyUnread),
+      limit: String(limit),
+    });
+    return this.request<{
+      items: MobileNotification[];
+      unreadCount: number;
+      totalCount: number;
+    }>(`notifications?${query}`);
   }
 
   markNotificationRead(auditEventId: string) {
