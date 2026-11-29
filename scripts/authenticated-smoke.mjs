@@ -10,16 +10,14 @@ const backend = "http://127.0.0.1:54321";
 assert.equal(process.env.NEXT_PUBLIC_APP_URL, app);
 assert.equal(process.env.NEXT_PUBLIC_SUPABASE_URL, backend);
 const temp = process.env.RUNNER_TEMP;
-const local = JSON.parse(
-  await readFile(join(temp, "local-supabase.json"), "utf8"),
-);
+const local = JSON.parse(await readFile(join(temp, "local-supabase.json"), "utf8"));
 assert.equal(local.API_URL, backend);
 assert.ok(local.SERVICE_ROLE_KEY);
 const fixture = createClient(backend, local.SERVICE_ROLE_KEY, {
   auth: { persistSession: false, autoRefreshToken: false },
 });
 const { chromium } = createRequire(join(temp, "browser", "package.json"))(
-  "playwright-core",
+  "playwright-core"
 );
 
 async function account(role) {
@@ -48,7 +46,7 @@ async function request(path, status, token, body) {
   assert.equal(
     response.status,
     status,
-    path + " returned " + response.status + " " + (result.error?.code ?? ""),
+    path + " returned " + response.status + " " + (result.error?.code ?? "")
   );
   return result.data;
 }
@@ -81,15 +79,11 @@ const membership = await fixture.from("organization_members").insert({
 });
 if (membership.error) throw new Error(membership.error.message);
 const employeeToken = await login(employee);
-const stores = await request(
-  "/api/orgs/" + org.id + "/stores",
-  200,
-  employeeToken,
-);
+const stores = await request("/api/orgs/" + org.id + "/stores", 200, employeeToken);
 assert.ok(Array.isArray(stores));
 await request("/api/orgs/" + org.id + "/audit", 403, employeeToken);
 console.log(
-  "Mobile password sign-in, organization creation, store access and audit permissions passed.",
+  "Mobile password sign-in, organization creation, store access and audit permissions passed."
 );
 
 const browser = await chromium.launch({ channel: "chrome" });
@@ -105,16 +99,12 @@ try {
     await page.locator('form button[type="submit"]').click();
     await page.getByRole("heading", { name: heading, exact: true }).waitFor();
     assert.equal(
-      await page
-        .getByText("Dashboard data unavailable", { exact: true })
-        .count(),
-      0,
+      await page.getByText("Dashboard data unavailable", { exact: true }).count(),
+      0
     );
     assert.equal(
-      await page.evaluate(
-        () => document.documentElement.scrollWidth <= innerWidth,
-      ),
-      true,
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      true
     );
     await page.goto(app + "/audit");
     await page
@@ -122,14 +112,14 @@ try {
         user === admin
           ? "Enterprise Audit Trail & Governance"
           : "Audit Logs Restricted to Organization Administrators",
-        { exact: true },
+        { exact: true }
       )
       .first()
       .waitFor();
     await page.close();
   }
   console.log(
-    "Admin desktop and employee mobile-width dashboard and audit views passed.",
+    "Admin desktop and employee mobile-width dashboard and audit views passed."
   );
 } finally {
   await browser.close();
