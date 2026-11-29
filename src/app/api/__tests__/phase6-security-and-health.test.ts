@@ -39,6 +39,25 @@ vi.mock("@/modules/notifications/digest", () => ({
 }));
 
 describe("Phase 6: Production Security, Cron Authentication, and Health Probes", () => {
+  it("reports digest and invitation configuration independently", async () => {
+    try {
+      vi.stubEnv("INVITATION_EMAIL_PROVIDER", "disabled");
+      vi.stubEnv("NOTIFICATION_EMAIL_PROVIDER", "resend");
+      vi.stubEnv("RESEND_API_KEY", "test-only");
+      vi.stubEnv("RESEND_FROM_EMAIL", "test@example.com");
+      const { services } = await (await healthGet()).json();
+      expect(services.emailDelivery.configured).toBe(false);
+      expect(services.digestEmail.configured).toBe(true);
+      vi.stubEnv("NOTIFICATION_EMAIL_PROVIDER", "");
+      vi.stubEnv("INVITATION_EMAIL_PROVIDER", " Resend ");
+      const updated = await (await healthGet()).json();
+      expect(updated.services.emailDelivery.configured).toBe(true);
+      expect(updated.services.digestEmail.configured).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("operational /api/health probe returns 200 with service status and zero leaked secrets", async () => {
     const response = await healthGet();
     expect(response.status).toBe(200);

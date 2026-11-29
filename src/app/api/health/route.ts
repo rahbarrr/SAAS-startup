@@ -3,6 +3,10 @@ import {
   createAdminServerSupabaseClient,
   createUserServerSupabaseClient,
 } from "@/lib/supabase/server";
+import {
+  createNotificationEmailProvider,
+  UnconfiguredEmailProvider,
+} from "@/modules/notifications/email";
 import { resolveRouteDistanceProvider } from "@/modules/routing/provider";
 
 export const dynamic = "force-dynamic";
@@ -25,6 +29,9 @@ export interface HealthCheckResponse {
       configured: boolean;
     };
     emailDelivery: {
+      configured: boolean;
+    };
+    digestEmail: {
       configured: boolean;
     };
     schedulerAuth: {
@@ -62,22 +69,25 @@ export async function GET(request?: Request): Promise<NextResponse<HealthCheckRe
       dbStatus = "disconnected";
       dbError = "Database query returned error status";
     }
-  } catch (err) {
+  } catch {
     dbStatus = "disconnected";
     dbLatencyMs = Date.now() - startDbCheck;
-    dbError = err instanceof Error ? err.message : "Database connection failed";
+    dbError = "Database connection failed";
   }
 
   const routingProvider = resolveRouteDistanceProvider().providerName;
   const isPushConfigured = Boolean(
     process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY
   );
-  const emailProvider = process.env.INVITATION_EMAIL_PROVIDER ?? "mailtrap";
+  const emailProvider =
+    process.env.INVITATION_EMAIL_PROVIDER?.trim().toLowerCase() || "mailtrap";
   const isEmailConfigured =
     emailProvider === "mailtrap"
-      ? Boolean(process.env.MAILTRAP_USER && process.env.MAILTRAP_PASS)
+      ? Boolean(process.env.MAILTRAP_USER?.trim() && process.env.MAILTRAP_PASS?.trim())
       : emailProvider === "resend" &&
-        Boolean(process.env.RESEND_API_KEY && process.env.RESEND_FROM_EMAIL);
+        Boolean(
+          process.env.RESEND_API_KEY?.trim() && process.env.RESEND_FROM_EMAIL?.trim()
+        );
   const isSchedulerAuthConfigured = Boolean(process.env.CRON_SECRET);
   const isAiReportsConfigured = Boolean(
     process.env.OPENAI_API_KEY && process.env.OPENAI_REPORT_MODEL
@@ -109,6 +119,11 @@ export async function GET(request?: Request): Promise<NextResponse<HealthCheckRe
       },
       emailDelivery: {
         configured: isEmailConfigured,
+      },
+      digestEmail: {
+        configured: !(
+          createNotificationEmailProvider() instanceof UnconfiguredEmailProvider
+        ),
       },
       schedulerAuth: {
         configured: isSchedulerAuthConfigured,
