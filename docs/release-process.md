@@ -11,7 +11,9 @@ Nothing in this repository automatically applies database migrations to producti
 
 Vercel may create Preview deployments for branch or pull-request review. Do not attach production credentials to preview builds; keep credentials and data isolated from Production.
 
-Application startup validation accepts `APP_ENV=development` locally and `APP_ENV=production` for the live site. Hosted deployments must set `EXPECTED_SUPABASE_PROJECT_REF` to match the Supabase project URL. Production configuration is rejected inside Vercel Preview deployments.
+Use `APP_ENV=development` for local work, `APP_ENV=staging` for isolated deployments, and `APP_ENV=production` for the live site. Vercel Production requires explicit production mode. Hosted deployments must set `EXPECTED_SUPABASE_PROJECT_REF` to match the Supabase project URL. Production configuration is rejected inside Vercel Preview deployments.
+
+For staging, provision a Supabase project dedicated to synthetic data. Set its own public key, expected project reference, and HTTPS app URL. The validator compares the configured project reference with the URL. Verify that this is the staging project before applying migrations or using the app. Configure Auth redirects and provider sandbox credentials for that environment only. For authenticated checks use distinct workspace admin, manager and employee accounts, plus a second workspace for denial cases. The [go-live checklist](../PRODUCTION_GO_LIVE_CHECKLIST.md) covers the workflow sequence.
 
 ## 2. Automated workflows
 

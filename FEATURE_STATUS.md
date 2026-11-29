@@ -27,3 +27,7 @@ The Activity tab follows the visits API cursor, keeps the employee and workspace
 ## Stage 2 mobile store picker
 
 Trip draft creation and editing can load further pages of workspace stores through the existing cursor API. Page errors can be retried without clearing the loaded stores or changing selected stop order. When editing, a selected stop can be removed even before its store is loaded. The mobile API test covers workspace scoping and cursor encoding.
+
+## Stage 3 isolated staging configuration
+
+Startup now supports `APP_ENV=staging` with HTTPS and an explicit Supabase project reference. Vercel Production requires `APP_ENV=production`, and the existing guard continues to reject production mode in Preview. The staging configuration guide is in the [release process](docs/release-process.md). Startup tests validate these boundaries and confirm malformed URLs return redacted errors. A reachable isolated environment is required to verify authenticated staging journeys.
