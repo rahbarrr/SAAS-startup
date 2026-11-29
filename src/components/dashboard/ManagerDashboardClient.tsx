@@ -12,7 +12,7 @@ export interface ManagerDashboardClientProps {
   inProgressTrips: readonly Trip[];
   recentVisits: readonly Visit[];
   timelineEvents: readonly OrganizationAuditEvent[];
-  activeOrgId: string;
+  showAudit: boolean;
 }
 
 function formatAuditAction(action: string): string {
@@ -24,7 +24,7 @@ export function ManagerDashboardClient({
   inProgressTrips = [],
   recentVisits = [],
   timelineEvents = [],
-  activeOrgId: _activeOrgId,
+  showAudit,
 }: ManagerDashboardClientProps): ReactNode {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
@@ -49,7 +49,7 @@ export function ManagerDashboardClient({
               <h2 id="pending-approvals-heading" className="card-title">
                 Pending Approval Queue
               </h2>
-              <p className="card-meta">Trips requiring manager policy decision</p>
+              <p className="card-meta">Recent trips awaiting a review decision</p>
             </div>
             <span
               style={{
@@ -68,15 +68,19 @@ export function ManagerDashboardClient({
                 border: "1px solid var(--border-default)",
               }}
             >
-              {pendingApprovals.length} Awaiting
+              {pendingApprovals.length} shown
             </span>
           </div>
+
+          <Link href="/approvals" className="btn btn-sm btn-secondary">
+            View approval inbox
+          </Link>
 
           {pendingApprovals.length === 0 ? (
             <div
               style={{ padding: "2rem", textAlign: "center", color: "var(--text-muted)" }}
             >
-              No pending approvals. All submitted itineraries have been reviewed.
+              No pending approvals in this workspace.
             </div>
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
@@ -316,98 +320,104 @@ export function ManagerDashboardClient({
         </section>
 
         {/* Live Operations Activity Timeline */}
-        <section className="neu-card" aria-labelledby="timeline-heading">
-          <div className="card-header">
-            <div>
-              <h2 id="timeline-heading" className="card-title">
-                Recent audit activity
-              </h2>
-              <p className="card-meta">Real-time audit log of team actions</p>
+        {showAudit && (
+          <section className="neu-card" aria-labelledby="timeline-heading">
+            <div className="card-header">
+              <div>
+                <h2 id="timeline-heading" className="card-title">
+                  Recent audit activity
+                </h2>
+                <p className="card-meta">Latest recorded team actions</p>
+              </div>
+              <Link href="/audit" className="btn btn-sm btn-outline">
+                Audit Trail
+              </Link>
             </div>
-            <Link href="/audit" className="btn btn-sm btn-outline">
-              Audit Trail
-            </Link>
-          </div>
 
-          {timelineEvents.length === 0 ? (
-            <div
-              style={{ padding: "2rem", textAlign: "center", color: "var(--text-muted)" }}
-            >
-              No operational events recorded yet.
-            </div>
-          ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
-              {timelineEvents.slice(0, 5).map((item, index) => (
-                <div
-                  key={item.id}
-                  style={{ display: "flex", gap: "0.875rem", alignItems: "flex-start" }}
-                >
+            {timelineEvents.length === 0 ? (
+              <div
+                style={{
+                  padding: "2rem",
+                  textAlign: "center",
+                  color: "var(--text-muted)",
+                }}
+              >
+                No operational events recorded yet.
+              </div>
+            ) : (
+              <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+                {timelineEvents.slice(0, 5).map((item, index) => (
                   <div
-                    style={{
-                      display: "flex",
-                      flexDirection: "column",
-                      alignItems: "center",
-                    }}
+                    key={item.id}
+                    style={{ display: "flex", gap: "0.875rem", alignItems: "flex-start" }}
                   >
                     <div
                       style={{
-                        width: "0.5rem",
-                        height: "0.5rem",
-                        borderRadius: "50%",
-                        background: index === 0 ? "#10b981" : "#216a85",
-                        boxShadow:
-                          index === 0 ? "0 0 8px rgba(16, 185, 129, 0.55)" : "none",
-                        marginTop: "0.35rem",
-                      }}
-                    />
-                    {index < Math.min(timelineEvents.length, 5) - 1 ? (
-                      <div
-                        style={{
-                          width: "1px",
-                          height: "2.5rem",
-                          background: "var(--border-default)",
-                          marginTop: "0.25rem",
-                        }}
-                      />
-                    ) : null}
-                  </div>
-
-                  <div style={{ flex: 1 }}>
-                    <div
-                      style={{
                         display: "flex",
-                        justifyContent: "space-between",
+                        flexDirection: "column",
                         alignItems: "center",
                       }}
                     >
-                      <strong
-                        style={{ fontSize: "0.8125rem", color: "var(--text-primary)" }}
-                      >
-                        {formatAuditAction(item.actionType)}
-                      </strong>
-                      <span style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
-                        {new Date(item.createdAt).toLocaleTimeString([], {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
-                      </span>
+                      <div
+                        style={{
+                          width: "0.5rem",
+                          height: "0.5rem",
+                          borderRadius: "50%",
+                          background: index === 0 ? "#10b981" : "#216a85",
+                          boxShadow:
+                            index === 0 ? "0 0 8px rgba(16, 185, 129, 0.55)" : "none",
+                          marginTop: "0.35rem",
+                        }}
+                      />
+                      {index < Math.min(timelineEvents.length, 5) - 1 ? (
+                        <div
+                          style={{
+                            width: "1px",
+                            height: "2.5rem",
+                            background: "var(--border-default)",
+                            marginTop: "0.25rem",
+                          }}
+                        />
+                      ) : null}
                     </div>
-                    <p
-                      style={{
-                        margin: "0.125rem 0 0",
-                        fontSize: "0.75rem",
-                        color: "var(--text-secondary)",
-                      }}
-                    >
-                      Entity: {item.entityType} (
-                      {item.entityId ? item.entityId.slice(0, 8) : "—"})
-                    </p>
+
+                    <div style={{ flex: 1 }}>
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                        }}
+                      >
+                        <strong
+                          style={{ fontSize: "0.8125rem", color: "var(--text-primary)" }}
+                        >
+                          {formatAuditAction(item.actionType)}
+                        </strong>
+                        <span style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
+                          {new Date(item.createdAt).toLocaleTimeString([], {
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}
+                        </span>
+                      </div>
+                      <p
+                        style={{
+                          margin: "0.125rem 0 0",
+                          fontSize: "0.75rem",
+                          color: "var(--text-secondary)",
+                        }}
+                      >
+                        Entity: {item.entityType} (
+                        {item.entityId ? item.entityId.slice(0, 8) : "—"})
+                      </p>
+                    </div>
                   </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
       </div>
     </div>
   );

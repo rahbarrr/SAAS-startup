@@ -103,3 +103,11 @@ The requested UI/UX Pro Max installation is included in Git with its upstream MI
 ## Stage 4 unfinished native trip drafts
 
 New trip requests offer an explicit Save unfinished draft on device action. The SQLite draft is scoped by backend, workspace and user, and reopening a new request restores fields and selected stop order. Server save clears the local draft. Explicit sign-out clears it with the other offline data. Storage failures appear in the form. Physical-device restart and storage verification remain pending.
+
+## Stage 4 mobile layout and dashboard recovery
+
+The native trip planner, trip selector, sign-in alternatives and sync recovery actions reuse the existing Forest & Ivory action component. Trip planning, workspace setup and active-visit notes accommodate the keyboard. The trip selector and active itinerary place their content in one virtualized scrolling surface so headers and setup forms do not consume the space needed for routes or checklists. Visit notes expand to multiple lines, route navigation and check-in/out targets have a 48-point minimum height, and GPS confirmation uses semantic colors with wrapping status rows. Workspace setup has explicit field labels. User-triggered sync retry/discard failures display feedback.
+
+The web dashboard refreshes server data without discarding filters and shows pending refresh feedback. Failed approval, trip, visit, member or administrator audit requests reach the dashboard error state rather than displaying healthy empty queues. Managers no longer see the administrator-only audit panel. Preview counts identify loaded records, and the approval preview links to the complete inbox. No Supabase contracts, server permissions, or visit submission rules changed.
+
+Validation: mobile TypeScript, all 41 mobile service tests and both iOS/Android JavaScript bundle exports passed. Web lint, all 611 tests (including six new dashboard data-state regressions), and the production build passed. These automated checks do not establish signed-in browser behavior, physical-device keyboard/scroll behavior, VoiceOver/TalkBack behavior, or fresh native binary installability. Those checks still require isolated staging access and a supported simulator or physical device.

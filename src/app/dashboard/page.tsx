@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { PlusCircle, Map, ClipboardList, Info, Download, Route } from "lucide-react";
+import { RefreshDashboard } from "@/components/dashboard/RefreshDashboard";
 import { ManagerDashboardClient } from "@/components/dashboard/ManagerDashboardClient";
 import { GoalRingCard } from "@/components/ui/GoalRingCard";
 import { EmptyState, ErrorState } from "@/components/ui/States";
@@ -137,21 +138,21 @@ export default async function DashboardPage(
             rawQuery: { status: "submitted", limit: 10 },
             tenancyRepository,
             tripsRepository,
-          }).catch(() => ({ items: [] })),
+          }),
           listTripsForOrg({
             user,
             candidateOrgId: activeOrgId,
             rawQuery: { status: "in_progress", limit: 10 },
             tenancyRepository,
             tripsRepository,
-          }).catch(() => ({ items: [] })),
+          }),
           listVisitsForOrg({
             user,
             candidateOrgId: activeOrgId,
             rawQuery: { limit: 5 },
             tenancyRepository,
             visitsRepository,
-          }).catch(() => ({ items: [] })),
+          }),
           role === "admin"
             ? listAuditEventsForOrg({
                 user,
@@ -159,7 +160,7 @@ export default async function DashboardPage(
                 rawQuery: { limit: 5 },
                 tenancyRepository,
                 auditRepository,
-              }).catch(() => ({ items: [] }))
+              })
             : Promise.resolve({ items: [] }),
           listMembersForOrg({
             user,
@@ -167,7 +168,7 @@ export default async function DashboardPage(
             rawQuery: { limit: 100 },
             repository: tenancyRepository,
             scopeToAssignedTeam: role === "manager",
-          }).catch(() => ({ items: [] })),
+          }),
         ]);
 
       pendingApprovals = pendingResult.items;
@@ -285,6 +286,7 @@ export default async function DashboardPage(
           </p>
         </div>
         <div className="dashboard-overview-actions">
+          <RefreshDashboard />
           {isEmployee ? (
             <Link href="/stores" className="btn btn-secondary">
               Browse stores
@@ -365,9 +367,11 @@ export default async function DashboardPage(
       {dashboardError ? (
         <section className="card dashboard-exception-card">
           <ErrorState title="Dashboard data unavailable" message={dashboardError} />
-          <Link href="/dashboard" className="btn btn-secondary">
-            {exportQuery.size || cursor ? "Reset filters" : "Try again"}
-          </Link>
+          {exportQuery.size || cursor ? (
+            <Link href="/dashboard" className="btn btn-secondary">
+              Reset filters
+            </Link>
+          ) : null}
         </section>
       ) : null}
 
@@ -718,8 +722,8 @@ export default async function DashboardPage(
                 </h2>
                 <p className="card-meta">
                   {role === "admin"
-                    ? `Full organization visibility across ${scopedMembers.length} active members, ${totalTrips} trips, and ${metrics.completedVisits + metrics.pendingVisits} store visits.`
-                    : `Scoped operational visibility across ${scopedMembers.length} assigned team members, ${inProgressTrips.length} team active trips, and ${pendingApprovals.length} pending approvals.`}
+                    ? `Full organization visibility across ${scopedMembers.length} loaded members, ${totalTrips} trips, and ${metrics.completedVisits + metrics.pendingVisits} store visits.`
+                    : `Scoped operational visibility across ${scopedMembers.length} loaded team members, ${inProgressTrips.length} recently loaded active trips, and ${pendingApprovals.length} recently loaded pending approvals.`}
                 </p>
               </div>
               <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
@@ -760,7 +764,7 @@ export default async function DashboardPage(
             >
               <div className="status-tile">
                 <span className="status-tile-name">
-                  {role === "admin" ? "Total Employees" : "Assigned Team Members"}
+                  {role === "admin" ? "Loaded Members" : "Loaded Team Members"}
                 </span>
                 <div className="status-tile-count">{scopedMembers.length}</div>
               </div>
@@ -1182,7 +1186,7 @@ export default async function DashboardPage(
             inProgressTrips={inProgressTrips}
             recentVisits={recentVisits}
             timelineEvents={recentAuditEvents}
-            activeOrgId={activeOrgId}
+            showAudit={role === "admin"}
           />
 
           {/* Filter and CSV Export Section */}

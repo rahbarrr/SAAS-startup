@@ -1,5 +1,14 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Button, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import {
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+import { VisitAction } from "../components/VisitAction";
 import type { FieldTrackMobileApiClient, RawTripDetailResponse } from "../services/api";
 import {
   clearTripFormDraft,
@@ -140,265 +149,287 @@ export function TripRequestScreen({
     setEditing(true);
   }
   return (
-    <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
-      <Button
-        title="Back to trips"
-        onPress={onClose}
-        disabled={busy && Boolean(detail)}
-      />
-      <Text accessibilityRole="header" style={styles.heading}>
-        {trip?.title ?? (tripId ? "Trip details" : "New trip request")}
-      </Text>
-      {error && (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {error}
-        </Text>
-      )}
-      {error && tripId && !detail && (
-        <Button
-          title="Retry loading trip"
-          disabled={busy}
-          onPress={() => setDetailAttempt((value) => value + 1)}
+    <KeyboardAvoidingView
+      style={styles.container}
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
+    >
+      <ScrollView
+        contentContainerStyle={styles.page}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+      >
+        <VisitAction
+          title="Back to trips"
+          onPress={onClose}
+          disabled={busy && Boolean(detail)}
         />
-      )}
-      {busy && <Text>Loading…</Text>}
-      {trip && detail && !editing ? (
-        <>
-          <Text style={styles.label}>{trip.status.replaceAll("_", " ")}</Text>
-          <Text>
-            {trip.startDate} to {trip.endDate}
+        <Text accessibilityRole="header" style={styles.heading}>
+          {trip?.title ?? (tripId ? "Trip details" : "New trip request")}
+        </Text>
+        {error && (
+          <Text accessibilityRole="alert" style={styles.error}>
+            {error}
           </Text>
-          <Text>{trip.purpose}</Text>
-          {trip.decisionNote ? <Text>{trip.decisionNote}</Text> : null}
-          {detail.stops.map((stop) => (
-            <Text key={stop.id}>
-              {stop.sequenceNumber}.{" "}
-              {stores.find((store) => store.id === stop.storeId)?.name ?? "Store"} ·{" "}
-              {stop.status}
-            </Text>
-          ))}
-          {detail.auditEvents?.map((event) => (
-            <Text key={event.id}>
-              {event.eventType.replaceAll("_", " ")} ·{" "}
-              {new Date(event.createdAt).toLocaleDateString()} {event.note}
-            </Text>
-          ))}
-          {canEdit && (
-            <Button
-              title="Edit itinerary"
-              disabled={busy}
-              onPress={() => editTrip(detail)}
-            />
-          )}
-          {trip.ownerUserId === userId &&
-            (trip.status === "draft" || trip.status === "changes_requested") && (
-              <Button
-                disabled={busy}
-                title="Submit for approval"
-                onPress={() => void run(() => client.submitTrip(trip.id))}
-              />
-            )}
-          {canReview && trip.ownerUserId !== userId && trip.status === "submitted" && (
-            <>
-              <TextInput
-                style={styles.input}
-                accessibilityLabel="Decision note"
-                placeholder="Decision note"
-                value={note}
-                onChangeText={setNote}
-                maxLength={1000}
-              />
-              <Button
-                title="Approve"
-                disabled={busy}
-                onPress={() =>
-                  void run(() =>
-                    client.decideTrip(trip.id, "approved", note, trip.submittedAt)
-                  )
-                }
-              />
-              <Button
-                title="Reject"
-                disabled={busy || note.trim().length < 3}
-                onPress={() =>
-                  void run(() =>
-                    client.decideTrip(trip.id, "rejected", note, trip.submittedAt)
-                  )
-                }
-              />
-              <Button
-                title="Request changes"
-                disabled={busy || note.trim().length < 3}
-                onPress={() =>
-                  void run(() =>
-                    client.decideTrip(
-                      trip.id,
-                      "changes_requested",
-                      note,
-                      trip.submittedAt
-                    )
-                  )
-                }
-              />
-            </>
-          )}
-        </>
-      ) : (
-        (!tripId || editing) && (
+        )}
+        {error && tripId && !detail && (
+          <VisitAction
+            title="Retry loading trip"
+            disabled={busy}
+            onPress={() => setDetailAttempt((value) => value + 1)}
+          />
+        )}
+        {busy && <Text>Loading…</Text>}
+        {trip && detail && !editing ? (
           <>
-            {(
-              [
-                ["title", "Trip title"],
-                ["purpose", "Purpose"],
-                ["startDate", "Start date (YYYY-MM-DD)"],
-                ["endDate", "End date (YYYY-MM-DD)"],
-              ] as const
-            ).map(([key, label]) => (
-              <View key={key}>
-                <Text style={styles.label}>{label}</Text>
-                <TextInput
-                  accessibilityLabel={label}
-                  editable={!busy}
-                  autoCapitalize={key.endsWith("Date") ? "none" : "sentences"}
-                  maxLength={key === "title" ? 160 : key === "purpose" ? 1000 : 10}
-                  value={fields[key]}
-                  style={styles.input}
-                  onChangeText={(value) =>
-                    setFields((current) => ({ ...current, [key]: value }))
-                  }
-                />
-                {showFieldErrors && fieldErrors[key] && (
-                  <Text accessibilityRole="alert" style={styles.error}>
-                    {fieldErrors[key]}
-                  </Text>
-                )}
-              </View>
+            <Text style={styles.label}>{trip.status.replaceAll("_", " ")}</Text>
+            <Text>
+              {trip.startDate} to {trip.endDate}
+            </Text>
+            <Text>{trip.purpose}</Text>
+            {trip.decisionNote ? <Text>{trip.decisionNote}</Text> : null}
+            {detail.stops.map((stop) => (
+              <Text key={stop.id}>
+                {stop.sequenceNumber}.{" "}
+                {stores.find((store) => store.id === stop.storeId)?.name ?? "Store"} ·{" "}
+                {stop.status}
+              </Text>
             ))}
-            <Text style={styles.label}>Select stores in visit order</Text>
-            {stops
-              .filter((id) => !stores.some((store) => store.id === id))
-              .map((id) => (
-                <Button
-                  key={id}
-                  title={`Remove selected stop ${stops.indexOf(id) + 1}`}
+            {detail.auditEvents?.map((event) => (
+              <Text key={event.id}>
+                {event.eventType.replaceAll("_", " ")} ·{" "}
+                {new Date(event.createdAt).toLocaleDateString()} {event.note}
+              </Text>
+            ))}
+            {canEdit && (
+              <VisitAction
+                title="Edit itinerary"
+                disabled={busy}
+                onPress={() => editTrip(detail)}
+              />
+            )}
+            {trip.ownerUserId === userId &&
+              (trip.status === "draft" || trip.status === "changes_requested") && (
+                <VisitAction
+                  disabled={busy}
+                  primary
+                  title="Submit for approval"
+                  onPress={() => void run(() => client.submitTrip(trip.id))}
+                />
+              )}
+            {canReview && trip.ownerUserId !== userId && trip.status === "submitted" && (
+              <>
+                <TextInput
+                  style={styles.input}
+                  accessibilityLabel="Decision note"
+                  placeholder="Decision note"
+                  value={note}
+                  onChangeText={setNote}
+                  maxLength={1000}
+                />
+                <VisitAction
+                  title="Approve"
                   disabled={busy}
                   onPress={() =>
-                    setStops((current) => current.filter((stop) => stop !== id))
-                  }
-                />
-              ))}
-            {!loadingStores && !storeError && stores.length === 0 && (
-              <Text>No stores available.</Text>
-            )}
-            {stores.map((store) => {
-              const position = stops.indexOf(store.id);
-              return (
-                <Button
-                  key={store.id}
-                  title={
-                    position < 0
-                      ? `Add ${store.name}`
-                      : `Remove stop ${position + 1} · ${store.name}`
-                  }
-                  disabled={busy || (position < 0 && stops.length >= 50)}
-                  onPress={() =>
-                    setStops((current) =>
-                      current.includes(store.id)
-                        ? current.filter((id) => id !== store.id)
-                        : [...current, store.id]
+                    void run(() =>
+                      client.decideTrip(trip.id, "approved", note, trip.submittedAt)
                     )
                   }
                 />
-              );
-            })}
-            {storeError && (
-              <Text accessibilityRole="alert" style={styles.error}>
-                {storeError}
-              </Text>
-            )}
-            {loadingStores || storeError || storeCursor ? (
-              <Button
-                title={
-                  loadingStores
-                    ? "Loading stores…"
-                    : storeError
-                      ? "Retry loading stores"
-                      : "Load more stores"
-                }
-                disabled={loadingStores || busy}
-                onPress={() => {
-                  setLoadingStores(true);
-                  setStoreRequest({
-                    cursor: storeError ? storeRequest.cursor : (storeCursor ?? undefined),
-                  });
-                }}
-              />
-            ) : null}
-            {!tripId && !detail && (
-              <>
-                <Button
-                  title="Save unfinished draft on device"
-                  disabled={busy}
+                <VisitAction
+                  title="Reject"
+                  disabled={busy || note.trim().length < 3}
                   onPress={() =>
-                    void run(async () => {
-                      await saveTripFormDraft(draftScope, { fields, stops });
-                      setDraftMessage(
-                        "Saved on this device. Reopen New trip request to continue."
-                      );
-                    }, false)
+                    void run(() =>
+                      client.decideTrip(trip.id, "rejected", note, trip.submittedAt)
+                    )
                   }
                 />
-                {draftMessage && (
-                  <Text accessibilityLiveRegion="polite">{draftMessage}</Text>
-                )}
+                <VisitAction
+                  title="Request changes"
+                  disabled={busy || note.trim().length < 3}
+                  onPress={() =>
+                    void run(() =>
+                      client.decideTrip(
+                        trip.id,
+                        "changes_requested",
+                        note,
+                        trip.submittedAt
+                      )
+                    )
+                  }
+                />
               </>
             )}
-            <Button
-              title="Save trip draft"
-              disabled={busy || !fields.title.trim() || stops.length === 0}
-              onPress={() => {
-                setShowFieldErrors(true);
-                if (Object.keys(fieldErrors).length) return;
-                void run(async () => {
-                  const saved = await client.saveTripDraft(
-                    {
-                      ...fields,
-                      ...(trip?.startLocation
-                        ? { startLocation: trip.startLocation }
-                        : {}),
-                      ...(trip?.destinationCity
-                        ? { destinationCity: trip.destinationCity }
-                        : {}),
-                      stops: stops.map((storeId, index) => ({
-                        storeId,
-                        sequenceNumber: index + 1,
-                      })),
-                    },
-                    trip?.id
-                  );
-                  setDetail(saved);
-                  setEditing(false);
-                  if (!tripId) {
-                    try {
-                      await clearTripFormDraft(draftScope);
-                    } catch {
-                      setError(
-                        "Trip saved to the server. The old device draft could not be cleared."
-                      );
-                    }
-                  }
-                }, false);
-              }}
-            />
           </>
-        )
-      )}
-    </ScrollView>
+        ) : (
+          (!tripId || editing) && (
+            <>
+              {(
+                [
+                  ["title", "Trip title"],
+                  ["purpose", "Purpose"],
+                  ["startDate", "Start date (YYYY-MM-DD)"],
+                  ["endDate", "End date (YYYY-MM-DD)"],
+                ] as const
+              ).map(([key, label]) => (
+                <View key={key}>
+                  <Text style={styles.label}>{label}</Text>
+                  <TextInput
+                    accessibilityLabel={label}
+                    editable={!busy}
+                    autoCapitalize={key.endsWith("Date") ? "none" : "sentences"}
+                    multiline={key === "purpose"}
+                    maxLength={key === "title" ? 160 : key === "purpose" ? 1000 : 10}
+                    value={fields[key]}
+                    style={styles.input}
+                    onChangeText={(value) =>
+                      setFields((current) => ({ ...current, [key]: value }))
+                    }
+                  />
+                  {showFieldErrors && fieldErrors[key] && (
+                    <Text accessibilityRole="alert" style={styles.error}>
+                      {fieldErrors[key]}
+                    </Text>
+                  )}
+                </View>
+              ))}
+              <Text style={styles.label}>Select stores in visit order</Text>
+              {stops
+                .filter((id) => !stores.some((store) => store.id === id))
+                .map((id) => (
+                  <VisitAction
+                    key={id}
+                    title={`Remove selected stop ${stops.indexOf(id) + 1}`}
+                    disabled={busy}
+                    onPress={() =>
+                      setStops((current) => current.filter((stop) => stop !== id))
+                    }
+                  />
+                ))}
+              {!loadingStores && !storeError && stores.length === 0 && (
+                <Text>No stores available.</Text>
+              )}
+              {stores.map((store) => {
+                const position = stops.indexOf(store.id);
+                return (
+                  <VisitAction
+                    key={store.id}
+                    title={
+                      position < 0
+                        ? `Add ${store.name}`
+                        : `Remove stop ${position + 1} · ${store.name}`
+                    }
+                    disabled={busy || (position < 0 && stops.length >= 50)}
+                    onPress={() =>
+                      setStops((current) =>
+                        current.includes(store.id)
+                          ? current.filter((id) => id !== store.id)
+                          : [...current, store.id]
+                      )
+                    }
+                  />
+                );
+              })}
+              {storeError && (
+                <Text accessibilityRole="alert" style={styles.error}>
+                  {storeError}
+                </Text>
+              )}
+              {loadingStores || storeError || storeCursor ? (
+                <VisitAction
+                  title={
+                    loadingStores
+                      ? "Loading stores…"
+                      : storeError
+                        ? "Retry loading stores"
+                        : "Load more stores"
+                  }
+                  disabled={loadingStores || busy}
+                  onPress={() => {
+                    setLoadingStores(true);
+                    setStoreRequest({
+                      cursor: storeError
+                        ? storeRequest.cursor
+                        : (storeCursor ?? undefined),
+                    });
+                  }}
+                />
+              ) : null}
+              {!tripId && !detail && (
+                <>
+                  <VisitAction
+                    title="Save unfinished draft on device"
+                    disabled={busy}
+                    onPress={() =>
+                      void run(async () => {
+                        await saveTripFormDraft(draftScope, { fields, stops });
+                        setDraftMessage(
+                          "Saved on this device. Reopen New trip request to continue."
+                        );
+                      }, false)
+                    }
+                  />
+                  {draftMessage && (
+                    <Text accessibilityLiveRegion="polite">{draftMessage}</Text>
+                  )}
+                </>
+              )}
+              <VisitAction
+                primary
+                title="Save trip draft"
+                disabled={busy || !fields.title.trim() || stops.length === 0}
+                onPress={() => {
+                  setShowFieldErrors(true);
+                  if (Object.keys(fieldErrors).length) return;
+                  void run(async () => {
+                    const saved = await client.saveTripDraft(
+                      {
+                        ...fields,
+                        ...(trip?.startLocation
+                          ? { startLocation: trip.startLocation }
+                          : {}),
+                        ...(trip?.destinationCity
+                          ? { destinationCity: trip.destinationCity }
+                          : {}),
+                        stops: stops.map((storeId, index) => ({
+                          storeId,
+                          sequenceNumber: index + 1,
+                        })),
+                      },
+                      trip?.id
+                    );
+                    setDetail(saved);
+                    setEditing(false);
+                    if (!tripId) {
+                      try {
+                        await clearTripFormDraft(draftScope);
+                      } catch {
+                        setError(
+                          "Trip saved to the server. The old device draft could not be cleared."
+                        );
+                      }
+                    }
+                  }, false);
+                }}
+              />
+            </>
+          )
+        )}
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  page: { padding: 20, gap: 12 },
+  container: { flex: 1 },
+  page: {
+    padding: 20,
+    paddingBottom: 32,
+    gap: 12,
+    width: "100%",
+    maxWidth: 720,
+    alignSelf: "center",
+  },
   heading: { fontSize: 26, fontWeight: "700", color: theme.colors.forest950 },
   label: { fontWeight: "700", color: theme.colors.forest950 },
   input: {

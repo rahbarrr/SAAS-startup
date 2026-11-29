@@ -1,11 +1,13 @@
 import { showArrivalNotification } from "../services/arrivalNotifications";
 import { TripMap } from "../components/TripMap";
 import * as Location from "expo-location";
+import { VisitAction } from "../components/VisitAction";
 import React, { useEffect, useState } from "react";
 import {
   Alert,
   AppState,
-  Button,
+  KeyboardAvoidingView,
+  Platform,
   FlatList,
   Linking,
   StyleSheet,
@@ -498,12 +500,19 @@ export function ActiveTripScreen({
   };
 
   return (
-    <View style={styles.container}>
+    <KeyboardAvoidingView
+      style={styles.container}
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
+    >
       {/* Navigation Bar */}
       {(onBackToTrips || onSignOut) && (
         <View style={styles.navBar}>
           {onBackToTrips ? (
-            <TouchableOpacity style={styles.backBtn} onPress={onBackToTrips}>
+            <TouchableOpacity
+              accessibilityRole="button"
+              style={styles.backBtn}
+              onPress={onBackToTrips}
+            >
               <Text style={styles.backBtnText}>← Change Trip</Text>
             </TouchableOpacity>
           ) : (
@@ -511,124 +520,14 @@ export function ActiveTripScreen({
           )}
 
           {onSignOut ? (
-            <TouchableOpacity style={styles.signOutBtn} onPress={onSignOut}>
+            <TouchableOpacity
+              accessibilityRole="button"
+              style={styles.signOutBtn}
+              onPress={onSignOut}
+            >
               <Text style={styles.signOutBtnText}>Sign Out</Text>
             </TouchableOpacity>
           ) : null}
-        </View>
-      )}
-
-      {/* Trip Header — Reference Dark Obsidian Hero Card */}
-      <View style={styles.header}>
-        <Text style={styles.headerEyebrow}>Active Route Telemetry</Text>
-        <Text style={styles.tripTitle}>{trip.title}</Text>
-        <Text style={styles.tripMeta}>
-          Status: <Text style={styles.tripStatus}>{trip.status.toUpperCase()}</Text> •{" "}
-          {trip.stops.length} Planned Stops
-        </Text>
-      </View>
-
-      {/* Live Tracking Bar */}
-      {!usingCachedTrip && trip.status === "in_progress" && (
-        <LiveTrackingBar
-          trackingState={liveTrackingState}
-          onToggleTracking={handleToggleLiveTracking}
-          isLoading={isTogglingTracking}
-        />
-      )}
-
-      {/* Geofence Status Banner */}
-      {!usingCachedTrip && trip.status !== "completed" && (
-        <GeofenceStatusBanner
-          isMonitoring={isMonitoring}
-          monitoredRegionsCount={monitoredCount}
-          consentState={consentState}
-          onOpenSettings={() => setModalVisible(true)}
-          onRevokeConsent={handleRevokeConsent}
-        />
-      )}
-
-      {usingCachedTrip && (
-        <Text accessibilityRole="alert">
-          Showing the last downloaded itinerary. Confirmed actions sync when the server is
-          reachable.
-        </Text>
-      )}
-      {pending.length > 0 && (
-        <View accessibilityLiveRegion="polite">
-          <Text>
-            {pending.length} visit action(s) saved on this device and awaiting server
-            confirmation.
-          </Text>
-          {scope && failedOperation && (
-            <>
-              <Text accessibilityRole="alert">{failedOperation.failure}</Text>
-              <Button
-                title="Retry sync"
-                onPress={() => {
-                  void retryVisitOperation(scope, failedOperation.id)
-                    .then(() => syncVisitOperations(scope, apiClient))
-                    .catch(() => {});
-                }}
-              />
-              <Button
-                title="Discard failed action"
-                onPress={() =>
-                  Alert.alert(
-                    "Discard failed action?",
-                    "This removes the saved action from this device.",
-                    [
-                      { text: "Keep", style: "cancel" },
-                      {
-                        text: "Discard",
-                        style: "destructive",
-                        onPress: () => {
-                          void discardFailedVisitOperation(
-                            scope,
-                            failedOperation.id
-                          ).catch(() => {});
-                        },
-                      },
-                    ]
-                  )
-                }
-              />
-            </>
-          )}
-        </View>
-      )}
-      {visitLookupError && <Text accessibilityRole="alert">{visitLookupError}</Text>}
-
-      {/* Active Visit Bar */}
-      {activeVisitId && (
-        <View style={styles.activeVisitBar}>
-          <Text style={styles.activeVisitText}>
-            {activeVisitId.startsWith("local:")
-              ? "Check-in saved locally"
-              : "Visit in progress"}
-          </Text>
-          <TextInput
-            accessibilityLabel="Visit notes"
-            placeholder="Visit notes"
-            value={visitNotes}
-            onChangeText={setVisitNotes}
-            maxLength={2000}
-            style={{ flex: 1, minHeight: 44, paddingHorizontal: 8 }}
-          />
-          <TouchableOpacity
-            style={styles.manualCheckoutBtn}
-            onPress={handleManualCheckOut}
-            disabled={
-              isProcessingManual ||
-              pending.some(
-                (row) => row.trip_id === trip.id && row.id.startsWith("checkout:")
-              )
-            }
-          >
-            <Text style={styles.manualBtnText}>
-              {isProcessingManual ? "Checking Out…" : "Manual Check-out"}
-            </Text>
-          </TouchableOpacity>
         </View>
       )}
 
@@ -638,8 +537,136 @@ export function ActiveTripScreen({
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.stopsList}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         ListHeaderComponent={
           <>
+            {/* Trip Header — Reference Dark Obsidian Hero Card */}
+            <View style={styles.header}>
+              <Text style={styles.headerEyebrow}>Active field route</Text>
+              <Text style={styles.tripTitle}>{trip.title}</Text>
+              <Text style={styles.tripMeta}>
+                Status: <Text style={styles.tripStatus}>{trip.status.toUpperCase()}</Text>{" "}
+                • {trip.stops.length} Planned Stops
+              </Text>
+            </View>
+
+            {/* Live Tracking Bar */}
+            {!usingCachedTrip && trip.status === "in_progress" && (
+              <LiveTrackingBar
+                trackingState={liveTrackingState}
+                onToggleTracking={handleToggleLiveTracking}
+                isLoading={isTogglingTracking}
+              />
+            )}
+
+            {/* Geofence Status Banner */}
+            {!usingCachedTrip && trip.status !== "completed" && (
+              <GeofenceStatusBanner
+                isMonitoring={isMonitoring}
+                monitoredRegionsCount={monitoredCount}
+                consentState={consentState}
+                onOpenSettings={() => setModalVisible(true)}
+                onRevokeConsent={handleRevokeConsent}
+              />
+            )}
+
+            {usingCachedTrip && (
+              <Text accessibilityRole="alert">
+                Showing the last downloaded itinerary. Confirmed actions sync when the
+                server is reachable.
+              </Text>
+            )}
+            {pending.length > 0 && (
+              <View accessibilityLiveRegion="polite">
+                <Text>
+                  {pending.length} visit action(s) saved on this device and awaiting
+                  server confirmation.
+                </Text>
+                {scope && failedOperation && (
+                  <>
+                    <Text accessibilityRole="alert">{failedOperation.failure}</Text>
+                    <VisitAction
+                      title="Retry sync"
+                      onPress={() => {
+                        void retryVisitOperation(scope, failedOperation.id)
+                          .then(() => syncVisitOperations(scope, apiClient))
+                          .catch(() =>
+                            Alert.alert(
+                              "Could not update saved action",
+                              "Your action remains saved on this device. Try again."
+                            )
+                          );
+                      }}
+                    />
+                    <VisitAction
+                      title="Discard failed action"
+                      onPress={() =>
+                        Alert.alert(
+                          "Discard failed action?",
+                          "This removes the saved action from this device.",
+                          [
+                            { text: "Keep", style: "cancel" },
+                            {
+                              text: "Discard",
+                              style: "destructive",
+                              onPress: () => {
+                                void discardFailedVisitOperation(
+                                  scope,
+                                  failedOperation.id
+                                ).catch(() =>
+                                  Alert.alert(
+                                    "Could not update saved action",
+                                    "Your action remains saved on this device. Try again."
+                                  )
+                                );
+                              },
+                            },
+                          ]
+                        )
+                      }
+                    />
+                  </>
+                )}
+              </View>
+            )}
+            {visitLookupError && (
+              <Text accessibilityRole="alert">{visitLookupError}</Text>
+            )}
+
+            {/* Active Visit Bar */}
+            {activeVisitId && (
+              <View style={styles.activeVisitBar}>
+                <Text style={styles.activeVisitText}>
+                  {activeVisitId.startsWith("local:")
+                    ? "Check-in saved locally"
+                    : "Visit in progress"}
+                </Text>
+                <TextInput
+                  accessibilityLabel="Visit notes"
+                  placeholder="Visit notes"
+                  value={visitNotes}
+                  onChangeText={setVisitNotes}
+                  maxLength={2000}
+                  multiline
+                  style={styles.notesInput}
+                />
+                <TouchableOpacity
+                  style={styles.manualCheckoutBtn}
+                  onPress={handleManualCheckOut}
+                  disabled={
+                    isProcessingManual ||
+                    pending.some(
+                      (row) => row.trip_id === trip.id && row.id.startsWith("checkout:")
+                    )
+                  }
+                >
+                  <Text style={styles.manualBtnText}>
+                    {isProcessingManual ? "Checking Out…" : "Manual Check-out"}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            )}
+
             <TripMap stops={trip.stops} />
             {activeVisitId && (
               <VisitChecklist
@@ -737,7 +764,7 @@ export function ActiveTripScreen({
         onClose={() => setModalVisible(false)}
         onConsentUpdated={handleConsentUpdated}
       />
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -756,6 +783,8 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   backBtn: {
+    minHeight: 48,
+    justifyContent: "center",
     paddingVertical: 7,
     paddingHorizontal: 14,
     backgroundColor: MOBILE_THEME.colors.electricBlueSoft,
@@ -767,6 +796,8 @@ const styles = StyleSheet.create({
     color: MOBILE_THEME.colors.electricBlue,
   },
   signOutBtn: {
+    minHeight: 48,
+    justifyContent: "center",
     paddingVertical: 7,
     paddingHorizontal: 14,
     backgroundColor: MOBILE_THEME.colors.surfaceCard,
@@ -810,8 +841,21 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     color: MOBILE_THEME.colors.periwinkle,
   },
+  notesInput: {
+    width: "100%",
+    minHeight: 80,
+    padding: 12,
+    color: MOBILE_THEME.colors.textPrimary,
+    backgroundColor: MOBILE_THEME.colors.surfaceCard,
+    borderWidth: 1,
+    borderColor: MOBILE_THEME.colors.borderStrong,
+    borderRadius: MOBILE_THEME.radii.input,
+    textAlignVertical: "top",
+  },
   activeVisitBar: {
     flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
     alignItems: "center",
     justifyContent: "space-between",
     backgroundColor: MOBILE_THEME.colors.emeraldSoft,
@@ -827,6 +871,8 @@ const styles = StyleSheet.create({
     color: MOBILE_THEME.colors.emeraldText,
   },
   manualCheckoutBtn: {
+    minHeight: 48,
+    justifyContent: "center",
     backgroundColor: MOBILE_THEME.colors.emeraldLive,
     paddingHorizontal: 14,
     paddingVertical: 7,
@@ -909,6 +955,8 @@ const styles = StyleSheet.create({
     color: MOBILE_THEME.colors.textSecondary,
   },
   manualCheckInBtn: {
+    minHeight: 48,
+    justifyContent: "center",
     backgroundColor: MOBILE_THEME.colors.electricBlue,
     paddingHorizontal: 16,
     paddingVertical: 11,

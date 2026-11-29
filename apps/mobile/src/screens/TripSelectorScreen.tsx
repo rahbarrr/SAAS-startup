@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Button,
   Keyboard,
+  KeyboardAvoidingView,
+  Platform,
   FlatList,
   StyleSheet,
   Text,
@@ -256,319 +257,347 @@ export function TripSelectorScreen({
   ).length;
 
   return (
-    <View style={styles.container}>
-      {/* User & Workspace Bar */}
-      <View style={styles.topBar}>
-        <View style={styles.userCol}>
-          <Text style={styles.screenTitle}>Select Active Field Trip</Text>
-          <Text style={styles.userEmail}>{session.user.email}</Text>
-        </View>
-        <TouchableOpacity style={styles.signOutBtn} onPress={onSignOut}>
-          <Text style={styles.signOutText}>Sign Out</Text>
-        </TouchableOpacity>
-      </View>
-
-      {/* Organization Selector */}
-      {session.organizations.length > 0 ? (
-        <View style={styles.orgRow}>
-          <Text style={styles.orgLabel}>Workspace:</Text>
-          <View style={styles.orgPills}>
-            {session.organizations.map((membership) => {
-              const isSelected = membership.organization.id === activeOrgId;
-              return (
-                <TouchableOpacity
-                  key={membership.organization.id}
-                  style={[styles.orgPill, isSelected ? styles.orgPillSelected : null]}
-                  onPress={() => onSelectOrganization(membership.organization.id)}
-                >
-                  <Text
-                    style={[
-                      styles.orgPillText,
-                      isSelected ? styles.orgPillTextSelected : null,
-                    ]}
-                  >
-                    {membership.organization.name}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        </View>
-      ) : (
-        <View style={styles.warningBox}>
-          <Text style={styles.warningText}>
-            Your account does not belong to an active organization workspace yet. Create a
-            workspace or accept an invitation token below, or tap Refresh.
-          </Text>
-
-          <View style={styles.onboardingCard}>
-            <Text style={styles.onboardingTitle}>Create Workspace</Text>
-            <TextInput
-              style={styles.onboardingInput}
-              value={orgNameInput}
-              onChangeText={setOrgNameInput}
-              placeholder="Organization name (e.g. Apex Field Ops)"
-              placeholderTextColor="#94a3b8"
-              editable={!isOnboardingSubmitting}
-            />
-            <TextInput
-              style={styles.onboardingInput}
-              value={orgSlugInput}
-              onChangeText={setOrgSlugInput}
-              placeholder="Slug (optional, e.g. apex-field-ops)"
-              placeholderTextColor="#94a3b8"
-              autoCapitalize="none"
-              editable={!isOnboardingSubmitting}
-            />
-            <TouchableOpacity
-              style={styles.onboardingBtn}
-              onPress={handleCreateWorkspace}
-              disabled={isOnboardingSubmitting}
-            >
-              <Text style={styles.onboardingBtnText}>
-                {isOnboardingSubmitting ? "Working…" : "Create Organization Workspace"}
-              </Text>
-            </TouchableOpacity>
-
-            <Text style={[styles.onboardingTitle, { marginTop: 10 }]}>
-              Or Accept Invitation Token
-            </Text>
-            <TextInput
-              style={styles.onboardingInput}
-              value={inviteTokenInput}
-              onChangeText={setInviteTokenInput}
-              placeholder="Paste invitation token"
-              placeholderTextColor="#94a3b8"
-              autoCapitalize="none"
-              editable={!isOnboardingSubmitting}
-            />
-            <TouchableOpacity
-              style={styles.onboardingSecondaryBtn}
-              onPress={handleAcceptInviteToken}
-              disabled={isOnboardingSubmitting}
-            >
-              <Text style={styles.onboardingSecondaryBtnText}>
-                Accept Workspace Invitation
-              </Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      )}
-
-      {errorMessage ? (
-        <View style={styles.errorBox}>
-          <Text style={styles.errorText}>{errorMessage}</Text>
-        </View>
-      ) : null}
-
-      {/* Compact 2-Column Mobile KPI Grid (Section 2) */}
-      <View style={styles.kpiGridRow}>
-        <View style={styles.kpiCompactCard}>
-          <View style={styles.kpiCompactHeader}>
-            <View
-              style={[
-                styles.kpiDot,
-                { backgroundColor: MOBILE_THEME.colors.electricBlue },
-              ]}
-            />
-            <Text style={styles.kpiCompactLabel}>Active Routes</Text>
-          </View>
-          <Text style={styles.kpiCompactValue}>{executableTrips.length}</Text>
-          <Text style={styles.kpiCompactSub}>Authorized &amp; ready</Text>
-        </View>
-        <View style={styles.kpiCompactCard}>
-          <View style={styles.kpiCompactHeader}>
-            <View
-              style={[
-                styles.kpiDot,
-                { backgroundColor: MOBILE_THEME.colors.emeraldLive },
-              ]}
-            />
-            <Text style={styles.kpiCompactLabel}>Store Geofence</Text>
-          </View>
-          <Text style={styles.kpiCompactValue}>150m</Text>
-          <Text style={styles.kpiCompactSub}>60s GPS cadence</Text>
-        </View>
-      </View>
-
-      {/* Reference Dark Obsidian Field Summary Card (Section 3) */}
-      <View style={styles.heroObsidianCard}>
-        <View style={styles.heroHeaderRow}>
-          <View>
-            <Text style={styles.heroEyebrow}>Field Operations Summary</Text>
-            <Text style={styles.heroValue}>{executableTrips.length} Active Routes</Text>
-          </View>
-          <View style={styles.heroLivePill}>
-            <Text style={styles.heroLivePillText}>● 60s GPS</Text>
-          </View>
-        </View>
-        <Text style={styles.heroSubtitle}>
-          150m store geofencing • {pendingOrDraftCount} pending/draft itineraries
-        </Text>
-        <View style={styles.heroBarTrack}>
-          <View
-            style={[
-              styles.heroBarPrimary,
-              {
-                flex: Math.max(1, executableTrips.length),
-              },
-            ]}
-          />
-          <View
-            style={[
-              styles.heroBarSecondary,
-              {
-                flex: Math.max(1, pendingOrDraftCount),
-              },
-            ]}
-          />
-        </View>
-      </View>
-
-      <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>Trips ({trips.length} loaded)</Text>
-        <TouchableOpacity
-          style={styles.refreshBtn}
-          onPress={() => void loadTrips()}
-          disabled={isLoading || isLoadingMore}
-        >
-          <Text style={styles.refreshBtnText}>
-            {isLoading ? "Refreshing…" : "↻ Refresh"}
-          </Text>
-        </TouchableOpacity>
-      </View>
-
-      <View style={styles.tripSearch}>
-        <TextInput
-          accessibilityLabel="Search trips"
-          style={styles.searchInput}
-          placeholder="Search trips"
-          placeholderTextColor={MOBILE_THEME.colors.textMuted}
-          value={searchText}
-          onChangeText={setSearchText}
-          maxLength={120}
-          returnKeyType="search"
-          onSubmitEditing={() => applySearch(searchText)}
-        />
-        <VisitAction title="Search" onPress={() => applySearch(searchText)} />
-        {searchText || search ? (
-          <VisitAction
-            title="Clear"
-            onPress={() => {
-              setSearchText("");
-              applySearch("");
-            }}
-          />
-        ) : null}
-      </View>
-
-      {pendingOrDraftCount > 0 ? (
-        <View style={styles.infoBanner}>
-          <Text style={styles.infoBannerText}>
-            Note: You also have {pendingOrDraftCount} trip(s) in draft/submitted status.
-            Only manager-approved or in-progress trips can activate store geofencing.
-          </Text>
-        </View>
-      ) : null}
-
-      {activeOrgId && <Button title="New trip request" onPress={() => setRequest({})} />}
-      {isLoading ? (
-        <View style={styles.centeredState}>
-          <ActivityIndicator size="large" color="#0284c7" />
-          <Text style={styles.stateText}>Loading your field trips…</Text>
-        </View>
-      ) : trips.length === 0 && errorMessage ? null : trips.length === 0 ? (
-        <View style={styles.emptyCard}>
-          <Text style={styles.emptyTitle}>No trips found</Text>
-          <Text style={styles.emptySubtitle}>
-            {search
-              ? "Try a different search or clear the filter."
-              : "Create a trip request with store stops to get started."}
-          </Text>
-        </View>
-      ) : (
-        <FlatList
-          data={trips}
-          keyExtractor={(item) => item.id}
-          contentContainerStyle={styles.listContent}
-          ListFooterComponent={
-            nextCursor ? (
-              <View>
-                {pageError && (
-                  <Text accessibilityRole="alert" style={styles.errorText}>
-                    {pageError}
-                  </Text>
-                )}
-                <VisitAction
-                  title={
-                    isLoadingMore
-                      ? "Loading more trips…"
-                      : pageError
-                        ? "Retry loading trips"
-                        : "Load more trips"
-                  }
-                  onPress={() => void loadTrips(nextCursor)}
-                  disabled={isLoadingMore || loadingTripId !== null}
-                />
+    <KeyboardAvoidingView
+      style={styles.container}
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
+    >
+      <FlatList
+        data={isLoading ? [] : trips}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        ListHeaderComponent={
+          <>
+            {/* User & Workspace Bar */}
+            <View style={styles.topBar}>
+              <View style={styles.userCol}>
+                <Text style={styles.screenTitle}>Select Active Field Trip</Text>
+                <Text style={styles.userEmail}>{session.user.email}</Text>
               </View>
-            ) : undefined
-          }
-          renderItem={({ item }) => {
-            const isOpening = loadingTripId === item.id;
-            const canExecute =
-              item.ownerUserId === session.user.id &&
-              (item.status === "approved" || item.status === "in_progress");
-            return (
-              <View style={styles.tripCard}>
-                <View style={styles.tripCardHeader}>
-                  <Text style={styles.tripTitle}>{item.title}</Text>
-                  <Text
-                    style={[
-                      styles.statusBadge,
-                      item.status === "in_progress"
-                        ? styles.statusInProgress
-                        : styles.statusApproved,
-                    ]}
+              <TouchableOpacity style={styles.signOutBtn} onPress={onSignOut}>
+                <Text style={styles.signOutText}>Sign Out</Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Organization Selector */}
+            {session.organizations.length > 0 ? (
+              <View style={styles.orgRow}>
+                <Text style={styles.orgLabel}>Workspace:</Text>
+                <View style={styles.orgPills}>
+                  {session.organizations.map((membership) => {
+                    const isSelected = membership.organization.id === activeOrgId;
+                    return (
+                      <TouchableOpacity
+                        key={membership.organization.id}
+                        style={[
+                          styles.orgPill,
+                          isSelected ? styles.orgPillSelected : null,
+                        ]}
+                        onPress={() => onSelectOrganization(membership.organization.id)}
+                      >
+                        <Text
+                          style={[
+                            styles.orgPillText,
+                            isSelected ? styles.orgPillTextSelected : null,
+                          ]}
+                        >
+                          {membership.organization.name}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+            ) : (
+              <View style={styles.warningBox}>
+                <Text style={styles.warningText}>
+                  Your account does not belong to an active organization workspace yet.
+                  Create a workspace or accept an invitation token below, or tap Refresh.
+                </Text>
+
+                <View style={styles.onboardingCard}>
+                  <Text style={styles.onboardingTitle}>Create Workspace</Text>
+                  <Text style={styles.onboardingTitle}>Organization name</Text>
+                  <TextInput
+                    accessibilityLabel="Organization name"
+                    style={styles.onboardingInput}
+                    value={orgNameInput}
+                    onChangeText={setOrgNameInput}
+                    placeholder="Organization name (e.g. Apex Field Ops)"
+                    placeholderTextColor="#94a3b8"
+                    editable={!isOnboardingSubmitting}
+                  />
+                  <Text style={styles.onboardingTitle}>Workspace slug (optional)</Text>
+                  <TextInput
+                    accessibilityLabel="Workspace slug (optional)"
+                    autoCorrect={false}
+                    style={styles.onboardingInput}
+                    value={orgSlugInput}
+                    onChangeText={setOrgSlugInput}
+                    placeholder="Slug (optional, e.g. apex-field-ops)"
+                    placeholderTextColor="#94a3b8"
+                    autoCapitalize="none"
+                    editable={!isOnboardingSubmitting}
+                  />
+                  <TouchableOpacity
+                    style={styles.onboardingBtn}
+                    onPress={handleCreateWorkspace}
+                    disabled={isOnboardingSubmitting}
                   >
-                    {item.status.replace("_", " ").toUpperCase()}
+                    <Text style={styles.onboardingBtnText}>
+                      {isOnboardingSubmitting
+                        ? "Working…"
+                        : "Create Organization Workspace"}
+                    </Text>
+                  </TouchableOpacity>
+
+                  <Text style={[styles.onboardingTitle, { marginTop: 10 }]}>
+                    Or Accept Invitation Token
+                  </Text>
+                  <TextInput
+                    style={styles.onboardingInput}
+                    accessibilityLabel="Invitation token"
+                    autoCorrect={false}
+                    value={inviteTokenInput}
+                    onChangeText={setInviteTokenInput}
+                    placeholder="Paste invitation token"
+                    placeholderTextColor="#94a3b8"
+                    autoCapitalize="none"
+                    editable={!isOnboardingSubmitting}
+                  />
+                  <TouchableOpacity
+                    style={styles.onboardingSecondaryBtn}
+                    onPress={handleAcceptInviteToken}
+                    disabled={isOnboardingSubmitting}
+                  >
+                    <Text style={styles.onboardingSecondaryBtnText}>
+                      Accept Workspace Invitation
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            )}
+
+            {errorMessage ? (
+              <View style={styles.errorBox}>
+                <Text style={styles.errorText}>{errorMessage}</Text>
+              </View>
+            ) : null}
+
+            {/* Compact 2-Column Mobile KPI Grid (Section 2) */}
+            <View style={styles.kpiGridRow}>
+              <View style={styles.kpiCompactCard}>
+                <View style={styles.kpiCompactHeader}>
+                  <View
+                    style={[
+                      styles.kpiDot,
+                      { backgroundColor: MOBILE_THEME.colors.electricBlue },
+                    ]}
+                  />
+                  <Text style={styles.kpiCompactLabel}>Active Routes</Text>
+                </View>
+                <Text style={styles.kpiCompactValue}>{executableTrips.length}</Text>
+                <Text style={styles.kpiCompactSub}>Authorized &amp; ready</Text>
+              </View>
+              <View style={styles.kpiCompactCard}>
+                <View style={styles.kpiCompactHeader}>
+                  <View
+                    style={[
+                      styles.kpiDot,
+                      { backgroundColor: MOBILE_THEME.colors.emeraldLive },
+                    ]}
+                  />
+                  <Text style={styles.kpiCompactLabel}>Store Geofence</Text>
+                </View>
+                <Text style={styles.kpiCompactValue}>150m</Text>
+                <Text style={styles.kpiCompactSub}>60s GPS cadence</Text>
+              </View>
+            </View>
+
+            {/* Reference Dark Obsidian Field Summary Card (Section 3) */}
+            <View style={styles.heroObsidianCard}>
+              <View style={styles.heroHeaderRow}>
+                <View>
+                  <Text style={styles.heroEyebrow}>Field Operations Summary</Text>
+                  <Text style={styles.heroValue}>
+                    {executableTrips.length} Active Routes
                   </Text>
                 </View>
-
-                <Text style={styles.tripDates}>
-                  Schedule: {item.startDate} → {item.endDate}
-                </Text>
-                {item.purpose ? (
-                  <Text style={styles.tripPurpose} numberOfLines={2}>
-                    {item.purpose}
-                  </Text>
-                ) : null}
-
-                <TouchableOpacity
-                  style={styles.selectTripBtn}
-                  accessibilityRole="button"
-                  onPress={() => {
-                    if (canExecute) {
-                      void handleOpenTrip(item);
-                    } else {
-                      setRequest({ tripId: item.id });
-                    }
-                  }}
-                  disabled={loadingTripId !== null}
-                >
-                  <Text style={styles.selectTripBtnText}>
-                    {isOpening
-                      ? "Opening trip…"
-                      : canExecute
-                        ? "Open trip"
-                        : "View trip details"}
-                  </Text>
-                </TouchableOpacity>
+                <View style={styles.heroLivePill}>
+                  <Text style={styles.heroLivePillText}>● 60s GPS</Text>
+                </View>
               </View>
-            );
-          }}
-        />
-      )}
-    </View>
+              <Text style={styles.heroSubtitle}>
+                150m store geofencing • {pendingOrDraftCount} pending/draft itineraries
+              </Text>
+              <View style={styles.heroBarTrack}>
+                <View
+                  style={[
+                    styles.heroBarPrimary,
+                    {
+                      flex: Math.max(1, executableTrips.length),
+                    },
+                  ]}
+                />
+                <View
+                  style={[
+                    styles.heroBarSecondary,
+                    {
+                      flex: Math.max(1, pendingOrDraftCount),
+                    },
+                  ]}
+                />
+              </View>
+            </View>
+
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>Trips ({trips.length} loaded)</Text>
+              <TouchableOpacity
+                style={styles.refreshBtn}
+                onPress={() => void loadTrips()}
+                disabled={isLoading || isLoadingMore}
+              >
+                <Text style={styles.refreshBtnText}>
+                  {isLoading ? "Refreshing…" : "↻ Refresh"}
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.tripSearch}>
+              <TextInput
+                accessibilityLabel="Search trips"
+                style={styles.searchInput}
+                placeholder="Search trips"
+                placeholderTextColor={MOBILE_THEME.colors.textMuted}
+                value={searchText}
+                onChangeText={setSearchText}
+                maxLength={120}
+                returnKeyType="search"
+                onSubmitEditing={() => applySearch(searchText)}
+              />
+              <VisitAction title="Search" onPress={() => applySearch(searchText)} />
+              {searchText || search ? (
+                <VisitAction
+                  title="Clear"
+                  onPress={() => {
+                    setSearchText("");
+                    applySearch("");
+                  }}
+                />
+              ) : null}
+            </View>
+
+            {pendingOrDraftCount > 0 ? (
+              <View style={styles.infoBanner}>
+                <Text style={styles.infoBannerText}>
+                  Note: You also have {pendingOrDraftCount} trip(s) in draft/submitted
+                  status. Only manager-approved or in-progress trips can activate store
+                  geofencing.
+                </Text>
+              </View>
+            ) : null}
+
+            {activeOrgId && (
+              <VisitAction title="New trip request" onPress={() => setRequest({})} />
+            )}
+          </>
+        }
+        ListEmptyComponent={
+          isLoading ? (
+            <View style={styles.centeredState}>
+              <ActivityIndicator size="large" color={MOBILE_THEME.colors.forest800} />
+              <Text style={styles.stateText}>Loading your field trips…</Text>
+            </View>
+          ) : trips.length === 0 && errorMessage ? undefined : trips.length === 0 ? (
+            <View style={styles.emptyCard}>
+              <Text style={styles.emptyTitle}>No trips found</Text>
+              <Text style={styles.emptySubtitle}>
+                {search
+                  ? "Try a different search or clear the filter."
+                  : "Create a trip request with store stops to get started."}
+              </Text>
+            </View>
+          ) : undefined
+        }
+
+        keyExtractor={(item) => item.id}
+        contentContainerStyle={styles.listContent}
+        ListFooterComponent={
+          nextCursor && !isLoading ? (
+            <View>
+              {pageError && (
+                <Text accessibilityRole="alert" style={styles.errorText}>
+                  {pageError}
+                </Text>
+              )}
+              <VisitAction
+                title={
+                  isLoadingMore
+                    ? "Loading more trips…"
+                    : pageError
+                      ? "Retry loading trips"
+                      : "Load more trips"
+                }
+                onPress={() => void loadTrips(nextCursor)}
+                disabled={isLoadingMore || loadingTripId !== null}
+              />
+            </View>
+          ) : undefined
+        }
+        renderItem={({ item }) => {
+          const isOpening = loadingTripId === item.id;
+          const canExecute =
+            item.ownerUserId === session.user.id &&
+            (item.status === "approved" || item.status === "in_progress");
+          return (
+            <View style={styles.tripCard}>
+              <View style={styles.tripCardHeader}>
+                <Text style={styles.tripTitle}>{item.title}</Text>
+                <Text
+                  style={[
+                    styles.statusBadge,
+                    item.status === "in_progress"
+                      ? styles.statusInProgress
+                      : styles.statusApproved,
+                  ]}
+                >
+                  {item.status.replace("_", " ").toUpperCase()}
+                </Text>
+              </View>
+
+              <Text style={styles.tripDates}>
+                Schedule: {item.startDate} → {item.endDate}
+              </Text>
+              {item.purpose ? (
+                <Text style={styles.tripPurpose} numberOfLines={2}>
+                  {item.purpose}
+                </Text>
+              ) : null}
+
+              <TouchableOpacity
+                style={styles.selectTripBtn}
+                accessibilityRole="button"
+                onPress={() => {
+                  if (canExecute) {
+                    void handleOpenTrip(item);
+                  } else {
+                    setRequest({ tripId: item.id });
+                  }
+                }}
+                disabled={loadingTripId !== null}
+              >
+                <Text style={styles.selectTripBtnText}>
+                  {isOpening
+                    ? "Opening trip…"
+                    : canExecute
+                      ? "Open trip"
+                      : "View trip details"}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          );
+        }}
+      />
+    </KeyboardAvoidingView>
   );
 }
 
@@ -906,6 +935,9 @@ const styles = StyleSheet.create({
     lineHeight: 19,
   },
   listContent: {
+    width: "100%",
+    maxWidth: 720,
+    alignSelf: "center",
     paddingBottom: 24,
   },
   tripCard: {
