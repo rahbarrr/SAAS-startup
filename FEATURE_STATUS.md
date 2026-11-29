@@ -55,3 +55,7 @@ Tapping a device-local arrival reminder opens Check In when it matches the signe
 ## Stage 3 native release preflight
 
 EAS profiles explicitly select their development, preview or production environment. Preview and production builds reject missing, local, or example backend URLs before dependency installation. The connected Expo project returned one finished Android development build from older source. Its artifact expiration date has passed, so it does not establish installability of the current branch. Fresh signed builds and physical-device verification remain open.
+
+## Stage 4 web team directory
+
+The team directory can follow the existing membership cursor beyond the first page. Manager scope is applied before the repository selects a page, and the service retains the next cursor while filtering unexpected out-of-scope rows. Administrators continue to see their organization directory. Search and role controls filter the currently loaded page. Live role-specific verification remains open.

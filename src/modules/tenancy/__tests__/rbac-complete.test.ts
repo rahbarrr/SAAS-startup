@@ -1,18 +1,18 @@
 import fs from "node:fs";
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   getRoleMobileBottomNav,
   getRoleNavigationSections,
   getRoleTopPillNav,
 } from "@/components/shell/NavLinks";
 import { listAuditEventsForOrg } from "@/modules/audit/service";
-import { getManagerDashboardForOrg, getOperationsReportForOrg } from "@/modules/reporting/service";
 import {
-  canAccessRoute,
-  hasPermission,
-} from "@/modules/tenancy/authorization";
+  getManagerDashboardForOrg,
+  getOperationsReportForOrg,
+} from "@/modules/reporting/service";
+import { canAccessRoute, hasPermission } from "@/modules/tenancy/authorization";
 import {
   normalizeOrgRole,
   type MemberProfile,
@@ -126,9 +126,7 @@ function createRbacTenancyRepo(): TenancyRepository & {
       throw new Error("not implemented");
     },
     async getMembershipByUserAndOrg(userId: string, orgId: string) {
-      return (
-        memberships.find((m) => m.orgId === orgId && m.userId === userId) ?? null
-      );
+      return memberships.find((m) => m.orgId === orgId && m.userId === userId) ?? null;
     },
     async listUserOrganizations(userId: string) {
       return memberships
@@ -370,6 +368,31 @@ describe("Complete RBAC System — Centralized Permissions, Role Navigation, Sco
       ]);
     });
 
+    it("scopes membership pagination before the page is selected and keeps the cursor", async () => {
+      const repo = createRbacTenancyRepo();
+      const list = vi.spyOn(repo, "listOrgMembers").mockResolvedValueOnce({
+        items: [],
+        pagination: { limit: 1, hasMore: true, nextCursor: "next-page" },
+      });
+      const result = await listMembersForOrg({
+        user: { id: MANAGER_A_ID, email: "manager@example.com" },
+        candidateOrgId: ORG_A_ID,
+        rawQuery: { limit: 1 },
+        repository: repo,
+        scopeToAssignedTeam: true,
+      });
+      expect(list).toHaveBeenCalledWith(
+        ORG_A_ID,
+        expect.objectContaining({ limit: 1 }),
+        MANAGER_A_ID
+      );
+      expect(result.pagination).toEqual({
+        limit: 1,
+        hasMore: true,
+        nextCursor: "next-page",
+      });
+    });
+
     it("scopes Manager team directory, trips, approvals, visits, and live tracking strictly to assigned team", async () => {
       const repo = createRbacTenancyRepo();
       const managerA = { id: MANAGER_A_ID, email: "marcus@fieldtrack.test" };
@@ -608,9 +631,7 @@ describe("Complete RBAC System — Centralized Permissions, Role Navigation, Sco
         "Profile",
       ]);
 
-      const mobileLabels = getRoleMobileBottomNav("field_employee").map(
-        (i) => i.label
-      );
+      const mobileLabels = getRoleMobileBottomNav("field_employee").map((i) => i.label);
       expect(mobileLabels).not.toContain("Approvals");
       expect(mobileLabels).not.toContain("Live Map");
       expect(mobileLabels).not.toContain("Team Directory");

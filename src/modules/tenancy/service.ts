@@ -159,28 +159,25 @@ export async function listMembersForOrg(params: {
   requireAnyPermission(tenantContext, ["team.view.organization", "team.view.assigned"]);
 
   const query = listOrgMembersQuerySchema.parse(params.rawQuery ?? {});
-  const result = await params.repository.listOrgMembers(tenantContext.orgId, query);
-
-  if (
+  const assignedToUserId =
     params.scopeToAssignedTeam &&
     !hasPermission(tenantContext.role, "team.view.organization")
-  ) {
-    const filteredItems = result.items.filter(
-      (member) =>
-        member.managerUserId === tenantContext.user.id ||
-        member.userId === tenantContext.user.id
-    );
-    return {
-      items: filteredItems,
-      pagination: {
-        ...result.pagination,
-        hasMore: false,
-        nextCursor: null,
-      },
-    };
-  }
+      ? tenantContext.user.id
+      : undefined;
+  const result = assignedToUserId
+    ? await params.repository.listOrgMembers(tenantContext.orgId, query, assignedToUserId)
+    : await params.repository.listOrgMembers(tenantContext.orgId, query);
 
-  return result;
+  return assignedToUserId
+    ? {
+        ...result,
+        items: result.items.filter(
+          (member) =>
+            member.managerUserId === assignedToUserId ||
+            member.userId === assignedToUserId
+        ),
+      }
+    : result;
 }
 
 export async function updateMemberForOrg(params: {
