@@ -4,6 +4,8 @@ Multi-tenant field-operations SaaS for retail, FMCG, and distributed field teams
 
 ---
 
+For current implementation and release status, read the [project audit](PROJECT_AUDIT.md), [architecture and screen map](ARCHITECTURE.md), [feature status](FEATURE_STATUS.md), and [implementation plan](IMPLEMENTATION_PLAN.md).
+
 ## Architecture & Directory Structure
 
 FieldTrack is built as a single **Next.js (App Router, strict TypeScript)** modular monolith backed by **Supabase (PostgreSQL + Row-Level Security + Auth)**.

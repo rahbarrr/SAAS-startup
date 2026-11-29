@@ -1,0 +1,21 @@
+# FieldTrack feature status
+
+Use these markers: **Present** means a code path exists. **Partial** means a known functional or coverage gap exists. **Pending evidence** means the next verification requires a real environment or device.
+
+| Acceptance area                     | Status  | Evidence or remaining gate                                                                                                                                                                      |
+| ----------------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Preserve native design and journeys | Present | Existing Forest & Ivory theme, Home / Trips / Check In / Activity / Profile, itinerary and evidence interactions. Device accessibility and navigation walkthrough pending.                      |
+| Native build and execution          | Partial | Metro/Expo JS exports have passed previously. Android and iOS installable build artifacts and device walkthroughs are pending.                                                                  |
+| Native workflow completeness        | Partial | Core trips and visits exist. Validate long lists, poor-network recovery, lifecycle, Google sign-in, uploads and remote push.                                                                    |
+| Web build and dashboard             | Present | Prior Next.js production build, audited authorization tests, role-aware responsive layout. Authenticated visual and workflow smoke tests remain pending.                                        |
+| Workspace administration            | Present | Team, roles, invitations, status management, settings, audit and reports on existing web routes. Verify roles and denial paths in staging.                                                      |
+| API, migrations and authorization   | Present | Route handlers, common envelopes, Postgres migrations and locally exercised permissions. Real Supabase Auth/Storage and post-release checks pending.                                            |
+| Integrations                        | Partial | Maps, transactional invitation email, evidence storage, Stripe, and AI have code paths. Confirm intended services in staging, including webhook/receipt retries. Native remote push incomplete. |
+| Security and performance            | Partial | Server-side permission checks and RLS exist. Review dependency findings, realistic traffic, pagination, mobile memory, and provider failure behavior.                                           |
+| Deployment, backup and monitoring   | Partial | CI, manual DB migration workflow, Vercel and EAS configurations, release and operations runbooks. Verify isolated deployment, restore and alert handling before production.                     |
+
+See the [project audit](PROJECT_AUDIT.md) and [implementation plan](IMPLEMENTATION_PLAN.md) for scope and gate definitions. A locally passing check cannot close a hosted or physical-device gate.
+
+## Stage 1 verification
+
+On November 29, 2026, the full root suite passed 592 tests across 61 files. Root ESLint, migration lint (30 migrations) and the Next.js production build passed. Native Trips now retains server search and ownership scope while using an opaque cursor to fetch additional pages. Mobile TypeScript, all 23 tests, Android and iOS JavaScript exports, and isolated Expo native project generation passed. This machine could generate native projects but could not verify installed apps. The connected Supabase account returned no projects for hosted validation.

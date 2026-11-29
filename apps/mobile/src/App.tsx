@@ -348,6 +348,7 @@ function WorkspaceApp({
         </View>
       ) : session && (tab === "Trips" || !session.activeOrgId) ? (
         <TripSelectorScreen
+          key={JSON.stringify([session.baseUrl, session.activeOrgId, session.user.id])}
           session={session}
           onSessionUpdated={(updated) => setSession(updated)}
           onSelectOrganization={handleSelectOrganization}

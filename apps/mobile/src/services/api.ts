@@ -200,33 +200,39 @@ export class FieldTrackMobileApiClient {
     return body.data as { orgId: string; role: string };
   }
 
-  /**
-   * Lists trips in the active organization.
-   */
-  async listTrips(params?: {
+  async listTrips(params?: { status?: string; ownerUserId?: string; limit?: number }) {
+    return (await this.listTripsPage(params)).items;
+  }
+
+  async listTripsPage(params?: {
     status?: string;
     ownerUserId?: string;
     limit?: number;
-  }): Promise<MobileTripSummary[]> {
-    const query = new URLSearchParams();
+    cursor?: string;
+    search?: string;
+  }): Promise<{ items: MobileTripSummary[]; nextCursor: string | null }> {
+    const query = new URLSearchParams({ limit: String(params?.limit ?? 50) });
     if (params?.status) query.set("status", params.status);
     if (params?.ownerUserId) query.set("ownerUserId", params.ownerUserId);
-    query.set("limit", String(params?.limit ?? 50));
+    if (params?.cursor) query.set("cursor", params.cursor);
+    if (params?.search) query.set("search", params.search);
 
-    const url = `${this.config.baseUrl}/api/orgs/${this.config.orgId}/trips?${query.toString()}`;
-    const response = await fetch(url, {
-      method: "GET",
-      headers: this.getAuthHeaders(),
-    });
-
+    const response = await fetch(
+      `${this.config.baseUrl}/api/orgs/${this.config.orgId}/trips?${query}`,
+      { method: "GET", headers: this.getAuthHeaders() }
+    );
     const body = await response.json();
     if (!response.ok) {
-      throw new Error(
-        body?.error?.message ?? `Failed to load field trips (${response.status})`
+      throw new MobileRequestError(
+        body?.error?.message ?? `Failed to load field trips (${response.status})`,
+        response.status
       );
     }
 
-    return (body?.data ?? []) as MobileTripSummary[];
+    return {
+      items: body?.data ?? [],
+      nextCursor: body?.meta?.pagination?.nextCursor ?? null,
+    };
   }
 
   private async request<T>(

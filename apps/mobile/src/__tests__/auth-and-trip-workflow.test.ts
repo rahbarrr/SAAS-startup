@@ -29,6 +29,49 @@ describe("FieldTrack Mobile Auth & Trip Loading Workflow", () => {
     vi.restoreAllMocks();
   });
 
+  it("preserves search and owner scope when following a trip cursor", async () => {
+    const nextCursor = "next/page+token=";
+    const fetchTrips = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            data: [{ id: "trip-1" }],
+            meta: { pagination: { nextCursor } },
+          })
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            data: [{ id: "trip-2" }],
+            meta: { pagination: { nextCursor: null } },
+          })
+        )
+      );
+    vi.stubGlobal("fetch", fetchTrips);
+    const client = new FieldTrackMobileApiClient({
+      baseUrl: "https://fieldtrack.example",
+      orgId: "org-1",
+      authToken: "mobile-token",
+    });
+
+    const first = await client.listTripsPage({ ownerUserId: "emp-1", search: "Mumbai" });
+    expect(first).toEqual({ items: [{ id: "trip-1" }], nextCursor });
+    await expect(
+      client.listTripsPage({
+        ownerUserId: "emp-1",
+        cursor: first.nextCursor!,
+        search: "Mumbai",
+      })
+    ).resolves.toEqual({ items: [{ id: "trip-2" }], nextCursor: null });
+    const nextUrl = new URL(fetchTrips.mock.calls[1]?.[0] ?? "");
+    expect(nextUrl.pathname).toBe("/api/orgs/org-1/trips");
+    expect(nextUrl.searchParams.get("ownerUserId")).toBe("emp-1");
+    expect(nextUrl.searchParams.get("cursor")).toBe(nextCursor);
+    expect(nextUrl.searchParams.get("search")).toBe("Mumbai");
+  });
+
   it("loads dashboard totals for the selected workspace and propagates rejected access", async () => {
     const metrics = {
       tripsAwaitingApproval: 2,

@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Button,
+  Keyboard,
   FlatList,
   StyleSheet,
   Text,
@@ -9,6 +10,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import { VisitAction } from "../components/VisitAction";
 import { FieldTrackMobileApiClient } from "../services/api";
 import { MobileAuthService } from "../services/auth";
 import { TripRequestScreen } from "./TripRequestScreen";
@@ -31,6 +33,12 @@ export function TripSelectorScreen({
   onSignOut,
 }: TripSelectorScreenProps): React.JSX.Element {
   const [trips, setTrips] = useState<MobileTripSummary[]>([]);
+  const [searchText, setSearchText] = useState("");
+  const [search, setSearch] = useState("");
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [pageError, setPageError] = useState<string | null>(null);
+  const requestVersion = useRef(0);
   const [isLoading, setIsLoading] = useState(false);
   const [loadingTripId, setLoadingTripId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -59,46 +67,70 @@ export function TripSelectorScreen({
     [activeOrgId, session.accessToken, session.baseUrl]
   );
 
-  const loadTrips = useCallback(async () => {
-    setIsLoading(true);
-    setErrorMessage(null);
-    try {
-      let resolvedOrgId = activeOrgId;
-      if (!resolvedOrgId) {
-        const refreshed = await MobileAuthService.refreshOrganizations(session);
-        if (refreshed) {
-          onSessionUpdated?.(refreshed);
-          resolvedOrgId =
-            refreshed.activeOrgId ?? refreshed.organizations[0]?.organization.id ?? null;
+  const loadTrips = useCallback(
+    async (cursor?: string) => {
+      const version = ++requestVersion.current;
+      if (cursor) {
+        setIsLoadingMore(true);
+      } else {
+        setIsLoading(true);
+        setIsLoadingMore(false);
+        setErrorMessage(null);
+      }
+      setPageError(null);
+      try {
+        if (!reviewClient) {
+          const refreshed = await MobileAuthService.refreshOrganizations(session);
+          if (refreshed && version === requestVersion.current)
+            onSessionUpdated?.(refreshed);
+          return;
+        }
+        const page = await reviewClient.listTripsPage({
+          ownerUserId: canReview ? undefined : session.user.id,
+          cursor,
+          search,
+        });
+        if (version !== requestVersion.current) return;
+        setTrips((current) => {
+          if (!cursor) return page.items;
+          const seen = new Set(current.map((trip) => trip.id));
+          return [...current, ...page.items.filter((trip) => !seen.has(trip.id))];
+        });
+        setNextCursor(page.nextCursor);
+      } catch (err) {
+        if (version !== requestVersion.current) return;
+        const message =
+          err instanceof Error ? err.message : "Failed to load field trips.";
+        if (cursor) setPageError(message);
+        else setErrorMessage(message);
+      } finally {
+        if (version === requestVersion.current) {
+          setIsLoading(false);
+          setIsLoadingMore(false);
         }
       }
-
-      if (!resolvedOrgId) {
-        setTrips([]);
-        return;
-      }
-
-      const client = new FieldTrackMobileApiClient({
-        baseUrl: session.baseUrl,
-        authToken: session.accessToken,
-        orgId: resolvedOrgId,
-      });
-
-      const allUserTrips = await client.listTrips({
-        ownerUserId: canReview ? undefined : session.user.id,
-        limit: 50,
-      });
-      setTrips(allUserTrips);
-    } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : "Failed to load field trips.");
-    } finally {
-      setIsLoading(false);
-    }
-  }, [activeOrgId, canReview, onSessionUpdated, session]);
+    },
+    [canReview, onSessionUpdated, reviewClient, search, session]
+  );
 
   useEffect(() => {
-    loadTrips();
+    void loadTrips();
+    return () => {
+      requestVersion.current += 1;
+    };
   }, [loadTrips]);
+
+  const applySearch = (value: string) => {
+    Keyboard.dismiss();
+    const term = value.trim();
+    if (term === search) return;
+    requestVersion.current += 1;
+    setTrips([]);
+    setNextCursor(null);
+    setErrorMessage(null);
+    setIsLoading(true);
+    setSearch(term);
+  };
 
   const handleCreateWorkspace = async () => {
     const trimmedName = orgNameInput.trim();
@@ -389,16 +421,40 @@ export function TripSelectorScreen({
       </View>
 
       <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>Trips ({trips.length})</Text>
+        <Text style={styles.sectionTitle}>Trips ({trips.length} loaded)</Text>
         <TouchableOpacity
           style={styles.refreshBtn}
-          onPress={loadTrips}
-          disabled={isLoading}
+          onPress={() => void loadTrips()}
+          disabled={isLoading || isLoadingMore}
         >
           <Text style={styles.refreshBtnText}>
             {isLoading ? "Refreshing…" : "↻ Refresh"}
           </Text>
         </TouchableOpacity>
+      </View>
+
+      <View style={styles.tripSearch}>
+        <TextInput
+          accessibilityLabel="Search trips"
+          style={styles.searchInput}
+          placeholder="Search trips"
+          placeholderTextColor={MOBILE_THEME.colors.textMuted}
+          value={searchText}
+          onChangeText={setSearchText}
+          maxLength={120}
+          returnKeyType="search"
+          onSubmitEditing={() => applySearch(searchText)}
+        />
+        <VisitAction title="Search" onPress={() => applySearch(searchText)} />
+        {searchText || search ? (
+          <VisitAction
+            title="Clear"
+            onPress={() => {
+              setSearchText("");
+              applySearch("");
+            }}
+          />
+        ) : null}
       </View>
 
       {pendingOrDraftCount > 0 ? (
@@ -416,12 +472,13 @@ export function TripSelectorScreen({
           <ActivityIndicator size="large" color="#0284c7" />
           <Text style={styles.stateText}>Loading your field trips…</Text>
         </View>
-      ) : trips.length === 0 ? (
+      ) : trips.length === 0 && errorMessage ? null : trips.length === 0 ? (
         <View style={styles.emptyCard}>
           <Text style={styles.emptyTitle}>No trips found</Text>
           <Text style={styles.emptySubtitle}>
-            To start smart store geofencing, create a trip with store stops in FieldTrack
-            and have a manager approve it. Once approved, tap Refresh above.
+            {search
+              ? "Try a different search or clear the filter."
+              : "Create a trip request with store stops to get started."}
           </Text>
         </View>
       ) : (
@@ -429,8 +486,33 @@ export function TripSelectorScreen({
           data={trips}
           keyExtractor={(item) => item.id}
           contentContainerStyle={styles.listContent}
+          ListFooterComponent={
+            nextCursor ? (
+              <View>
+                {pageError && (
+                  <Text accessibilityRole="alert" style={styles.errorText}>
+                    {pageError}
+                  </Text>
+                )}
+                <VisitAction
+                  title={
+                    isLoadingMore
+                      ? "Loading more trips…"
+                      : pageError
+                        ? "Retry loading trips"
+                        : "Load more trips"
+                  }
+                  onPress={() => void loadTrips(nextCursor)}
+                  disabled={isLoadingMore || loadingTripId !== null}
+                />
+              </View>
+            ) : undefined
+          }
           renderItem={({ item }) => {
             const isOpening = loadingTripId === item.id;
+            const canExecute =
+              item.ownerUserId === session.user.id &&
+              (item.status === "approved" || item.status === "in_progress");
             return (
               <View style={styles.tripCard}>
                 <View style={styles.tripCardHeader}>
@@ -458,11 +540,9 @@ export function TripSelectorScreen({
 
                 <TouchableOpacity
                   style={styles.selectTripBtn}
+                  accessibilityRole="button"
                   onPress={() => {
-                    if (
-                      item.ownerUserId === session.user.id &&
-                      (item.status === "approved" || item.status === "in_progress")
-                    ) {
+                    if (canExecute) {
                       void handleOpenTrip(item);
                     } else {
                       setRequest({ tripId: item.id });
@@ -472,8 +552,10 @@ export function TripSelectorScreen({
                 >
                   <Text style={styles.selectTripBtnText}>
                     {isOpening
-                      ? "Loading Stops & Coordinates…"
-                      : "Open Trip & Configure Geofencing →"}
+                      ? "Opening trip…"
+                      : canExecute
+                        ? "Open trip"
+                        : "View trip details"}
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -492,6 +574,24 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingTop: 16,
     paddingBottom: 16,
+  },
+  tripSearch: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: 8,
+    marginBottom: 12,
+  },
+  searchInput: {
+    flexGrow: 1,
+    flexBasis: 140,
+    minHeight: 48,
+    paddingHorizontal: 12,
+    borderRadius: MOBILE_THEME.radii.input,
+    borderWidth: 1,
+    borderColor: MOBILE_THEME.colors.borderStrong,
+    backgroundColor: MOBILE_THEME.colors.surfaceCard,
+    color: MOBILE_THEME.colors.textPrimary,
   },
   topBar: {
     flexDirection: "row",

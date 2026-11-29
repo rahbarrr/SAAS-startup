@@ -131,3 +131,32 @@ jobs:
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder-not-a-real-key
           NEXT_PUBLIC_APP_URL: http://localhost:3000
           NEXT_TELEMETRY_DISABLED: "1"
+
+  mobile:
+    name: Mobile typecheck, tests, and bundles
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      EXPO_NO_TELEMETRY: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/mobile/package-lock.json
+      - name: Install shared tooling
+        run: npm ci
+      - name: Install mobile dependencies
+        working-directory: apps/mobile
+        run: npm ci
+      - name: Typecheck and test
+        working-directory: apps/mobile
+        run: |
+          npm run typecheck
+          npm test
+      - name: Export Android and iOS bundles
+        working-directory: apps/mobile
+        run: npx --no-install expo export --platform all
