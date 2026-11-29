@@ -71,3 +71,7 @@ Initial location and store loading failures now reach the existing error boundar
 ## Stage 4 notification email rendering
 
 Workflow notification and manager digest HTML now escape user-entered titles, notes, and store names. Invitations reuse the same existing escaping behavior through a shared helper. Regression tests verify that markup-shaped text remains text in HTML and stays readable in plain-text email. Provider delivery remains unverified.
+
+## Stage 4 manager digest authentication
+
+The digest endpoint distinguishes a scheduler secret from a signed-in bearer session. Mobile/API managers can use normal user verification and role enforcement. Invalid scheduler headers are rejected, and unauthenticated bearer tokens remain unauthorized. Existing scheduler bearer-secret and cookie-session flows are preserved. Actual outbound digest delivery remains unverified.
