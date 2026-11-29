@@ -240,6 +240,14 @@ export class FieldTrackMobileApiClient {
     body?: object,
     method = body === undefined ? "GET" : "POST"
   ): Promise<T> {
+    return (await this.requestEnvelope<T>(path, body, method)).data;
+  }
+
+  private async requestEnvelope<T>(
+    path: string,
+    body?: object,
+    method = body === undefined ? "GET" : "POST"
+  ): Promise<{ data: T; meta?: { pagination?: { nextCursor?: string | null } } }> {
     const response = await fetch(
       `${this.config.baseUrl}/api/orgs/${this.config.orgId}/${path}`,
       {
@@ -255,7 +263,7 @@ export class FieldTrackMobileApiClient {
         response.status
       );
     }
-    return result.data as T;
+    return result;
   }
 
   async getDashboardMetrics() {
@@ -275,10 +283,22 @@ export class FieldTrackMobileApiClient {
     return this.request("notifications", { auditEventId });
   }
 
-  listVisits(employeeUserId: string, status?: "in_progress") {
+  async listVisits(employeeUserId: string, status?: "in_progress") {
+    return (await this.listVisitsPage(employeeUserId, { status })).items;
+  }
+
+  async listVisitsPage(
+    employeeUserId: string,
+    options?: { status?: "in_progress"; cursor?: string }
+  ) {
     const query = new URLSearchParams({ employeeUserId, limit: "50" });
-    if (status) query.set("status", status);
-    return this.request<MobileVisitSummary[]>(`visits?${query}`);
+    if (options?.status) query.set("status", options.status);
+    if (options?.cursor) query.set("cursor", options.cursor);
+    const result = await this.requestEnvelope<MobileVisitSummary[]>(`visits?${query}`);
+    return {
+      items: result.data,
+      nextCursor: result.meta?.pagination?.nextCursor ?? null,
+    };
   }
 
   getVisit(visitId: string) {

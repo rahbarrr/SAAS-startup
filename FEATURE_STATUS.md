@@ -19,3 +19,7 @@ See the [project audit](PROJECT_AUDIT.md) and [implementation plan](IMPLEMENTATI
 ## Stage 1 verification
 
 On November 29, 2026, the full root suite passed 592 tests across 61 files. Root ESLint, migration lint (30 migrations) and the Next.js production build passed. Native Trips now retains server search and ownership scope while using an opaque cursor to fetch additional pages. Mobile TypeScript, all 23 tests, Android and iOS JavaScript exports, and isolated Expo native project generation passed. This machine could generate native projects but could not verify installed apps. The connected Supabase account returned no projects for hosted validation.
+
+## Stage 2 mobile Activity
+
+The Activity tab follows the visits API cursor, keeps the employee and workspace scope, and lets users retry a failed page without losing rows already shown. Pull-to-refresh replaces the history with the latest first page. The mobile API test covers cursor encoding and employee scope. Signed builds and physical-device checks are still pending.

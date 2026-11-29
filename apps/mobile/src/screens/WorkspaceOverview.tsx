@@ -1,6 +1,6 @@
 import { arrivalsEnabled, setArrivalsEnabled } from "../services/arrivalNotifications";
 import { useDeviceLock } from "../components/DeviceLock";
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -60,6 +60,10 @@ export function WorkspaceOverview({
   const [notificationsError, setNotificationsError] = useState<string | null>(null);
   const [notifications, setNotifications] = useState<MobileNotification[] | null>(null);
   const [visits, setVisits] = useState<MobileVisitSummary[]>([]);
+  const [visitCursor, setVisitCursor] = useState<string | null>(null);
+  const [pageError, setPageError] = useState<string | null>(null);
+  const [loadingPage, setLoadingPage] = useState(false);
+  const pageRequest = useRef<object | null>(null);
   const [today, setToday] = useState<MobileTripSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(tab !== "Profile");
@@ -82,14 +86,20 @@ export function WorkspaceOverview({
     }
     let current = true;
     setLoading(true);
+    setLoadingPage(false);
+    setPageError(null);
+    setVisitCursor(null);
     setError(null);
     setNotificationsError(null);
     const client = createClient();
     async function load() {
       try {
         if (tab === "Activity") {
-          const result = await client.listVisits(session.user.id);
-          if (current) setVisits(result);
+          const page = await client.listVisitsPage(session.user.id);
+          if (current) {
+            setVisits(page.items);
+            setVisitCursor(page.nextCursor);
+          }
         } else {
           const now = new Date();
           const date = new Date(now.getTime() - now.getTimezoneOffset() * 60_000)
@@ -142,6 +152,7 @@ export function WorkspaceOverview({
     void load();
     return () => {
       current = false;
+      pageRequest.current = null;
     };
   }, [canManage, createClient, revision, session.activeOrgId, session.user.id, tab]);
 
@@ -171,6 +182,36 @@ export function WorkspaceOverview({
       unsubscribe();
     };
   }, [createClient, revision, session.user.id, tab]);
+
+  async function loadMoreVisits() {
+    if (!visitCursor || loading || pageRequest.current) return;
+    const request = {};
+    pageRequest.current = request;
+    setLoadingPage(true);
+    setPageError(null);
+    try {
+      const page = await createClient().listVisitsPage(session.user.id, {
+        cursor: visitCursor,
+      });
+      if (pageRequest.current !== request) return;
+      setVisits((current) => {
+        const byId = new Map(current.map((visit) => [visit.id, visit]));
+        for (const visit of page.items) byId.set(visit.id, visit);
+        return [...byId.values()];
+      });
+      setVisitCursor(page.nextCursor);
+    } catch (cause) {
+      if (pageRequest.current === request)
+        setPageError(
+          cause instanceof Error ? cause.message : "Could not load more visits."
+        );
+    } finally {
+      if (pageRequest.current === request) {
+        pageRequest.current = null;
+        setLoadingPage(false);
+      }
+    }
+  }
 
   async function openTrip() {
     if (trip && (trip.status === "approved" || trip.status === "in_progress")) {
@@ -240,6 +281,28 @@ export function WorkspaceOverview({
               </View>
             )}
           </>
+        }
+        ListFooterComponent={
+          visitCursor && !loading ? (
+            <View style={styles.section}>
+              {pageError && (
+                <Text style={styles.error} accessibilityRole="alert">
+                  {pageError}
+                </Text>
+              )}
+              <Action
+                text={
+                  loadingPage
+                    ? "Loading more visits…"
+                    : pageError
+                      ? "Retry loading visits"
+                      : "Load more visits"
+                }
+                disabled={loadingPage}
+                onPress={() => void loadMoreVisits()}
+              />
+            </View>
+          ) : undefined
         }
         ListEmptyComponent={
           !loading && !error ? (

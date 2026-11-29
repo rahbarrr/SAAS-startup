@@ -357,7 +357,12 @@ function WorkspaceApp({
         />
       ) : session && tab !== "Trips" ? (
         <WorkspaceOverview
-          key={`${session.activeOrgId}:${tab}`}
+          key={JSON.stringify([
+            session.baseUrl,
+            session.activeOrgId,
+            session.user.id,
+            tab,
+          ])}
           tab={tab}
           session={session}
           trip={selectedTrip}

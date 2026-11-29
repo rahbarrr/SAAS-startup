@@ -72,6 +72,30 @@ describe("FieldTrack Mobile Auth & Trip Loading Workflow", () => {
     expect(nextUrl.searchParams.get("search")).toBe("Mumbai");
   });
 
+  it("keeps visit history scoped to the employee when following a cursor", async () => {
+    const fetchVisits = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          data: [{ id: "visit-2" }],
+          meta: { pagination: { nextCursor: "next-page" } },
+        })
+      )
+    );
+    vi.stubGlobal("fetch", fetchVisits);
+    const client = new FieldTrackMobileApiClient({
+      baseUrl: "https://fieldtrack.example",
+      orgId: "org-1",
+      authToken: "mobile-token",
+    });
+    await expect(
+      client.listVisitsPage("emp-1", { cursor: "visit/page+1" })
+    ).resolves.toEqual({ items: [{ id: "visit-2" }], nextCursor: "next-page" });
+    const url = new URL(fetchVisits.mock.calls[0]?.[0] ?? "");
+    expect(url.pathname).toBe("/api/orgs/org-1/visits");
+    expect(url.searchParams.get("employeeUserId")).toBe("emp-1");
+    expect(url.searchParams.get("cursor")).toBe("visit/page+1");
+  });
+
   it("loads dashboard totals for the selected workspace and propagates rejected access", async () => {
     const metrics = {
       tripsAwaitingApproval: 2,
