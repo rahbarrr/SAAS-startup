@@ -1,0 +1,69 @@
+name: iOS simulator build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - apps/mobile/**
+      - .github/workflows/ios-simulator.yml
+
+permissions:
+  contents: read
+
+jobs:
+  simulator:
+    if: github.event.repository.private == false && github.ref == 'refs/heads/main'
+    runs-on: macos-26
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: apps/mobile
+        shell: bash
+    env:
+      CI: "1"
+      EXPO_NO_TELEMETRY: "1"
+      EXPO_PUBLIC_API_BASE_URL: https://saas-startup1.vercel.app
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: npm ci
+      - name: Generate iOS project and install pods
+        run: |
+          npx --no-install expo prebuild --platform ios --no-install
+          cd ios
+          pod install
+      - name: Build release for iPhone Simulator
+        run: |
+          xcodebuild -workspace ios/FieldTrack.xcworkspace -scheme FieldTrack \
+            -configuration Release -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/fieldtrack-ios" \
+            ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
+      - name: Install and launch on a simulated iPhone
+        run: |
+          device=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          print(next(d["udid"] for runtime, group in devices.items() if ".iOS-" in runtime
+                     for d in group if d["name"].startswith("iPhone") and d["isAvailable"]))
+          ')
+          xcrun simctl bootstatus "$device" -b
+          app="$RUNNER_TEMP/fieldtrack-ios/Build/Products/Release-iphonesimulator/FieldTrack.app"
+          xcrun simctl install "$device" "$app"
+          launch=$(xcrun simctl launch "$device" com.fieldtrack.mobile)
+          pid=${launch##* }
+          case "$pid" in ''|*[!0-9]*) echo 'App failed to start'; exit 1;; esac
+          sleep 12
+          kill -0 "$pid"
+          ditto -c -k --keepParent "$app" "$RUNNER_TEMP/FieldTrack-iOS-simulator.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FieldTrack-iOS-simulator
+          path: ${{ runner.temp }}/FieldTrack-iOS-simulator.zip
+          retention-days: 3
+          if-no-files-found: error

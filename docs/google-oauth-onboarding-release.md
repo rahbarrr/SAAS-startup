@@ -19,14 +19,7 @@ development may use `http://localhost:3000` in the local environment only.
 
 ## Safe database release
 
-The live project was verified at migration `20261025000014` and is missing
-migration 17's company columns and onboarding RPC. Migration 15 (geofencing)
-and migration 16 (billing/subscriptions) both depend on the schema through
-migration 14, but neither depends on the other or on migration 17. Migration
-17 depends on the base organizations/auth schema. The repository's production
-workflow applies all pending migrations with `supabase db push`, so do not
-run it until migrations 15 and 16 have received separate product/database
-approval.
+Production reached migration `20261128000001` on November 29, 2026. The onboarding columns and RPC are part of that release. For future changes use the [production release process](release-process.md).
 
 Before any approved release:
 

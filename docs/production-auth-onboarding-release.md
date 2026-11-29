@@ -1,47 +1,10 @@
 # Production auth and onboarding release runbook
 
-The production project `lrolhonkrjhuwgnmcdsj` was verified at migration
-`20261025000014`. The application requires the company-profile onboarding RPC
-and columns introduced by migration 17, plus the transactional invitation
-creation changes in migrations 18 and 19, so the release must use the approved
-database release workflow. Do not run ad-hoc SQL from a local shell pointed at
-an unknown project.
-
-## Before approval
-
-1. Confirm the Supabase project reference and release target in the deployment
-   system.
-2. Review migrations 15, 16, 17, 18, 19, and this repository's migration safety lint.
-   Migration 17 does not depend on application code from 15 or 16, but the
-   normal ordered release applies all pending migrations. Confirm that the
-   geofencing and billing changes are approved before proceeding.
-3. Confirm that GitHub Actions has the `PRODUCTION_DB_URL`,
-   `PRODUCTION_SUPABASE_ACCESS_TOKEN`, and
-   `PRODUCTION_SUPABASE_DB_PASSWORD` secrets, and that
-   `PRODUCTION_SUPABASE_PROJECT_REF` points to `lrolhonkrjhuwgnmcdsj`.
-4. The protected apply job will create a private PostgreSQL backup artifact and
-   verify that it contains `organizations`, `organization_members`,
-   `profiles`, and `organization_invitations` before schema changes. It fails
-   closed if the dump cannot be created, verified, or uploaded.
-5. The workflow checks for duplicate pending invitations before applying the
-   unique index. Resolve any existing duplicates through the approved release
-   process; do not delete records ad hoc.
+Production project `lrolhonkrjhuwgnmcdsj` reached migration `20261128000001` on November 29, 2026. The onboarding and invitation migrations are already included.
 
 ## Backup and release
 
-The Supabase Free plan does not include scheduled project backups. The protected
-workflow creates a PostgreSQL custom-format `pg_dump` artifact after production
-reviewer approval but **before any migration is applied**. It verifies that the
-dump is readable and contains the four core organization tables, computes a
-SHA-256 digest, uploads the dump as a private GitHub Actions artifact, and
-retains it for seven days. Download and preserve it securely if longer
-retention is required. A missing database URL or failed backup check stops the
-release before schema changes.
-
-1. Apply pending migrations through the protected release workflow with the
-   required manual approval; do not mark migrations as applied manually. The
-   external backup/PITR reference is optional because the workflow creates its
-   own verified backup artifact.
+1. For a new migration follow the [production release process](release-process.md). Confirm the project, review the pending SQL and dry run, and supply a reference to a verified backup in private storage. Use an opaque reference suitable for the public workflow log. The protected job checks its temporary dump locally and only uploads a dump when the repository is private.
 2. Verify migration history reaches `20261029000019` (and the current release
    head) and confirm these objects exist:
    `organizations.industry`, `organizations.company_size`,
