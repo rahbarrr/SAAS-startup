@@ -169,7 +169,7 @@ export async function attemptSafeNotificationEmail(params: {
       subject: safeContent.subject,
       textContent: safeContent.textContent,
       htmlContent: safeContent.htmlContent,
-      idempotencyKey: `email:${params.notification.auditEventId}`,
+      idempotencyKey: `email:${params.notification.auditEventId}:${params.notification.recipientUserId}`,
     });
   } catch (err) {
     const errorMsg = err instanceof Error ? err.message : "Unknown email transport error";

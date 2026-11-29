@@ -87,3 +87,7 @@ Digest delivery follows membership cursors to find active managers and administr
 ## Stage 4 configurable digest email transport
 
 Digest dispatch and the workflow email service can use Resend when `NOTIFICATION_EMAIL_PROVIDER=resend`, `RESEND_API_KEY`, and `RESEND_FROM_EMAIL` are explicitly configured. The existing in-app workflows do not automatically send external messages. Provider requests have a 15-second timeout, pass idempotency keys, and return redacted failures. Tests use a local fetch stub; no email was sent. Provider acceptance is reported by the existing delivered field, which does not prove inbox delivery.
+
+## Stage 4 notification retry isolation
+
+Workflow email idempotency keys include the audit event and recipient user ID. Retrying one recipient uses the same key, while sending the event to another manager uses a different key. The regression test covers both cases without contacting a provider. Provider retention limits and hosted retry verification remain open.
