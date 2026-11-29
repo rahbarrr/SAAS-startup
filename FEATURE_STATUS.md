@@ -95,3 +95,7 @@ Workflow email idempotency keys include the audit event and recipient user ID. R
 ## Stage 4 missing-membership access
 
 The shared manager scope check denies another user's records when no membership is found for that owner in the workspace. It no longer grants access to accommodate partial test fixtures. AI planning fixtures now include explicit active employee assignments. Regression tests cover the denied owner lookup and preserved manager self access. Hosted role checks remain pending.
+
+## Stage 4 reproducible Codex skill installation
+
+The requested UI/UX Pro Max installation is included in Git with its upstream MIT license. Local search and data validation pass. Its 130 self-contained Python tests pass. Two bundled test modules require upstream repository maintenance scripts that the CLI does not install, so full upstream test discovery is unavailable in this distribution. Runtime data and search remain usable without those maintenance scripts.

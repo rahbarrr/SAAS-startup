@@ -73,8 +73,8 @@ jobs:
             # This directory is a vendored design/agent skill with its own
             # upstream formatting; it is not shipped application source.
             case "$file" in
-              .agents/skills/stageshow/*)
-                echo "::notice file=$file::Bundled Stageshow skill asset; excluded from application formatting."
+              .agents/skills/stageshow/*|.agents/skills/ui-ux-pro-max/*)
+                echo "::notice file=$file::Bundled agent skill asset; excluded from application formatting."
                 continue
                 ;;
             esac
