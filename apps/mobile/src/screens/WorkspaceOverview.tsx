@@ -34,6 +34,7 @@ export function WorkspaceOverview({
   trip,
   onSelectTrip,
   onTrips,
+  onNotificationTrip,
   onSignOut,
   onResumeTrip,
 }: {
@@ -42,6 +43,7 @@ export function WorkspaceOverview({
   trip: MobileTrip | null;
   onSelectTrip: (trip: MobileTrip, client: FieldTrackMobileApiClient) => void;
   onTrips: () => void;
+  onNotificationTrip: (tripId: string) => void;
   onSignOut: () => void;
   onResumeTrip: () => void;
 }) {
@@ -500,6 +502,12 @@ export function WorkspaceOverview({
                 <View key={item.auditEventId} style={styles.card}>
                   <Text style={styles.title}>{item.title}</Text>
                   <Text style={styles.text}>{item.message}</Text>
+                  {item.tripId && (
+                    <Action
+                      text="View trip"
+                      onPress={() => onNotificationTrip(item.tripId)}
+                    />
+                  )}
                   {item.isRead ? (
                     <Text style={styles.text}>Read</Text>
                   ) : (

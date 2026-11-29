@@ -94,6 +94,7 @@ export interface MobileDashboardMetrics {
 
 export interface MobileNotification {
   auditEventId: string;
+  tripId: string;
   title: string;
   message: string;
   isRead: boolean;

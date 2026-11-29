@@ -19,6 +19,8 @@ import type { MobileAuthSession, MobileTrip, MobileTripSummary } from "../types"
 
 export interface TripSelectorScreenProps {
   session: MobileAuthSession;
+  notificationTripId?: string;
+  onNotificationTripClosed?: () => void;
   onSessionUpdated?: (session: MobileAuthSession) => void;
   onSelectOrganization: (orgId: string) => void;
   onSelectTrip: (trip: MobileTrip, apiClient: FieldTrackMobileApiClient) => void;
@@ -27,6 +29,8 @@ export interface TripSelectorScreenProps {
 
 export function TripSelectorScreen({
   session,
+  notificationTripId,
+  onNotificationTripClosed,
   onSessionUpdated,
   onSelectOrganization,
   onSelectTrip,
@@ -225,15 +229,16 @@ export function TripSelectorScreen({
     }
   };
 
-  if (request && reviewClient) {
+  if ((request || notificationTripId) && reviewClient) {
     return (
       <TripRequestScreen
         client={reviewClient}
-        tripId={request.tripId}
+        tripId={notificationTripId ?? request?.tripId}
         userId={session.user.id}
         canReview={canReview}
         onClose={() => {
           setRequest(null);
+          if (notificationTripId) onNotificationTripClosed?.();
           void loadTrips();
         }}
       />

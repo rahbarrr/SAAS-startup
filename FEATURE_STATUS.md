@@ -43,3 +43,7 @@ Mobile refresh requests share work only for the same backend, user, and refresh 
 ## Stage 3 mobile notification inbox
 
 Home now offers unread and recent-history views. Users can request more items without marking newer events as read. After a read receipt is saved, the inbox reloads so the next unread item can appear. This uses the existing API window of up to 100 returned items and the repository's bounded recent-event dataset. Remote push delivery remains separate.
+
+## Stage 3 mobile notification navigation
+
+Notification cards open their related trip directly in the existing native trip detail and approval workflow. The shortcut is scoped to the current backend, workspace and account. Trip details use the signed-in API and preserve server denials. A failed detail request offers retry. Native push routing remains separate.

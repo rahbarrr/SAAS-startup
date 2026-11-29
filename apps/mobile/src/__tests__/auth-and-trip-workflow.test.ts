@@ -224,7 +224,7 @@ describe("FieldTrack Mobile Auth & Trip Loading Workflow", () => {
 
   it("requests notification history with the selected filter and page size", async () => {
     const overview = {
-      items: [{ auditEventId: "event-1", isRead: true }],
+      items: [{ auditEventId: "event-1", tripId: "trip-1", isRead: true }],
       totalCount: 25,
       unreadCount: 3,
     };
@@ -244,6 +244,32 @@ describe("FieldTrack Mobile Auth & Trip Loading Workflow", () => {
     expect(url.pathname).toBe("/api/orgs/org-1/notifications");
     expect(url.searchParams.get("onlyUnread")).toBe("false");
     expect(url.searchParams.get("limit")).toBe("20");
+  });
+
+  it("loads a notification trip through the workspace API and preserves a denial", async () => {
+    const fetchTrip = vi
+      .fn()
+      .mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            error: { message: "This trip is outside your assigned team." },
+          }),
+          { status: 403 }
+        )
+      );
+    vi.stubGlobal("fetch", fetchTrip);
+    const client = new FieldTrackMobileApiClient({
+      baseUrl: "https://fieldtrack.example",
+      orgId: "org-1",
+      authToken: "mobile-token",
+    });
+    await expect(client.getTripReview("trip-1")).rejects.toMatchObject({ status: 403 });
+    expect(fetchTrip).toHaveBeenCalledWith(
+      "https://fieldtrack.example/api/orgs/org-1/trips/trip-1",
+      expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: "Bearer mobile-token" }),
+      })
+    );
   });
 
   it("loads dashboard totals for the selected workspace and propagates rejected access", async () => {

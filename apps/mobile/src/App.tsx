@@ -51,6 +51,10 @@ function WorkspaceApp({
   apiClient = null,
 }: FieldTrackMobileAppProps): React.JSX.Element {
   const [usingCachedTrip, setUsingCachedTrip] = useState(false);
+  const [notificationTrip, setNotificationTrip] = useState<{
+    scope: string;
+    tripId: string;
+  } | null>(null);
   const [tab, setTab] = useState<WorkspaceTab>("Home");
   const [session, setSession] = useState<MobileAuthSession | null>(null);
   const [selectedTrip, setSelectedTrip] = useState<MobileTrip | null>(activeTrip);
@@ -152,6 +156,9 @@ function WorkspaceApp({
   const baseUrl = session?.baseUrl;
   const authToken = session?.accessToken;
   const userId = session?.user.id;
+  const workspaceScope = JSON.stringify([baseUrl, orgId, userId]);
+  const notificationTripId =
+    notificationTrip?.scope === workspaceScope ? notificationTrip.tripId : undefined;
 
   useEffect(() => {
     if (!orgId || !baseUrl || !authToken || !userId) return;
@@ -226,6 +233,7 @@ function WorkspaceApp({
 
   const handleSignedIn = (newSession: MobileAuthSession) => {
     setTab("Home");
+    setNotificationTrip(null);
     setSession(newSession);
     setSelectedTrip(null);
     setSelectedApiClient(null);
@@ -350,6 +358,8 @@ function WorkspaceApp({
         <TripSelectorScreen
           key={JSON.stringify([session.baseUrl, session.activeOrgId, session.user.id])}
           session={session}
+          notificationTripId={notificationTripId}
+          onNotificationTripClosed={() => setNotificationTrip(null)}
           onSessionUpdated={(updated) => setSession(updated)}
           onSelectOrganization={handleSelectOrganization}
           onSelectTrip={handleSelectTrip}
@@ -368,6 +378,10 @@ function WorkspaceApp({
           trip={selectedTrip}
           onSelectTrip={handleSelectTrip}
           onTrips={() => setTab("Trips")}
+          onNotificationTrip={(tripId) => {
+            setNotificationTrip({ scope: workspaceScope, tripId });
+            setTab("Trips");
+          }}
           onSignOut={handleSignOut}
           onResumeTrip={() => setTab("Check In")}
         />
@@ -375,7 +389,13 @@ function WorkspaceApp({
         <SignInScreen onSignedIn={handleSignedIn} />
       )}
       {session?.activeOrgId && !isRestoringSession && (
-        <WorkspaceTabs selected={tab} onSelect={setTab} />
+        <WorkspaceTabs
+          selected={tab}
+          onSelect={(next) => {
+            if (next !== "Trips") setNotificationTrip(null);
+            setTab(next);
+          }}
+        />
       )}
     </>
   );

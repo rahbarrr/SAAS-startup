@@ -37,8 +37,11 @@ export function TripRequestScreen({
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(true);
+  const [detailAttempt, setDetailAttempt] = useState(0);
   useEffect(() => {
     let current = true;
+    setError(null);
+    setBusy(true);
     async function load() {
       try {
         if (tripId) {
@@ -56,7 +59,7 @@ export function TripRequestScreen({
     return () => {
       current = false;
     };
-  }, [client, tripId]);
+  }, [client, detailAttempt, tripId]);
 
   useEffect(() => {
     let current = true;
@@ -129,6 +132,13 @@ export function TripRequestScreen({
         <Text accessibilityRole="alert" style={styles.error}>
           {error}
         </Text>
+      )}
+      {error && tripId && !detail && (
+        <Button
+          title="Retry loading trip"
+          disabled={busy}
+          onPress={() => setDetailAttempt((value) => value + 1)}
+        />
       )}
       {busy && <Text>Loading…</Text>}
       {trip && detail && !editing ? (
