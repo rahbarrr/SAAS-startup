@@ -91,6 +91,65 @@ export class UnconfiguredEmailProvider implements EmailDeliveryProvider {
   }
 }
 
+export function createNotificationEmailProvider(
+  env: Record<string, string | undefined> = process.env,
+  fetchImpl: typeof fetch = fetch
+): EmailDeliveryProvider {
+  const apiKey = env.RESEND_API_KEY?.trim();
+  const from = env.RESEND_FROM_EMAIL?.trim();
+  if (env.NOTIFICATION_EMAIL_PROVIDER !== "resend" || !apiKey || !from)
+    return new UnconfiguredEmailProvider();
+
+  return {
+    async sendEmail(options) {
+      const attemptedAt = new Date().toISOString();
+      try {
+        const response = await fetchImpl("https://api.resend.com/emails", {
+          method: "POST",
+          signal: AbortSignal.timeout(15_000),
+          headers: {
+            Authorization: `Bearer ${apiKey}`,
+            "Content-Type": "application/json",
+            "Idempotency-Key": options.idempotencyKey,
+          },
+          body: JSON.stringify({
+            from,
+            to: [options.recipientEmail],
+            subject: options.subject,
+            html: options.htmlContent,
+            text: options.textContent,
+          }),
+        });
+        const payload = await response.json().catch(() => null);
+        if (!response.ok || typeof payload?.id !== "string") {
+          return {
+            provider: "resend",
+            delivered: false,
+            messageId: null,
+            error: "Email provider did not accept the message.",
+            attemptedAt,
+          };
+        }
+        return {
+          provider: "resend",
+          delivered: true,
+          messageId: payload.id,
+          error: null,
+          attemptedAt,
+        };
+      } catch {
+        return {
+          provider: "resend",
+          delivered: false,
+          messageId: null,
+          error: "Email provider could not be reached.",
+          attemptedAt,
+        };
+      }
+    },
+  };
+}
+
 /**
  * Safe, isolated email delivery attempt.
  * Guarantees that failures in the email service NEVER throw or abort
@@ -101,7 +160,7 @@ export async function attemptSafeNotificationEmail(params: {
   recipientEmail: string;
   notification: InAppNotification;
 }): Promise<EmailDeliveryResult> {
-  const provider = params.provider ?? new UnconfiguredEmailProvider();
+  const provider = params.provider ?? createNotificationEmailProvider();
   const safeContent = buildSafeEmailContent(params.notification);
 
   try {

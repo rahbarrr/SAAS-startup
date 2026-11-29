@@ -10,7 +10,7 @@ import type { TenancyRepository } from "@/modules/tenancy/repository";
 import {
   type EmailDeliveryProvider,
   type EmailDeliveryResult,
-  UnconfiguredEmailProvider,
+  createNotificationEmailProvider,
 } from "./email";
 
 export interface DigestPendingApproval {
@@ -183,7 +183,7 @@ export async function generateAndDispatchDailyManagerDigestForOrg(params: {
 }): Promise<DailyDigestDispatchResult> {
   const now = params.now ?? new Date();
   const digestDate = params.digestDate ?? now.toISOString().slice(0, 10);
-  const emailProvider = params.emailProvider ?? new UnconfiguredEmailProvider();
+  const emailProvider = params.emailProvider ?? createNotificationEmailProvider();
 
   // 1. Fetch organization operational dataset
   const dataset = await params.reportingRepository.loadOrgOperationalDataset(

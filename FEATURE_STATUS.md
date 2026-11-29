@@ -83,3 +83,7 @@ Manager digest emails now compute trip approvals, overdue stops, completed visit
 ## Stage 4 digest recipient completeness
 
 Digest delivery follows membership cursors to find active managers and administrators beyond the first 50 members. Duplicate membership rows are deduplicated by user. Missing profile email addresses produce an explicit failed-recipient result and never use an invented address. A regression covers the second page and missing-address handling. Provider idempotency and hosted delivery still require verification.
+
+## Stage 4 configurable digest email transport
+
+Digest dispatch and the workflow email service can use Resend when `NOTIFICATION_EMAIL_PROVIDER=resend`, `RESEND_API_KEY`, and `RESEND_FROM_EMAIL` are explicitly configured. The existing in-app workflows do not automatically send external messages. Provider requests have a 15-second timeout, pass idempotency keys, and return redacted failures. Tests use a local fetch stub; no email was sent. Provider acceptance is reported by the existing delivered field, which does not prove inbox delivery.
