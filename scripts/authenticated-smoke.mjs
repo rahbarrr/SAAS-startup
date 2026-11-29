@@ -32,9 +32,9 @@ async function account(role) {
   return { id: data.user.id, email, password };
 }
 
-async function request(path, status, token, body) {
+async function request(path, status, token, body, method = body ? "POST" : "GET") {
   const response = await fetch(app + path, {
-    method: body ? "POST" : "GET",
+    method,
     redirect: "error",
     headers: {
       ...(token && { Authorization: "Bearer " + token }),
@@ -84,6 +84,89 @@ assert.ok(Array.isArray(stores));
 await request("/api/orgs/" + org.id + "/audit", 403, employeeToken);
 console.log(
   "Mobile password sign-in, organization creation, store access and audit permissions passed."
+);
+
+const workspace = "/api/orgs/" + org.id;
+const store = await request(workspace + "/stores", 201, adminToken, {
+  name: "Pilot Store",
+  addressLine1: "1 Main Road",
+  region: "North",
+  city: "Delhi",
+  countryCode: "IN",
+});
+const date = new Date().toISOString().slice(0, 10);
+const draft = await request(workspace + "/trips", 201, employeeToken, {
+  title: "Pilot store visit",
+  purpose: "Inspect stock",
+  startDate: date,
+  endDate: date,
+  startLocation: "Office",
+  destinationCity: "Delhi",
+  stops: [{ storeId: store.id, sequenceNumber: 1 }],
+});
+const tripPath = workspace + "/trips/" + draft.trip.id;
+const submitted = await request(tripPath + "/submit", 200, employeeToken, {});
+assert.equal(submitted.trip.status, "submitted");
+const approved = await request(tripPath + "/decision", 200, adminToken, {
+  decision: "approved",
+});
+assert.equal(approved.trip.status, "approved");
+const checkin = await request(workspace + "/visits", 201, employeeToken, {
+  tripStopId: approved.stops[0].id,
+  eventSource: "manual",
+  idempotencyKey: randomUUID(),
+});
+const visitPath = workspace + "/visits/" + checkin.visit.id;
+if (checkin.checklistItems.length) {
+  const checklistItems = checkin.checklistItems.map(({ questionKey, answerType }) => ({
+    questionKey,
+    answerType,
+    completed: true,
+    answerValue:
+      answerType === "number" ? 1 : answerType === "boolean" ? true : "Checked",
+  }));
+  await request(visitPath, 200, employeeToken, { checklistItems }, "PATCH");
+}
+
+const photo = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jWAYAAAAASUVORK5CYII=",
+  "base64"
+);
+const file = { fileType: "image/png", fileSize: photo.length };
+const ticket = await request(visitPath + "/evidence", 200, employeeToken, {
+  ...file,
+  originalFileName: "shelf.png",
+});
+assert.equal(new URL(ticket.signedUploadUrl).origin, backend);
+const upload = await fetch(ticket.signedUploadUrl, {
+  method: "PUT",
+  headers: { "Content-Type": file.fileType },
+  body: photo,
+  redirect: "error",
+});
+assert.ok(upload.ok, "Private evidence upload returned " + upload.status);
+const evidence = await request(
+  visitPath + "/evidence?action=confirm",
+  201,
+  employeeToken,
+  { ...file, storagePath: ticket.storagePath, idempotencyKey: randomUUID() }
+);
+const checkedOut = await request(visitPath + "/checkout", 200, employeeToken, {
+  eventSource: "manual",
+  idempotencyKey: randomUUID(),
+});
+assert.equal(checkedOut.visit.status, "submitted");
+const link = await request(
+  visitPath + "/evidence?evidenceId=" + evidence.id,
+  200,
+  adminToken
+);
+assert.equal(new URL(link.signedDownloadUrl).origin, backend);
+const download = await fetch(link.signedDownloadUrl, { redirect: "error" });
+assert.ok(download.ok);
+assert.deepEqual(Buffer.from(await download.arrayBuffer()), photo);
+console.log(
+  "Trip approval, visit execution, private evidence upload, checkout and authorized download passed."
 );
 
 const browser = await chromium.launch({ channel: "chrome" });
