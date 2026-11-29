@@ -31,3 +31,7 @@ Trip draft creation and editing can load further pages of workspace stores throu
 ## Stage 3 isolated staging configuration
 
 Startup now supports `APP_ENV=staging` with HTTPS and an explicit Supabase project reference. Vercel Production requires `APP_ENV=production`, and the existing guard continues to reject production mode in Preview. The staging configuration guide is in the [release process](docs/release-process.md). Startup tests validate these boundaries and confirm malformed URLs return redacted errors. A reachable isolated environment is required to verify authenticated staging journeys.
+
+## Stage 3 mobile evidence history
+
+Users can expand a visit in Activity and open its uploaded photos or PDFs. The app requests a fresh link from the existing authorized visits endpoint and hands it to the device browser. The mobile API test verifies workspace routing, bearer authorization and propagation of access denial. Opening an actual staging storage object on a physical device remains unverified.

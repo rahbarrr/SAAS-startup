@@ -78,7 +78,11 @@ export interface MobileChecklistItem {
 export interface MobileVisitDetail {
   visit: MobileVisitSummary;
   checklistItems: MobileChecklistItem[];
-  evidence: { id: string }[];
+  evidence: {
+    id: string;
+    caption: string;
+    fileType: "application/pdf" | "image/jpeg" | "image/png" | "image/webp";
+  }[];
 }
 
 export interface MobileDashboardMetrics {
@@ -303,6 +307,14 @@ export class FieldTrackMobileApiClient {
 
   getVisit(visitId: string) {
     return this.request<MobileVisitDetail>(`visits/${visitId}`);
+  }
+
+  async getEvidenceLink(visitId: string, evidenceId: string): Promise<string> {
+    const query = new URLSearchParams({ evidenceId });
+    const result = await this.request<{ signedDownloadUrl: string }>(
+      `visits/${encodeURIComponent(visitId)}/evidence?${query}`
+    );
+    return result.signedDownloadUrl;
   }
 
   saveChecklistAnswer(

@@ -120,6 +120,36 @@ describe("FieldTrack Mobile Auth & Trip Loading Workflow", () => {
     expect(url.searchParams.get("cursor")).toBe("page+2");
   });
 
+  it("requests a fresh workspace-scoped evidence link and propagates denied access", async () => {
+    const signedDownloadUrl = "https://storage.example/authorized-file";
+    const fetchEvidence = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ data: { signedDownloadUrl } }))
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { message: "Forbidden" } }), { status: 403 })
+      );
+    vi.stubGlobal("fetch", fetchEvidence);
+    const client = new FieldTrackMobileApiClient({
+      baseUrl: "https://fieldtrack.example",
+      orgId: "org-1",
+      authToken: "mobile-token",
+    });
+    await expect(client.getEvidenceLink("visit-1", "file-1")).resolves.toBe(
+      signedDownloadUrl
+    );
+    await expect(client.getEvidenceLink("visit-1", "file-1")).rejects.toMatchObject({
+      status: 403,
+    });
+    expect(fetchEvidence).toHaveBeenCalledWith(
+      "https://fieldtrack.example/api/orgs/org-1/visits/visit-1/evidence?evidenceId=file-1",
+      expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: "Bearer mobile-token" }),
+      })
+    );
+  });
+
   it("loads dashboard totals for the selected workspace and propagates rejected access", async () => {
     const metrics = {
       tripsAwaitingApproval: 2,

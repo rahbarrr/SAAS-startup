@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
+  Linking,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -17,6 +18,7 @@ import {
   type MobileDashboardMetrics,
   type MobileNotification,
   type MobileVisitSummary,
+  type MobileVisitDetail,
 } from "../services/api";
 import {
   listVisitOperations,
@@ -60,6 +62,7 @@ export function WorkspaceOverview({
   const [notificationsError, setNotificationsError] = useState<string | null>(null);
   const [notifications, setNotifications] = useState<MobileNotification[] | null>(null);
   const [visits, setVisits] = useState<MobileVisitSummary[]>([]);
+  const [evidenceVisitId, setEvidenceVisitId] = useState<string | null>(null);
   const [visitCursor, setVisitCursor] = useState<string | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
   const [loadingPage, setLoadingPage] = useState(false);
@@ -315,6 +318,15 @@ export function WorkspaceOverview({
             <Text style={styles.text}>Check-in {formatTime(item.checkedInAt)}</Text>
             <Text style={styles.text}>Check-out {formatTime(item.checkedOutAt)}</Text>
             {item.notes ? <Text style={styles.text}>{item.notes}</Text> : null}
+            <Action
+              text={evidenceVisitId === item.id ? "Hide evidence" : "View evidence"}
+              onPress={() =>
+                setEvidenceVisitId((current) => (current === item.id ? null : item.id))
+              }
+            />
+            {evidenceVisitId === item.id && (
+              <VisitHistoryEvidence visitId={item.id} createClient={createClient} />
+            )}
           </View>
         )}
       />
@@ -477,6 +489,99 @@ function visitStatusLabel(status: MobileVisitSummary["status"]) {
 
 function formatTime(value: string | null) {
   return value ? new Date(value).toLocaleString() : "—";
+}
+
+function VisitHistoryEvidence({
+  visitId,
+  createClient,
+}: {
+  visitId: string;
+  createClient: () => FieldTrackMobileApiClient;
+}) {
+  const [files, setFiles] = useState<MobileVisitDetail["evidence"] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [opening, setOpening] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const active = useRef(false);
+  const openingRequest = useRef(false);
+
+  useEffect(() => {
+    let current = true;
+    active.current = true;
+    setError(null);
+    void createClient()
+      .getVisit(visitId)
+      .then((detail) => {
+        if (current) setFiles(detail.evidence);
+      })
+      .catch(() => {
+        if (current) setError("Could not load visit evidence.");
+      });
+    return () => {
+      current = false;
+      active.current = false;
+    };
+  }, [attempt, createClient, visitId]);
+
+  async function openFile(id: string) {
+    if (openingRequest.current) return;
+    openingRequest.current = true;
+    setOpening(true);
+    setError(null);
+    try {
+      const link = await createClient().getEvidenceLink(visitId, id);
+      const parsed = new URL(link);
+      if (parsed.protocol !== "https:" && parsed.protocol !== "http:")
+        throw new Error("Invalid evidence URL");
+      if (active.current) await Linking.openURL(link);
+    } catch {
+      if (active.current) setError("Could not open the attachment. Try again.");
+    } finally {
+      openingRequest.current = false;
+      if (active.current) setOpening(false);
+    }
+  }
+
+  return (
+    <View style={styles.section}>
+      {error && (
+        <Text style={styles.error} accessibilityRole="alert">
+          {error}
+        </Text>
+      )}
+      {!files &&
+        (error ? (
+          <Action
+            text="Retry loading evidence"
+            onPress={() => setAttempt((value) => value + 1)}
+          />
+        ) : (
+          <ActivityIndicator
+            accessibilityLabel="Loading evidence"
+            color={theme.colors.forest800}
+          />
+        ))}
+      {files?.length === 0 && (
+        <Text style={styles.text}>No attachments for this visit.</Text>
+      )}
+      {files?.map((file, index) => (
+        <Action
+          key={file.id}
+          text={
+            file.caption?.trim() ||
+            `${file.fileType === "application/pdf" ? "PDF" : "Photo"} ${index + 1}`
+          }
+          disabled={opening}
+          onPress={() => void openFile(file.id)}
+        />
+      ))}
+      {opening && (
+        <Text style={styles.text} accessibilityLiveRegion="polite">
+          Opening attachment…
+        </Text>
+      )}
+    </View>
+  );
 }
 
 function Action({
