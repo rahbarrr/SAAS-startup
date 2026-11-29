@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import {
   LiveManagerMap,
@@ -26,6 +26,8 @@ export function LiveTrackingDashboardClient({
   const [filter, setFilter] = useState<FilterStatus>("all");
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const refreshing = useRef(false);
+  const [refreshError, setRefreshError] = useState<string | null>(null);
   const [lastRefreshed, setLastRefreshed] = useState<string>(
     new Date().toLocaleTimeString()
   );
@@ -37,19 +39,25 @@ export function LiveTrackingDashboardClient({
 
   // Poll / Refresh latest locations
   const refreshLocations = async () => {
+    if (refreshing.current) return;
+    refreshing.current = true;
     setIsRefreshing(true);
     try {
       const res = await fetch(`/api/orgs/${orgId}/location/latest`);
+      if (!res.ok) throw new Error("Location refresh failed");
       if (res.ok) {
         const body = await res.json();
+        if (!Array.isArray(body?.data)) throw new Error("Invalid location response");
         if (body?.data) {
           setLocations(body.data);
           setLastRefreshed(new Date().toLocaleTimeString());
+          setRefreshError(null);
         }
       }
     } catch {
-      // Non-blocking
+      setRefreshError("Could not refresh locations. Showing the last loaded records.");
     } finally {
+      refreshing.current = false;
       setIsRefreshing(false);
     }
   };
@@ -96,13 +104,18 @@ export function LiveTrackingDashboardClient({
   const freshCount = locations.filter((l) => l.freshness.status === "fresh").length;
   const delayedCount = locations.filter((l) => l.freshness.status === "delayed").length;
   const freshPct =
-    locations.length > 0 ? Math.round((freshCount / locations.length) * 100) : 100;
+    locations.length > 0 ? Math.round((freshCount / locations.length) * 100) : 0;
 
   return (
     <div
       className="mobile-page-stack"
       style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}
     >
+      {refreshError && (
+        <div role="alert" className="alert alert--warning">
+          {refreshError}
+        </div>
+      )}
       {/* Reference-Inspired Dark Obsidian Telemetry Strip + Live Feed Summary */}
       <div className="dashboard-bento-hero-row">
         <article className="hero-obsidian-card" style={{ minHeight: "13.5rem" }}>
@@ -221,9 +234,7 @@ export function LiveTrackingDashboardClient({
                       {emp.accuracyM ? `±${Math.round(emp.accuracyM)}m` : "GPS"}
                     </span>
                   </div>
-                  <span className="activity-bento-delta">
-                    • {emp.freshness.status}
-                  </span>
+                  <span className="activity-bento-delta">• {emp.freshness.status}</span>
                 </button>
               ))
             )}

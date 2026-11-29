@@ -63,3 +63,7 @@ The team directory can follow the existing membership cursor beyond the first pa
 ## Stage 4 native trip form
 
 The native trip planner identifies invalid calendar dates, reversed date ranges, and title/purpose limits before saving. Errors appear beside the affected fields, and failed saves retain the draft. The planner enforces the existing 50-stop ceiling and locks repeat mutations synchronously while a save or review action is pending. These checks mirror the existing backend constraints; the server remains authoritative.
+
+## Stage 4 live tracking failure feedback
+
+Initial location and store loading failures now reach the existing error boundary instead of appearing as an empty tracking roster. Failed refreshes retain the loaded records and show an alert. Refresh requests are serialized to avoid overlapping timer and realtime requests. Empty rosters no longer report 100 percent fresh fixes. Hosted tracking verification remains pending.

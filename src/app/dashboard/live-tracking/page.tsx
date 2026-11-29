@@ -43,10 +43,8 @@ export default async function LiveTrackingPage(): Promise<ReactNode> {
       candidateOrgId: activeOrgId,
       tenancyRepository,
       locationRepository,
-    }).catch(() => []),
-    storesRepository
-      .listStores(activeOrgId, { limit: 100 })
-      .catch(() => ({ items: [], nextCursor: null })),
+    }),
+    storesRepository.listStores(activeOrgId, { limit: 100 }),
   ]);
 
   const validStores = storesResult.items
@@ -74,7 +72,11 @@ export default async function LiveTrackingPage(): Promise<ReactNode> {
             gap: "0.625rem",
           }}
         >
-          <Radio size={24} style={{ color: "var(--brand-primary, #216a85)" }} aria-hidden="true" />
+          <Radio
+            size={24}
+            style={{ color: "var(--brand-primary, #216a85)" }}
+            aria-hidden="true"
+          />
           <span>
             {isOrgWideTracking
               ? "Live Location Tracking — Organization Overview"
