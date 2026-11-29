@@ -8,6 +8,9 @@ export function getDatabase() {
   database ??= openDatabaseAsync("fieldtrack-visit-drafts.db")
     .then(async (db) => {
       await db.execAsync(`
+      CREATE TABLE IF NOT EXISTS trip_form_drafts (
+        scope TEXT PRIMARY KEY NOT NULL, draft TEXT NOT NULL
+      );
       CREATE TABLE IF NOT EXISTS checklist_drafts (
         scope TEXT NOT NULL, visit_id TEXT NOT NULL, question_id TEXT NOT NULL, answer TEXT NOT NULL,
         PRIMARY KEY (scope, visit_id, question_id)
@@ -90,7 +93,7 @@ export async function clearVisitDrafts() {
   await (
     await getDatabase()
   ).execAsync(
-    "DELETE FROM visit_ids; DELETE FROM checklist_drafts; DELETE FROM trip_snapshots; DELETE FROM visit_outbox;"
+    "DELETE FROM trip_form_drafts; DELETE FROM visit_ids; DELETE FROM checklist_drafts; DELETE FROM trip_snapshots; DELETE FROM visit_outbox;"
   );
 }
 
@@ -114,4 +117,35 @@ export async function loadTripSnapshot(scope: string, tripId: string) {
     tripId
   );
   return row ? (JSON.parse(row.trip) as MobileTrip) : null;
+}
+
+export interface TripFormDraft {
+  fields: { title: string; purpose: string; startDate: string; endDate: string };
+  stops: string[];
+}
+
+export async function loadTripFormDraft(scope: string): Promise<TripFormDraft | null> {
+  const row = await (
+    await getDatabase()
+  ).getFirstAsync<{ draft: string }>(
+    "SELECT draft FROM trip_form_drafts WHERE scope = ?",
+    scope
+  );
+  return row ? (JSON.parse(row.draft) as TripFormDraft) : null;
+}
+
+export async function saveTripFormDraft(scope: string, draft: TripFormDraft) {
+  await (
+    await getDatabase()
+  ).runAsync(
+    "INSERT OR REPLACE INTO trip_form_drafts (scope, draft) VALUES (?, ?)",
+    scope,
+    JSON.stringify(draft)
+  );
+}
+
+export async function clearTripFormDraft(scope: string) {
+  await (
+    await getDatabase()
+  ).runAsync("DELETE FROM trip_form_drafts WHERE scope = ?", scope);
 }

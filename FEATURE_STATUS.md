@@ -99,3 +99,7 @@ The shared manager scope check denies another user's records when no membership 
 ## Stage 4 reproducible Codex skill installation
 
 The requested UI/UX Pro Max installation is included in Git with its upstream MIT license. Local search and data validation pass. Its 130 self-contained Python tests pass. Two bundled test modules require upstream repository maintenance scripts that the CLI does not install, so full upstream test discovery is unavailable in this distribution. Runtime data and search remain usable without those maintenance scripts.
+
+## Stage 4 unfinished native trip drafts
+
+New trip requests offer an explicit Save unfinished draft on device action. The SQLite draft is scoped by backend, workspace and user, and reopening a new request restores fields and selected stop order. Server save clears the local draft. Explicit sign-out clears it with the other offline data. Storage failures appear in the form. Physical-device restart and storage verification remain pending.

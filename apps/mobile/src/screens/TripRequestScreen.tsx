@@ -1,6 +1,11 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Button, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import type { FieldTrackMobileApiClient, RawTripDetailResponse } from "../services/api";
+import {
+  clearTripFormDraft,
+  loadTripFormDraft,
+  saveTripFormDraft,
+} from "../services/visitDrafts";
 import { validateTripFields } from "../services/tripForm";
 import { MOBILE_THEME as theme } from "../theme";
 
@@ -22,6 +27,8 @@ export function TripRequestScreen({
   canReview: boolean;
 }) {
   const saving = useRef(false);
+  const draftScope = JSON.stringify([client.getBaseUrl(), client.getOrgId(), userId]);
+  const [draftMessage, setDraftMessage] = useState<string | null>(null);
   const [showFieldErrors, setShowFieldErrors] = useState(false);
   const [fields, setFields] = useState({
     title: "",
@@ -50,6 +57,13 @@ export function TripRequestScreen({
         if (tripId) {
           const result = await client.getTripReview(tripId);
           if (current) setDetail(result);
+        } else {
+          const draft = await loadTripFormDraft(draftScope);
+          if (current && draft) {
+            setFields(draft.fields);
+            setStops(draft.stops);
+            setDraftMessage("Restored the trip draft saved on this device.");
+          }
         }
       } catch (cause) {
         if (current)
@@ -62,7 +76,7 @@ export function TripRequestScreen({
     return () => {
       current = false;
     };
-  }, [client, detailAttempt, tripId]);
+  }, [client, detailAttempt, draftScope, tripId]);
 
   useEffect(() => {
     let current = true;
@@ -320,6 +334,25 @@ export function TripRequestScreen({
                 }}
               />
             ) : null}
+            {!tripId && !detail && (
+              <>
+                <Button
+                  title="Save unfinished draft on device"
+                  disabled={busy}
+                  onPress={() =>
+                    void run(async () => {
+                      await saveTripFormDraft(draftScope, { fields, stops });
+                      setDraftMessage(
+                        "Saved on this device. Reopen New trip request to continue."
+                      );
+                    }, false)
+                  }
+                />
+                {draftMessage && (
+                  <Text accessibilityLiveRegion="polite">{draftMessage}</Text>
+                )}
+              </>
+            )}
             <Button
               title="Save trip draft"
               disabled={busy || !fields.title.trim() || stops.length === 0}
@@ -345,6 +378,15 @@ export function TripRequestScreen({
                   );
                   setDetail(saved);
                   setEditing(false);
+                  if (!tripId) {
+                    try {
+                      await clearTripFormDraft(draftScope);
+                    } catch {
+                      setError(
+                        "Trip saved to the server. The old device draft could not be cleared."
+                      );
+                    }
+                  }
                 }, false);
               }}
             />
