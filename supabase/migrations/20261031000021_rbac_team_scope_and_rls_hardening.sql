@@ -181,7 +181,7 @@ create policy visits_update_owner_or_reviewer
     )
   );
 
--- 5. Update `location_events`, `latest_employee_locations`, and `trip_tracking_sessions` RLS
+-- 5. Apply the same RLS read scope to all tracking data
 drop policy if exists "location_events_select" on public.location_events;
 create policy "location_events_select"
   on public.location_events
@@ -191,6 +191,7 @@ create policy "location_events_select"
     public.can_access_employee_record(org_id, employee_id)
   );
 
+drop policy if exists "latest_locations_select" on public.latest_employee_locations;
 drop policy if exists "latest_employee_locations_select" on public.latest_employee_locations;
 create policy "latest_employee_locations_select"
   on public.latest_employee_locations
@@ -208,6 +209,29 @@ create policy "trip_tracking_sessions_select"
   using (
     public.can_access_employee_record(org_id, employee_id)
   );
+
+drop policy if exists "geofence_events_select" on public.geofence_events;
+create policy "geofence_events_select"
+  on public.geofence_events
+  for select
+  to authenticated
+  using (
+    public.can_access_employee_record(org_id, employee_id)
+  );
+
+-- Local test databases may not have Supabase Realtime configured.
+do $$
+begin
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime')
+      and not exists (
+        select 1 from pg_publication_tables
+        where pubname = 'supabase_realtime' and schemaname = 'public'
+          and tablename = 'latest_employee_locations'
+      ) then
+    alter publication supabase_realtime add table public.latest_employee_locations;
+  end if;
+end;
+$$;
 
 commit;
 

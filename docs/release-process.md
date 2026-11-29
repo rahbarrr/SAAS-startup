@@ -35,7 +35,7 @@ Application deployment is handled by the connected Vercel Git integration. A suc
 
 ## 4. Backups and restore
 
-- Verify the actual Supabase plan and backup/PITR configuration before relying on it.
+- Verify the actual Supabase plan and backup/PITR configuration before relying on it. Public repositories require a verified external backup reference and must keep database dumps out of Actions artifacts.
 - A database backup does not include uploaded Storage objects. Maintain a separate, access-controlled backup/export plan for evidence files.
 - Restore to a new project for verification; never test restore procedures over the live production project.
 - Run `supabase/verification/post-release.sql` after a database release and record results.

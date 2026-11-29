@@ -11,7 +11,7 @@ on:
         description: "Release tag (v1.2.3) or exact 40-character commit SHA to deploy"
         required: true
       backup_reference:
-        description: "Optional external backup/PITR reference. The protected apply job also creates a verified database backup artifact."
+        description: "Verified external backup/PITR reference (required for public repositories)."
         required: false
       rollback_plan:
         description: "Link or short text: forward-fix or restore plan for THESE migrations"
@@ -49,6 +49,10 @@ jobs:
         run: |
           set -euo pipefail
           [ "$CONFIRM" = "APPLY-TO-PRODUCTION" ] || { echo "::error::Confirmation text mismatch"; exit 1; }
+          if [[ "${{ github.event.repository.private }}" != "true" && -z "${BACKUP_REFERENCE//[[:space:]]/}" ]]; then
+            echo "::error::A verified external backup reference is required for a public repository."
+            exit 1
+          fi
           if printf '%s' "$RELEASE_TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+([-.][A-Za-z0-9.]+)?$'; then
             echo "checkout_ref=refs/tags/$RELEASE_TAG" >> "$GITHUB_OUTPUT"
           elif printf '%s' "$RELEASE_TAG" | grep -Eq '^[0-9a-f]{40}$'; then
@@ -81,9 +85,10 @@ jobs:
 
       - name: Dry run
         run: |
+          set -euo pipefail
           {
             echo "## Production migration plan for $RELEASE_TAG"
-            echo "External backup reference: ${BACKUP_REFERENCE:-not supplied; the protected apply job creates a verified backup artifact before schema changes}"
+            echo "External backup reference: ${BACKUP_REFERENCE:-not supplied; the protected apply job verifies a backup before schema changes}"
             echo "Rollback plan: $ROLLBACK_PLAN"
             echo '```'
             supabase db push --dry-run --include-all 2>&1
@@ -157,15 +162,20 @@ jobs:
           echo "artifact_name=$artifact_name" >> "$GITHUB_OUTPUT"
           {
             echo "## Pre-release database backup verified"
-            echo "- Artifact: $artifact_name"
+            if [[ "${{ github.event.repository.private }}" == "true" ]]; then
+              echo "- Artifact: $artifact_name"
+              echo "- Artifact retention: 7 days"
+            else
+              echo "- Recovery source: verified external backup (runner dump is not uploaded)"
+            fi
             echo "- SHA-256: $sha256"
             echo "- Format: PostgreSQL custom-format dump"
             echo "- Required tables verified: organizations, organization_members, profiles, organization_invitations"
-            echo "- Retention: 7 days; download and preserve securely if a longer retention period is required."
             echo "- External backup reference: ${BACKUP_REFERENCE:-not supplied}"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload private pre-release backup artifact
+        if: ${{ github.event.repository.private == true }}
         uses: actions/upload-artifact@v4
         with:
           name: fieldtrack-db-backup-${{ github.run_id }}
@@ -201,7 +211,9 @@ jobs:
         run: |
           {
             echo "## Production DB release applied: $RELEASE_TAG"
-            echo "Verified backup artifact: fieldtrack-db-backup-$GITHUB_RUN_ID"
+            if [[ "${{ github.event.repository.private }}" == "true" ]]; then
+              echo "Verified backup artifact: fieldtrack-db-backup-$GITHUB_RUN_ID"
+            fi
             echo "Backup SHA-256: ${{ steps.create_backup.outputs.sha256 }}"
             echo "External backup reference: ${BACKUP_REFERENCE:-not supplied}"
             echo "Rollback plan: $ROLLBACK_PLAN"

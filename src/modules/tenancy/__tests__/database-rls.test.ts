@@ -104,6 +104,22 @@ describe("PostgreSQL Schema, Migrations, RLS Policies, and Workflow Triggers", (
     }
   }
 
+  it("applies team visibility to every tracking read policy", async () => {
+    const { rows } = await db.query<{ tablename: string; qual: string }>(`
+      select tablename, qual from pg_policies
+      where schemaname = 'public' and cmd = 'SELECT'
+        and tablename in ('geofence_events', 'latest_employee_locations', 'location_events', 'trip_tracking_sessions')
+      order by tablename
+    `);
+    expect(rows.map((row) => row.tablename)).toEqual([
+      "geofence_events",
+      "latest_employee_locations",
+      "location_events",
+      "trip_tracking_sessions",
+    ]);
+    for (const { qual } of rows) expect(qual).toContain("can_access_employee_record");
+  });
+
   it("keeps raw GPS retention unavailable to application users", async () => {
     for (const userId of [ALICE_ADMIN_ORG_A, MARCUS_MANAGER_ORG_A, FIONA_FIELD_ORG_A]) {
       await expect(

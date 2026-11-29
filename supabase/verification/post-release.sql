@@ -22,6 +22,18 @@ begin
   perform 'public.consume_rate_limit(text, text, integer, integer)'::regprocedure;
   perform 'public.decide_submitted_trip(uuid, uuid, public.trip_status, text, jsonb)'::regprocedure;
 
+  -- Live tracking depends on these relations, team visibility, and the retention job.
+  perform 'public.store_geofences'::regclass;
+  perform 'public.trip_tracking_sessions'::regclass;
+  perform 'public.location_events'::regclass;
+  perform 'public.latest_employee_locations'::regclass;
+  perform 'public.geofence_events'::regclass;
+  perform 'public.can_access_employee_record(uuid,uuid)'::regprocedure;
+  perform 'public.expire_raw_gps_history()'::regprocedure;
+  if has_function_privilege('authenticated', 'public.expire_raw_gps_history()', 'EXECUTE') then
+    raise exception 'GPS retention must not be executable by authenticated users';
+  end if;
+
   -- Company onboarding must be present before the web deployment is promoted.
   perform 'public.create_organization_with_company_profile(text, text, text, text, text, text, text)'::regprocedure;
   perform 'public.create_organization_invitation(uuid, text, public.org_role, text, timestamptz, text)'::regprocedure;
