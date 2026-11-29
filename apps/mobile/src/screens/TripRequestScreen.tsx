@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   BackHandler,
   KeyboardAvoidingView,
@@ -58,13 +58,18 @@ export function TripRequestScreen({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(true);
   const [detailAttempt, setDetailAttempt] = useState(0);
+  const backDisabled = busy && (Boolean(detail) || !tripId);
+  const goBack = useCallback(() => {
+    if (!saving.current && !backDisabled) onClose();
+  }, [backDisabled, onClose]);
+
   useEffect(() => {
     const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
-      if (!saving.current && !(busy && detail)) onClose();
+      goBack();
       return true;
     });
     return () => subscription.remove();
-  }, [busy, detail, onClose]);
+  }, [goBack]);
 
   useEffect(() => {
     let current = true;
@@ -167,11 +172,7 @@ export function TripRequestScreen({
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
       >
-        <VisitAction
-          title="Back to trips"
-          onPress={onClose}
-          disabled={busy && Boolean(detail)}
-        />
+        <VisitAction title="Back to trips" onPress={goBack} disabled={backDisabled} />
         <Text accessibilityRole="header" style={styles.heading}>
           {trip?.title ?? (tripId ? "Trip details" : "New trip request")}
         </Text>
