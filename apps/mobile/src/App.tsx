@@ -41,7 +41,7 @@ import { EventQueueManager } from "./services/eventQueue";
 import { ActiveTripScreen, type ActiveTripScreenProps } from "./screens/ActiveTripScreen";
 import { SignInScreen } from "./screens/SignInScreen";
 import { TripSelectorScreen } from "./screens/TripSelectorScreen";
-import { FieldTrackMobileApiClient } from "./services/api";
+import { FieldTrackMobileApiClient, MobileConnectionError } from "./services/api";
 import { MobileAuthService } from "./services/auth";
 import { GeofenceManager } from "./services/geofencing";
 import { MOBILE_THEME } from "./theme";
@@ -126,7 +126,7 @@ function WorkspaceApp({
               }
             } catch (cause) {
               const cached =
-                cause instanceof TypeError
+                cause instanceof MobileConnectionError
                   ? await loadTripSnapshot(scope, activeSession.activeTripId).catch(
                       () => null
                     )
@@ -138,7 +138,7 @@ function WorkspaceApp({
                 setSelectedApiClient(client);
                 return;
               }
-              if (cause instanceof TypeError) return;
+              if (cause instanceof MobileConnectionError) return;
               await MobileAuthService.updateActiveSelection({
                 activeTripId: null,
               });

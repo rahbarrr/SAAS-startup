@@ -100,6 +100,12 @@ export interface MobileNotification {
   isRead: boolean;
 }
 
+export class MobileConnectionError extends Error {
+  constructor() {
+    super("Could not reach FieldTrack. Check your connection and try again.");
+  }
+}
+
 export class MobileRequestError extends Error {
   constructor(
     message: string,
@@ -260,7 +266,9 @@ export class FieldTrackMobileApiClient {
         headers: this.getAuthHeaders(),
         body: body === undefined ? undefined : JSON.stringify(body),
       }
-    );
+    ).catch(() => {
+      throw new MobileConnectionError();
+    });
     const result = await response.json();
     if (!response.ok) {
       throw new MobileRequestError(
@@ -376,8 +384,8 @@ export class FieldTrackMobileApiClient {
     });
   }
 
-  async listStoresPage(cursor?: string) {
-    const query = new URLSearchParams({ limit: "30" });
+  async listStoresPage(cursor?: string, limit = 30) {
+    const query = new URLSearchParams({ limit: String(limit) });
     if (cursor) query.set("cursor", cursor);
     const result = await this.requestEnvelope<RawStoreRecord[]>(`stores?${query}`);
     return {
@@ -430,28 +438,9 @@ export class FieldTrackMobileApiClient {
    * Loads an approved or in-progress trip along with its ordered stops and store coordinates.
    */
   async getExecutableTrip(tripId: string): Promise<MobileTrip> {
-    const tripUrl = `${this.config.baseUrl}/api/orgs/${this.config.orgId}/trips/${tripId}`;
-    const storesUrl = `${this.config.baseUrl}/api/orgs/${this.config.orgId}/stores?limit=100`;
-
-    const [tripRes, storesRes] = await Promise.all([
-      fetch(tripUrl, {
-        method: "GET",
-        headers: this.getAuthHeaders(),
-      }),
-      fetch(storesUrl, {
-        method: "GET",
-        headers: this.getAuthHeaders(),
-      }),
-    ]);
-
-    const tripBody = await tripRes.json();
-    if (!tripRes.ok || !tripBody?.data?.trip) {
-      throw new Error(
-        tripBody?.error?.message ?? `Failed to load trip details (${tripRes.status})`
-      );
-    }
-
-    const detail = tripBody.data as RawTripDetailResponse;
+    const detail = await this.request<RawTripDetailResponse>(
+      `trips/${encodeURIComponent(tripId)}`
+    );
     if (
       detail.trip.status !== "approved" &&
       detail.trip.status !== "in_progress" &&
@@ -463,16 +452,15 @@ export class FieldTrackMobileApiClient {
     }
 
     const storesMap = new Map<string, RawStoreRecord>();
-    if (storesRes.ok) {
-      try {
-        const storesBody = await storesRes.json();
-        const storesList = (storesBody?.data ?? []) as RawStoreRecord[];
-        for (const store of storesList) {
-          storesMap.set(store.id, store);
-        }
-      } catch {
-        // Non-blocking if store list parse fails
+    const neededStores = new Set(detail.stops.map((stop) => stop.storeId));
+    let cursor: string | undefined;
+    while (neededStores.size > 0) {
+      const page = await this.listStoresPage(cursor, 100);
+      for (const store of page.items) {
+        if (neededStores.delete(store.id)) storesMap.set(store.id, store);
       }
+      if (!page.nextCursor || page.nextCursor === cursor) break;
+      cursor = page.nextCursor;
     }
 
     const stops: MobileTripStop[] = [...(detail.stops ?? [])]

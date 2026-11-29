@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { FieldTrackMobileApiClient } from "../services/api";
+import {
+  FieldTrackMobileApiClient,
+  MobileConnectionError,
+  MobileRequestError,
+} from "../services/api";
 import {
   MobileAuthService,
   normalizeApiBaseUrl,
@@ -714,6 +718,62 @@ describe("FieldTrack Mobile Auth & Trip Loading Workflow", () => {
     await expect(apiClient.getExecutableTrip("trip-draft")).rejects.toThrow(
       /Only approved or in-progress trips can be executed on mobile/
     );
+  });
+
+  it("resolves an assigned store beyond the first page of the directory", async () => {
+    const client = new FieldTrackMobileApiClient({
+      baseUrl: "https://fieldtrack.example",
+      orgId: "org-1",
+      authToken: "test",
+    });
+    const fetchPage = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        Response.json({
+          data: {
+            trip: { id: "trip-1", status: "approved" },
+            stops: [{ storeId: "late-store", sequenceNumber: 1 }],
+          },
+        })
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          data: [{ id: "other" }],
+          meta: { pagination: { nextCursor: "second" } },
+        })
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          data: [
+            { id: "late-store", name: "Route stop", latitude: 28.6, longitude: 77.2 },
+          ],
+          meta: { pagination: { nextCursor: "unneeded" } },
+        })
+      );
+    const trip = await client.getExecutableTrip("trip-1");
+    expect(trip.stops[0]).toMatchObject({ storeName: "Route stop", latitude: 28.6 });
+    expect(fetchPage.mock.calls[2]?.[0]).toContain("cursor=second");
+    expect(fetchPage).toHaveBeenCalledTimes(3);
+  });
+
+  it("distinguishes native offline trip loading from an access denial", async () => {
+    const client = new FieldTrackMobileApiClient({
+      baseUrl: "https://fieldtrack.example",
+      orgId: "org-1",
+      authToken: "test",
+    });
+    const fetchTrip = vi.spyOn(globalThis, "fetch");
+    fetchTrip.mockRejectedValueOnce(new Error("fetch failed: java.net.ConnectException"));
+    await expect(client.getExecutableTrip("trip-1")).rejects.toBeInstanceOf(
+      MobileConnectionError
+    );
+    fetchTrip.mockResolvedValueOnce(
+      Response.json({ error: { message: "Forbidden" } }, { status: 403 })
+    );
+    await expect(client.getExecutableTrip("trip-1")).rejects.toBeInstanceOf(
+      MobileRequestError
+    );
+    expect(fetchTrip).toHaveBeenCalledTimes(2);
   });
 
   it("preserves server checklist metadata when saving a false answer", async () => {
