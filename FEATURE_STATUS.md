@@ -91,3 +91,7 @@ Digest dispatch and the workflow email service can use Resend when `NOTIFICATION
 ## Stage 4 notification retry isolation
 
 Workflow email idempotency keys include the audit event and recipient user ID. Retrying one recipient uses the same key, while sending the event to another manager uses a different key. The regression test covers both cases without contacting a provider. Provider retention limits and hosted retry verification remain open.
+
+## Stage 4 missing-membership access
+
+The shared manager scope check denies another user's records when no membership is found for that owner in the workspace. It no longer grants access to accommodate partial test fixtures. AI planning fixtures now include explicit active employee assignments. Regression tests cover the denied owner lookup and preserved manager self access. Hosted role checks remain pending.

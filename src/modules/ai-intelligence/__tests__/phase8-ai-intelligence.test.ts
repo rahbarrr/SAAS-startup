@@ -487,6 +487,17 @@ describe("Phase 8: AI-Powered Field Intelligence", () => {
         updatedAt: new Date().toISOString(),
       });
 
+      tenancyRepo.memberships.push({
+        id: "rep-membership",
+        orgId,
+        userId: repUser.id,
+        role: "field_employee",
+        status: "active",
+        managerUserId: managerUser.id,
+        createdAt: "",
+        updatedAt: "",
+      });
+
       const storesRepo = new MockStoresRepo();
       storesRepo.stores.push(
         {
@@ -599,6 +610,17 @@ describe("Phase 8: AI-Powered Field Intelligence", () => {
         managerUserId: null,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
+      });
+
+      tenancyRepo.memberships.push({
+        id: "rep-membership",
+        orgId,
+        userId: repUser.id,
+        role: "field_employee",
+        status: "active",
+        managerUserId: managerUser.id,
+        createdAt: "",
+        updatedAt: "",
       });
 
       const storesRepo = new MockStoresRepo();
