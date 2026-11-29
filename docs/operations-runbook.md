@@ -1,7 +1,6 @@
 # FieldTrack Operations Runbook: Backup, Restore & Incident Response
 
-> Status: **draft procedures, not yet exercised.** No restore drill has been performed. Nothing here
-> is a compliance claim; legal/privacy obligations need qualified review.
+The isolated release check recovered one private visit photo from a disk backup into a fresh private bucket. A signed download matched the original SHA-256 digest and content type. A full project restore and recovery-time measurement remain pending. [Recovery drill](https://github.com/rahbarrr/SAAS-startup/actions/runs/46288836299)
 
 ## 1. Backup & restore
 
