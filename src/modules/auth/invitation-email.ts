@@ -1,3 +1,4 @@
+import { escapeHtml } from "@/lib/http/html";
 import "server-only";
 import nodemailer from "nodemailer";
 import { resolveTrustedAppOrigin } from "@/lib/auth/trusted-origin";
@@ -22,15 +23,6 @@ export interface OrganizationInvitationEmailInput {
 }
 
 export { resolveTrustedAppOrigin as resolveInvitationOrigin };
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
 
 function unconfiguredResult(error: string, attemptedAt: string): InvitationEmailResult {
   return {

@@ -67,3 +67,7 @@ The native trip planner identifies invalid calendar dates, reversed date ranges,
 ## Stage 4 live tracking failure feedback
 
 Initial location and store loading failures now reach the existing error boundary instead of appearing as an empty tracking roster. Failed refreshes retain the loaded records and show an alert. Refresh requests are serialized to avoid overlapping timer and realtime requests. Empty rosters no longer report 100 percent fresh fixes. Hosted tracking verification remains pending.
+
+## Stage 4 notification email rendering
+
+Workflow notification and manager digest HTML now escape user-entered titles, notes, and store names. Invitations reuse the same existing escaping behavior through a shared helper. Regression tests verify that markup-shaped text remains text in HTML and stays readable in plain-text email. Provider delivery remains unverified.

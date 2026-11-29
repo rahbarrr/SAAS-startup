@@ -1,3 +1,4 @@
+import { escapeHtml } from "@/lib/http/html";
 import "server-only";
 import { logger } from "@/lib/observability/logger";
 import type { ReportingRepository } from "@/modules/reporting/repository";
@@ -103,7 +104,7 @@ export function buildSafeDigestEmailContent(
   const htmlContent = `
     <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; color: #111827;">
       <h2 style="color: #1b3580; margin-bottom: 4px;">Field Operations Digest</h2>
-      <p style="font-size: 14px; color: #6b7280; margin-bottom: 20px;">Daily briefing for ${summary.digestDate}</p>
+      <p style="font-size: 14px; color: #6b7280; margin-bottom: 20px;">Daily briefing for ${escapeHtml(summary.digestDate)}</p>
       
       <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 24px;">
         <div style="background: #f9fafb; padding: 16px; border-radius: 8px; border: 1px solid #e5e7eb;">
@@ -128,7 +129,7 @@ export function buildSafeDigestEmailContent(
                   .slice(0, 5)
                   .map(
                     (p) =>
-                      `<li><strong>${p.title}</strong> (Trip ID: ${p.tripId.slice(0, 8)})</li>`
+                      `<li><strong>${escapeHtml(p.title)}</strong> (Trip ID: ${escapeHtml(p.tripId.slice(0, 8))})</li>`
                   )
                   .join("")}
               </ul>`
@@ -146,7 +147,8 @@ export function buildSafeDigestEmailContent(
                 ${summary.overdueVisits
                   .slice(0, 5)
                   .map(
-                    (v) => `<li>${v.storeName} — Target: ${v.plannedAt.slice(0, 10)}</li>`
+                    (v) =>
+                      `<li>${escapeHtml(v.storeName)} — Target: ${escapeHtml(v.plannedAt.slice(0, 10))}</li>`
                   )
                   .join("")}
               </ul>`
