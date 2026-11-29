@@ -254,6 +254,42 @@ describe("Phase 5: Scheduled Manager Digest & Web Push Notifications", () => {
     expect(emailProvider.sentMails[0]?.textContent).toContain("Q4 Shelf Audit Route");
     expect(emailProvider.sentMails[0]?.textContent).toContain("Superstore Downtown");
 
+    const membership = (userId: string) => ({
+      id: userId,
+      orgId,
+      userId,
+      role: "admin" as const,
+      status: "active" as const,
+      managerUserId: null,
+      createdAt: "",
+      updatedAt: "",
+    });
+    vi.spyOn(tenancyRepo, "listOrgMembers")
+      .mockResolvedValueOnce({
+        items: [membership("user-mgr-1")],
+        pagination: { hasMore: true, limit: 50, nextCursor: "second-page" },
+      })
+      .mockResolvedValueOnce({
+        items: [membership("admin-without-email")],
+        pagination: { hasMore: false, limit: 50, nextCursor: null },
+      });
+    const pagedResult = await generateAndDispatchDailyManagerDigestForOrg({
+      orgId,
+      reportingRepository: reportingRepo,
+      tenancyRepository: tenancyRepo,
+      emailProvider,
+    });
+    expect(tenancyRepo.listOrgMembers).toHaveBeenCalledWith(orgId, {
+      limit: 50,
+      cursor: "second-page",
+    });
+    expect(pagedResult.recipientsDispatched).toHaveLength(2);
+    expect(pagedResult.recipientsDispatched[1]).toMatchObject({
+      recipientUserId: "admin-without-email",
+      status: "failed",
+      reason: "No email address is available for this recipient.",
+    });
+
     // Verify safe email content: sensitive GPS coordinates and private notes are omitted
     const mailContent = emailProvider.sentMails[0];
     expect(mailContent?.subject).toMatch(/Morning Digest/i);

@@ -5,6 +5,7 @@ import type {
   OrgOperationalDataset,
   ReportingRepository,
 } from "@/modules/reporting/repository";
+import type { OrganizationMembership } from "@/modules/tenancy/domain";
 import type { TenancyRepository } from "@/modules/tenancy/repository";
 import {
   type EmailDeliveryProvider,
@@ -245,11 +246,22 @@ export async function generateAndDispatchDailyManagerDigestForOrg(params: {
   let eligibleRecipients: DigestRecipient[] = params.mockRecipients ?? [];
 
   if (eligibleRecipients.length === 0) {
-    const membersResult = await params.tenancyRepository.listOrgMembers(params.orgId, {
-      limit: 50,
-    });
-    const managerMembers = membersResult.items.filter(
-      (m) => (m.role === "manager" || m.role === "admin") && m.status === "active"
+    const members: OrganizationMembership[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await params.tenancyRepository.listOrgMembers(params.orgId, {
+        limit: 50,
+        ...(cursor ? { cursor } : {}),
+      });
+      members.push(...page.items);
+      cursor = page.pagination.nextCursor ?? undefined;
+    } while (cursor);
+    const managerMembers = [
+      ...new Map(members.map((member) => [member.userId, member])).values(),
+    ].filter(
+      (member) =>
+        (member.role === "manager" || member.role === "admin") &&
+        member.status === "active"
     );
 
     let profileMap: Record<string, { email?: string }> = {};
@@ -261,16 +273,24 @@ export async function generateAndDispatchDailyManagerDigestForOrg(params: {
 
     eligibleRecipients = managerMembers.map((m) => ({
       userId: m.userId,
-      email:
-        profileMap[m.userId]?.email ?? `user-${m.userId.slice(0, 8)}@fieldtrack.internal`,
+      email: profileMap[m.userId]?.email?.trim() ?? "",
       role: m.role as "manager" | "admin",
     }));
   }
 
   const results: DigestDispatchResultItem[] = [];
 
-  // In-memory or simulated deduplication tracker for the session/environment
   for (const recipient of eligibleRecipients) {
+    if (!recipient.email.trim()) {
+      results.push({
+        recipientUserId: recipient.userId,
+        recipientEmail: "",
+        status: "failed",
+        reason: "No email address is available for this recipient.",
+        attemptedAt: now.toISOString(),
+      });
+      continue;
+    }
     const idempotencyKey = `digest:${params.orgId}:${recipient.userId}:${digestDate}`;
     let recipientSummary = summary;
     if (recipient.role === "manager") {

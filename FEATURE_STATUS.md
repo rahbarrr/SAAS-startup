@@ -79,3 +79,7 @@ The digest endpoint distinguishes a scheduler secret from a signed-in bearer ses
 ## Stage 4 recipient-specific digest scope
 
 Manager digest emails now compute trip approvals, overdue stops, completed visits and flagged checklist counts from the manager's own work and active assigned employees. Administrator emails retain organization totals. Tests cover excluding another manager's employee and including a current assignment. Live delivery and staging role verification remain pending.
+
+## Stage 4 digest recipient completeness
+
+Digest delivery follows membership cursors to find active managers and administrators beyond the first 50 members. Duplicate membership rows are deduplicated by user. Missing profile email addresses produce an explicit failed-recipient result and never use an invented address. A regression covers the second page and missing-address handling. Provider idempotency and hosted delivery still require verification.
