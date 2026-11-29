@@ -1,0 +1,52 @@
+name: Authenticated dashboard and mobile API
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - src/**
+      - supabase/**
+      - package*.json
+      - scripts/authenticated-smoke.mjs
+      - .github/workflows/authenticated-smoke.yml
+
+permissions:
+  contents: read
+
+jobs:
+  workflows:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      NEXT_PUBLIC_APP_URL: http://127.0.0.1:3000
+      NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+      APP_ENV: development
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: npm ci
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.79.0
+      - name: Start isolated Supabase with repository migrations
+        run: |
+          printf '\n[db.seed]\nenabled = false\n' >> supabase/config.toml
+          supabase start -x studio,imgproxy,logflare,vector,edge-runtime,supavisor
+          supabase status -o json > "$RUNNER_TEMP/local-supabase.json"
+          jq -er '.ANON_KEY | "NEXT_PUBLIC_SUPABASE_ANON_KEY=" + .' "$RUNNER_TEMP/local-supabase.json" >> "$GITHUB_ENV"
+      - name: Build the web app for the isolated backend
+        run: npm run build
+      - name: Exercise signed-in journeys
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser" --no-audit --no-fund playwright-core@1.56.1
+          npm run start -- --hostname 127.0.0.1 > "$RUNNER_TEMP/fieldtrack-next.log" 2>&1 &
+          app_pid=$!
+          trap 'kill "$app_pid" || true' EXIT
+          curl --retry 20 --retry-connrefused --retry-delay 1 -fsS "$NEXT_PUBLIC_APP_URL/login" -o /dev/null
+          node scripts/authenticated-smoke.mjs
