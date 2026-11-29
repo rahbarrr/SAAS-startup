@@ -96,6 +96,30 @@ describe("FieldTrack Mobile Auth & Trip Loading Workflow", () => {
     expect(url.searchParams.get("cursor")).toBe("visit/page+1");
   });
 
+  it("uses a workspace-scoped cursor for the trip store picker", async () => {
+    const fetchStores = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          data: [{ id: "store-101" }],
+          meta: { pagination: { nextCursor: null } },
+        })
+      )
+    );
+    vi.stubGlobal("fetch", fetchStores);
+    const client = new FieldTrackMobileApiClient({
+      baseUrl: "https://fieldtrack.example",
+      orgId: "org-1",
+      authToken: "mobile-token",
+    });
+    await expect(client.listStoresPage("page+2")).resolves.toEqual({
+      items: [{ id: "store-101" }],
+      nextCursor: null,
+    });
+    const url = new URL(fetchStores.mock.calls[0]?.[0] ?? "");
+    expect(url.pathname).toBe("/api/orgs/org-1/stores");
+    expect(url.searchParams.get("cursor")).toBe("page+2");
+  });
+
   it("loads dashboard totals for the selected workspace and propagates rejected access", async () => {
     const metrics = {
       tripsAwaitingApproval: 2,

@@ -357,8 +357,14 @@ export class FieldTrackMobileApiClient {
     });
   }
 
-  listStores() {
-    return this.request<RawStoreRecord[]>("stores?limit=100");
+  async listStoresPage(cursor?: string) {
+    const query = new URLSearchParams({ limit: "30" });
+    if (cursor) query.set("cursor", cursor);
+    const result = await this.requestEnvelope<RawStoreRecord[]>(`stores?${query}`);
+    return {
+      items: result.data,
+      nextCursor: result.meta?.pagination?.nextCursor ?? null,
+    };
   }
 
   saveTripDraft(

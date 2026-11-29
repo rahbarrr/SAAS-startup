@@ -3,7 +3,9 @@ import { Button, ScrollView, StyleSheet, Text, TextInput, View } from "react-nat
 import type { FieldTrackMobileApiClient, RawTripDetailResponse } from "../services/api";
 import { MOBILE_THEME as theme } from "../theme";
 
-type Store = Awaited<ReturnType<FieldTrackMobileApiClient["listStores"]>>[number];
+type Store = Awaited<
+  ReturnType<FieldTrackMobileApiClient["listStoresPage"]>
+>["items"][number];
 
 export function TripRequestScreen({
   client,
@@ -25,6 +27,10 @@ export function TripRequestScreen({
     endDate: "",
   });
   const [stores, setStores] = useState<Store[]>([]);
+  const [storeCursor, setStoreCursor] = useState<string | null>(null);
+  const [storeRequest, setStoreRequest] = useState<{ cursor?: string }>({});
+  const [loadingStores, setLoadingStores] = useState(true);
+  const [storeError, setStoreError] = useState<string | null>(null);
   const [stops, setStops] = useState<string[]>([]);
   const [detail, setDetail] = useState<RawTripDetailResponse | null>(null);
   const [editing, setEditing] = useState(false);
@@ -35,8 +41,6 @@ export function TripRequestScreen({
     let current = true;
     async function load() {
       try {
-        const list = await client.listStores();
-        if (current) setStores(list);
         if (tripId) {
           const result = await client.getTripReview(tripId);
           if (current) setDetail(result);
@@ -53,6 +57,36 @@ export function TripRequestScreen({
       current = false;
     };
   }, [client, tripId]);
+
+  useEffect(() => {
+    let current = true;
+    setLoadingStores(true);
+    setStoreError(null);
+    void client
+      .listStoresPage(storeRequest.cursor)
+      .then((page) => {
+        if (!current) return;
+        setStores((previous) => {
+          if (!storeRequest.cursor) return page.items;
+          const byId = new Map(previous.map((store) => [store.id, store]));
+          for (const store of page.items) byId.set(store.id, store);
+          return [...byId.values()];
+        });
+        setStoreCursor(page.nextCursor);
+      })
+      .catch((cause) => {
+        if (current)
+          setStoreError(
+            cause instanceof Error ? cause.message : "Could not load stores."
+          );
+      })
+      .finally(() => {
+        if (current) setLoadingStores(false);
+      });
+    return () => {
+      current = false;
+    };
+  }, [client, storeRequest]);
 
   async function run(action: () => Promise<unknown>, close = true) {
     setBusy(true);
@@ -202,6 +236,21 @@ export function TripRequestScreen({
               </View>
             ))}
             <Text style={styles.label}>Select stores in visit order</Text>
+            {stops
+              .filter((id) => !stores.some((store) => store.id === id))
+              .map((id) => (
+                <Button
+                  key={id}
+                  title={`Remove selected stop ${stops.indexOf(id) + 1}`}
+                  disabled={busy}
+                  onPress={() =>
+                    setStops((current) => current.filter((stop) => stop !== id))
+                  }
+                />
+              ))}
+            {!loadingStores && !storeError && stores.length === 0 && (
+              <Text>No stores available.</Text>
+            )}
             {stores.map((store) => {
               const position = stops.indexOf(store.id);
               return (
@@ -223,6 +272,29 @@ export function TripRequestScreen({
                 />
               );
             })}
+            {storeError && (
+              <Text accessibilityRole="alert" style={styles.error}>
+                {storeError}
+              </Text>
+            )}
+            {loadingStores || storeError || storeCursor ? (
+              <Button
+                title={
+                  loadingStores
+                    ? "Loading stores…"
+                    : storeError
+                      ? "Retry loading stores"
+                      : "Load more stores"
+                }
+                disabled={loadingStores || busy}
+                onPress={() => {
+                  setLoadingStores(true);
+                  setStoreRequest({
+                    cursor: storeError ? storeRequest.cursor : (storeCursor ?? undefined),
+                  });
+                }}
+              />
+            ) : null}
             <Button
               title="Save trip draft"
               disabled={busy || !fields.title.trim() || stops.length === 0}

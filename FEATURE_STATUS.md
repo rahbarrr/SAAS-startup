@@ -23,3 +23,7 @@ On November 29, 2026, the full root suite passed 592 tests across 61 files. Root
 ## Stage 2 mobile Activity
 
 The Activity tab follows the visits API cursor, keeps the employee and workspace scope, and lets users retry a failed page without losing rows already shown. Pull-to-refresh replaces the history with the latest first page. The mobile API test covers cursor encoding and employee scope. Signed builds and physical-device checks are still pending.
+
+## Stage 2 mobile store picker
+
+Trip draft creation and editing can load further pages of workspace stores through the existing cursor API. Page errors can be retried without clearing the loaded stores or changing selected stop order. When editing, a selected stop can be removed even before its store is loaded. The mobile API test covers workspace scoping and cursor encoding.
