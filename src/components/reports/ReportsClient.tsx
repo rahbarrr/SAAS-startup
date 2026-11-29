@@ -30,6 +30,7 @@ export function ReportsClient({ initialReport, orgId }: ReportsClientProps) {
   const [isLoading, setIsLoading] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const currentRequest = useRef<AbortController | null>(null);
   const isFirstMountRef = useRef(true);
 
   const fetchReport = useCallback(
@@ -38,6 +39,9 @@ export function ReportsClient({ initialReport, orgId }: ReportsClientProps) {
         return;
       }
 
+      currentRequest.current?.abort();
+      const controller = new AbortController();
+      currentRequest.current = controller;
       setIsLoading(true);
       setErrorMessage(null);
 
@@ -47,22 +51,23 @@ export function ReportsClient({ initialReport, orgId }: ReportsClientProps) {
           ...(territory !== "all" ? { territory } : {}),
         });
 
-        const res = await fetch(`/api/orgs/${orgId}/reports?${query.toString()}`);
+        const res = await fetch(`/api/orgs/${orgId}/reports?${query.toString()}`, { signal: controller.signal });
         const envelope = await res.json();
 
         if (!res.ok || !envelope.data) {
           throw new Error(envelope.error?.message || "Failed to load operations report.");
         }
 
-        setReport(envelope.data);
+        if (!controller.signal.aborted) setReport(envelope.data);
       } catch (err) {
+        if (controller.signal.aborted) return;
         const msg =
           err instanceof Error
             ? err.message
             : "An unexpected error occurred while loading reports.";
         setErrorMessage(msg);
       } finally {
-        setIsLoading(false);
+        if (!controller.signal.aborted) setIsLoading(false);
       }
     },
     [orgId]
@@ -73,9 +78,8 @@ export function ReportsClient({ initialReport, orgId }: ReportsClientProps) {
       isFirstMountRef.current = false;
       return;
     }
-    if (orgId) {
-      void fetchReport(selectedRange, selectedTerritory);
-    }
+    void fetchReport(selectedRange, selectedTerritory);
+    return () => currentRequest.current?.abort();
   }, [selectedRange, selectedTerritory, fetchReport, orgId]);
 
   const handleExportCsv = () => {
@@ -88,7 +92,7 @@ export function ReportsClient({ initialReport, orgId }: ReportsClientProps) {
       link.setAttribute("href", url);
       link.setAttribute(
         "download",
-        `fieldtrack-operations-${selectedRange}-${new Date().toISOString().slice(0, 10)}.csv`
+        `fieldtrack-operations-${report.timeWindow.range}-${new Date().toISOString().slice(0, 10)}.csv`
       );
       document.body.appendChild(link);
       link.click();
@@ -233,7 +237,7 @@ export function ReportsClient({ initialReport, orgId }: ReportsClientProps) {
           <button
             type="button"
             onClick={handleExportCsv}
-            disabled={isExporting || report.rows.length === 0}
+            disabled={isLoading || !!errorMessage || isExporting || report.rows.length === 0}
             className="btn btn-secondary"
             style={{ display: "flex", alignItems: "center", gap: "0.375rem", flex: "0 0 auto" }}
           >

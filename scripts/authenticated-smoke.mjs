@@ -210,6 +210,17 @@ try {
       await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
       true
     );
+    if (user === admin) {
+      await page.goto(app + "/reports");
+      const [download] = await Promise.all([
+        page.waitForEvent("download"),
+        page.getByRole("button", { name: "Export CSV", exact: true }).click(),
+      ]);
+      assert.match(download.suggestedFilename(), /^fieldtrack-operations-.*\.csv$/);
+      const csv = await readFile(await download.path(), "utf8");
+      assert.ok(csv.includes(draft.trip.id));
+      assert.ok(csv.includes(store.name));
+    }
     await page.goto(app + "/audit");
     await page
       .getByText(
