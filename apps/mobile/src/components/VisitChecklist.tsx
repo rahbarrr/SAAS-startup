@@ -13,6 +13,8 @@ import {
 import { VisitAction } from "./VisitAction";
 import { VisitEvidence } from "./VisitEvidence";
 import {
+  loadQueuedChecklistAnswers,
+  restoreQueuedChecklistAnswers,
   outboxScope,
   queueVisitOperation,
   syncVisitOperations,
@@ -30,39 +32,44 @@ export function VisitChecklist({
   userId?: string;
   tripId: string;
 }) {
-  const [detail, setDetail] = useState<Pick<
-    MobileVisitDetail,
-    "checklistItems" | "evidence"
-  > | null>(null);
+  const [detail, setDetail] = useState<Pick<MobileVisitDetail, "checklistItems"> | null>(
+    null
+  );
   const [index, setIndex] = useState(0);
   const [answer, setAnswer] = useState<MobileChecklistItem["answerValue"]>(null);
   const [error, setError] = useState<string | null>(null);
   const [savedLocally, setSavedLocally] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
+  const scope = userId ? outboxScope(client, userId) : null;
   useEffect(() => {
     let current = true;
+    setDetail(null);
     setError(null);
-    if (visitId.startsWith("local:")) {
-      // These defaults match check_in_trip_stop. Sync revalidates each answer
-      // against the actual checklist returned for the newly created server visit.
-      const questions = [
-        [
-          "shelf_planogram_compliant",
-          "Primary shelf display matches current planogram",
-          "boolean",
-          true,
-        ],
-        [
-          "promo_signage_visible",
-          "Promotional price tags and POS signage are visible",
-          "boolean",
-          true,
-        ],
-        ["out_of_stock_count", "Number of out-of-stock SKUs observed", "number", false],
-      ] as const;
-      setDetail({
-        checklistItems: questions.map(([questionKey, label, answerType, required]) => ({
+    setIndex(0);
+    setSavedLocally(false);
+    async function load() {
+      const queued = scope ? await loadQueuedChecklistAnswers(scope, tripId) : [];
+      let localVisitId = visitId;
+      let items: MobileChecklistItem[];
+      if (visitId.startsWith("local:")) {
+        // Sync validates the provisional questions against the server checklist.
+        const questions = [
+          [
+            "shelf_planogram_compliant",
+            "Primary shelf display matches current planogram",
+            "boolean",
+            true,
+          ],
+          [
+            "promo_signage_visible",
+            "Promotional price tags and POS signage are visible",
+            "boolean",
+            true,
+          ],
+          ["out_of_stock_count", "Number of out-of-stock SKUs observed", "number", false],
+        ] as const;
+        items = questions.map(([questionKey, label, answerType, required]) => ({
           id: questionKey,
           questionKey,
           label,
@@ -72,28 +79,33 @@ export function VisitChecklist({
           flagged: false,
           completedAt: null,
           answerText: null,
-        })),
-        evidence: [],
-      });
-      return;
+        }));
+      } else {
+        const result = await client.getVisit(visitId);
+        localVisitId = "local:" + result.visit.tripStopId;
+        items = result.checklistItems;
+      }
+      if (current)
+        setDetail({
+          checklistItems: restoreQueuedChecklistAnswers(
+            items,
+            queued,
+            visitId,
+            localVisitId
+          ),
+        });
     }
-    client
-      .getVisit(visitId)
-      .then((result) => {
-        if (current) setDetail(result);
-      })
-      .catch((cause) => {
-        if (current)
-          setError(cause instanceof Error ? cause.message : "Could not load checklist.");
-      });
+    void load().catch((cause) => {
+      if (current)
+        setError(cause instanceof Error ? cause.message : "Could not load checklist.");
+    });
     return () => {
       current = false;
     };
-  }, [attempt, client, visitId]);
+  }, [attempt, client, scope, tripId, visitId]);
 
   const items = detail?.checklistItems ?? [];
   const item = items[index];
-  const scope = userId ? outboxScope(client, userId) : null;
   useEffect(() => {
     let current = true;
     setAnswer(item?.answerValue ?? null);

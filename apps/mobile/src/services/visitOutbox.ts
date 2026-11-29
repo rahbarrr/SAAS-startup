@@ -1,7 +1,11 @@
 import NetInfo from "@react-native-community/netinfo";
 import { fetch as expoFetch } from "expo/fetch";
 import { getPendingEvidence, removePendingEvidence } from "./pendingEvidence";
-import { MobileRequestError, type FieldTrackMobileApiClient } from "./api";
+import {
+  MobileRequestError,
+  type FieldTrackMobileApiClient,
+  type MobileChecklistItem,
+} from "./api";
 import { getDatabase } from "./visitDrafts";
 
 export type VisitOperation =
@@ -61,6 +65,54 @@ export async function listVisitOperations(scope: string) {
   );
 }
 
+export async function loadQueuedChecklistAnswers(scope: string, tripId: string) {
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<{ payload: string; created_at: number }>(
+    "SELECT payload, created_at FROM visit_outbox WHERE scope = ? AND trip_id = ? AND failure IS NULL AND json_extract(payload, '$.kind') = 'checklist' ORDER BY rowid",
+    scope,
+    tripId
+  );
+  return rows.map((row) => {
+    const operation = JSON.parse(row.payload) as Extract<
+      VisitOperation,
+      { kind: "checklist" }
+    >;
+    const [visitId, item, value] = operation.params;
+    return {
+      visitId,
+      questionKey: item.questionKey,
+      answerType: item.answerType,
+      value,
+      createdAt: row.created_at,
+    };
+  });
+}
+
+export function restoreQueuedChecklistAnswers(
+  items: MobileChecklistItem[],
+  queued: Awaited<ReturnType<typeof loadQueuedChecklistAnswers>>,
+  visitId: string,
+  localVisitId: string
+) {
+  const latest = new Map(
+    queued
+      .filter((row) => row.visitId === visitId || row.visitId === localVisitId)
+      .map((row) => [row.questionKey, row])
+  );
+  return items.map((item) => {
+    const saved = latest.get(item.questionKey);
+    if (!saved || saved.answerType !== item.answerType) return item;
+    return {
+      ...item,
+      answerValue: saved.value,
+      completedAt:
+        saved.value !== null && saved.value !== ""
+          ? new Date(saved.createdAt).toISOString()
+          : null,
+    };
+  });
+}
+
 export async function queueVisitOperation(
   scope: string,
   id: string,
@@ -99,7 +151,10 @@ export async function discardFailedVisitOperation(scope: string, id: string) {
     scope,
     id
   );
-  if (row && ["pdf", "evidence"].includes((JSON.parse(row.payload) as VisitOperation).kind)) {
+  if (
+    row &&
+    ["pdf", "evidence"].includes((JSON.parse(row.payload) as VisitOperation).kind)
+  ) {
     removePendingEvidence(id);
   }
   notify();

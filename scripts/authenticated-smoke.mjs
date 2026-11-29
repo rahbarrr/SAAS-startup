@@ -111,11 +111,15 @@ const approved = await request(tripPath + "/decision", 200, adminToken, {
   decision: "approved",
 });
 assert.equal(approved.trip.status, "approved");
-const checkin = await request(workspace + "/visits", 201, employeeToken, {
+const checkInRequest = {
   tripStopId: approved.stops[0].id,
   eventSource: "manual",
   idempotencyKey: randomUUID(),
-});
+};
+const visitsPath = workspace + "/visits";
+const checkin = await request(visitsPath, 201, employeeToken, checkInRequest);
+const replayedCheckIn = await request(visitsPath, 201, employeeToken, checkInRequest);
+assert.equal(replayedCheckIn.visit.id, checkin.visit.id);
 const visitPath = workspace + "/visits/" + checkin.visit.id;
 if (checkin.checklistItems.length) {
   const checklistItems = checkin.checklistItems.map(({ questionKey, answerType }) => ({
@@ -145,17 +149,34 @@ const upload = await fetch(ticket.signedUploadUrl, {
   redirect: "error",
 });
 assert.ok(upload.ok, "Private evidence upload returned " + upload.status);
-const evidence = await request(
-  visitPath + "/evidence?action=confirm",
-  201,
-  employeeToken,
-  { ...file, storagePath: ticket.storagePath, idempotencyKey: randomUUID() }
-);
-const checkedOut = await request(visitPath + "/checkout", 200, employeeToken, {
-  eventSource: "manual",
+const confirmPath = visitPath + "/evidence?action=confirm";
+const confirmation = {
+  ...file,
+  storagePath: ticket.storagePath,
   idempotencyKey: randomUUID(),
-});
+};
+const evidence = await request(confirmPath, 201, employeeToken, confirmation);
+const replayedEvidence = await request(confirmPath, 201, employeeToken, confirmation);
+assert.equal(replayedEvidence.id, evidence.id);
+const checkoutRequest = { eventSource: "manual", idempotencyKey: randomUUID() };
+const checkedOut = await request(
+  visitPath + "/checkout",
+  200,
+  employeeToken,
+  checkoutRequest
+);
+const replayedCheckout = await request(
+  visitPath + "/checkout",
+  200,
+  employeeToken,
+  checkoutRequest
+);
 assert.equal(checkedOut.visit.status, "submitted");
+assert.equal(replayedCheckout.visit.checkedOutAt, checkedOut.visit.checkedOutAt);
+assert.deepEqual(
+  replayedCheckout.evidence.map((item) => item.id),
+  [evidence.id]
+);
 const link = await request(
   visitPath + "/evidence?evidenceId=" + evidence.id,
   200,
