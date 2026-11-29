@@ -47,3 +47,7 @@ Home now offers unread and recent-history views. Users can request more items wi
 ## Stage 3 mobile notification navigation
 
 Notification cards open their related trip directly in the existing native trip detail and approval workflow. The shortcut is scoped to the current backend, workspace and account. Trip details use the signed-in API and preserve server denials. A failed detail request offers retry. Native push routing remains separate.
+
+## Stage 3 native arrival reminder navigation
+
+Tapping a device-local arrival reminder opens Check In when it matches the signed-in account, workspace, and selected approved or in-progress trip. Reminders for previous sessions or unrelated trips are ignored. The tap opens the existing screen and does not submit a check-in. Native remote delivery and physical-device tap behavior remain unverified.

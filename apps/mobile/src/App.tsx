@@ -1,4 +1,10 @@
 import { DeviceLock } from "./components/DeviceLock";
+import {
+  clearLastNotificationResponse,
+  DEFAULT_ACTION_IDENTIFIER,
+  useLastNotificationResponse,
+} from "expo-notifications";
+import { matchesArrivalReminder } from "./services/arrivalNotifications";
 import NetInfo from "@react-native-community/netinfo";
 import React, { useEffect, useState } from "react";
 import {
@@ -159,6 +165,34 @@ function WorkspaceApp({
   const workspaceScope = JSON.stringify([baseUrl, orgId, userId]);
   const notificationTripId =
     notificationTrip?.scope === workspaceScope ? notificationTrip.tripId : undefined;
+
+  const notificationResponse = useLastNotificationResponse();
+  useEffect(() => {
+    if (isRestoringSession || !notificationResponse) return;
+    const data = notificationResponse.notification.request.content.data;
+    if (data?.kind !== "fieldtrack-arrival") return;
+    clearLastNotificationResponse();
+    if (
+      notificationResponse.actionIdentifier === DEFAULT_ACTION_IDENTIFIER &&
+      orgId &&
+      userId &&
+      selectedTrip?.orgId === orgId &&
+      selectedTrip.ownerUserId === userId &&
+      (selectedTrip.status === "approved" || selectedTrip.status === "in_progress") &&
+      selectedApiClient &&
+      matchesArrivalReminder(data, { scope: workspaceScope, tripId: selectedTrip.id })
+    ) {
+      setTab("Check In");
+    }
+  }, [
+    isRestoringSession,
+    notificationResponse,
+    orgId,
+    selectedApiClient,
+    selectedTrip,
+    userId,
+    workspaceScope,
+  ]);
 
   useEffect(() => {
     if (!orgId || !baseUrl || !authToken || !userId) return;

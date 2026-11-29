@@ -434,7 +434,8 @@ export function ActiveTripScreen({
     GeofenceManager.subscribeToArrival((stop) => {
       if (activeVisitId || selectedStopForCheckIn) return;
       if (AppState.currentState !== "active") {
-        void showArrivalNotification().catch(() => {});
+        if (scope)
+          void showArrivalNotification({ scope, tripId: trip.id }).catch(() => {});
         return;
       }
       Alert.alert(
