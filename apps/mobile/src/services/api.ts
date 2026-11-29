@@ -81,6 +81,13 @@ export interface MobileVisitDetail {
   evidence: { id: string }[];
 }
 
+export interface MobileDashboardMetrics {
+  tripsAwaitingApproval: number;
+  completedVisits: number;
+  pendingVisits: number;
+  exceptionsRequiringAttention: number;
+}
+
 export interface MobileNotification {
   auditEventId: string;
   title: string;
@@ -245,6 +252,13 @@ export class FieldTrackMobileApiClient {
     return result.data as T;
   }
 
+  async getDashboardMetrics() {
+    const result = await this.request<{ metrics: MobileDashboardMetrics }>(
+      "dashboard?limit=1"
+    );
+    return result.metrics;
+  }
+
   listNotifications() {
     return this.request<{ items: MobileNotification[] }>(
       "notifications?onlyUnread=true&limit=5"
@@ -289,7 +303,12 @@ export class FieldTrackMobileApiClient {
     );
   }
 
-  requestEvidenceUpload(visitId: string, fileSize: number, originalFileName: string, fileType: "application/pdf" | "image/jpeg" = "application/pdf") {
+  requestEvidenceUpload(
+    visitId: string,
+    fileSize: number,
+    originalFileName: string,
+    fileType: "application/pdf" | "image/jpeg" = "application/pdf"
+  ) {
     return this.request<{ signedUploadUrl: string; storagePath: string }>(
       `visits/${visitId}/evidence`,
       { fileType, fileSize, originalFileName }

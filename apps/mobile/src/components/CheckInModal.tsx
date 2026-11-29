@@ -2,11 +2,13 @@ import React from "react";
 import {
   ActivityIndicator,
   Modal,
+  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { MobileTripStop } from "../types";
 import { MOBILE_THEME } from "../theme";
 
@@ -35,6 +37,7 @@ export function CheckInModal({
   onCancel,
   onRetryGps,
 }: CheckInModalProps): React.JSX.Element | null {
+  const insets = useSafeAreaInsets();
   if (!visible || !stop) return null;
 
   const accuracy = currentCoords?.accuracyMeters;
@@ -43,10 +46,33 @@ export function CheckInModal({
   const hasCoords = currentCoords?.latitude != null && currentCoords?.longitude != null;
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onCancel}>
-      <View style={styles.overlay}>
-        <View style={styles.modalCard}>
-          <Text style={styles.title}>GPS Visit Check-in</Text>
+    <Modal
+      visible={visible}
+      transparent
+      animationType="slide"
+      onRequestClose={() => {
+        if (!isSubmitting) onCancel();
+      }}
+    >
+      <View
+        style={[
+          styles.overlay,
+          {
+            paddingTop: Math.max(16, insets.top),
+            paddingBottom: Math.max(16, insets.bottom),
+            paddingLeft: Math.max(16, insets.left),
+            paddingRight: Math.max(16, insets.right),
+          },
+        ]}
+      >
+        <ScrollView
+          style={styles.modalCard}
+          contentContainerStyle={styles.modalContent}
+          accessibilityViewIsModal
+        >
+          <Text style={styles.title} accessibilityRole="header">
+            Confirm check-in
+          </Text>
           <Text style={styles.storeName}>{stop.storeName}</Text>
           <Text style={styles.storeAddress}>
             {stop.addressLine1}
@@ -115,6 +141,7 @@ export function CheckInModal({
 
           <View style={styles.buttonRow}>
             <TouchableOpacity
+              accessibilityRole="button"
               style={styles.retryBtn}
               onPress={onRetryGps}
               disabled={isSubmitting}
@@ -123,6 +150,7 @@ export function CheckInModal({
             </TouchableOpacity>
 
             <TouchableOpacity
+              accessibilityRole="button"
               style={styles.cancelBtn}
               onPress={onCancel}
               disabled={isSubmitting}
@@ -131,6 +159,7 @@ export function CheckInModal({
             </TouchableOpacity>
 
             <TouchableOpacity
+              accessibilityRole="button"
               style={[styles.confirmBtn, isSubmitting && styles.btnDisabled]}
               onPress={onConfirm}
               disabled={isSubmitting}
@@ -142,7 +171,7 @@ export function CheckInModal({
               )}
             </TouchableOpacity>
           </View>
-        </View>
+        </ScrollView>
       </View>
     </Modal>
   );
@@ -161,7 +190,8 @@ const styles = StyleSheet.create({
     maxWidth: 420,
     backgroundColor: MOBILE_THEME.colors.surfaceCard,
     borderRadius: 24,
-    padding: 22,
+    flexGrow: 0,
+    maxHeight: "100%",
     borderWidth: 1,
     borderColor: MOBILE_THEME.colors.borderSubtle,
     shadowColor: "#10291F",
@@ -170,6 +200,7 @@ const styles = StyleSheet.create({
     shadowRadius: 16,
     elevation: 8,
   },
+  modalContent: { padding: 20 },
   title: {
     fontSize: 19,
     fontWeight: "800",
@@ -229,12 +260,15 @@ const styles = StyleSheet.create({
   },
   buttonRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
     justifyContent: "flex-end",
     alignItems: "center",
     gap: 8,
     marginTop: 8,
   },
   retryBtn: {
+    minHeight: 48,
+    justifyContent: "center",
     paddingVertical: 10,
     paddingHorizontal: 14,
     borderRadius: 999,
@@ -247,6 +281,8 @@ const styles = StyleSheet.create({
     color: "#021D24",
   },
   cancelBtn: {
+    minHeight: 48,
+    justifyContent: "center",
     paddingVertical: 10,
     paddingHorizontal: 12,
   },
@@ -257,6 +293,8 @@ const styles = StyleSheet.create({
   },
   confirmBtn: {
     backgroundColor: MOBILE_THEME.colors.electricBlue,
+    minHeight: 48,
+    justifyContent: "center",
     paddingVertical: 10,
     paddingHorizontal: 18,
     borderRadius: 999,

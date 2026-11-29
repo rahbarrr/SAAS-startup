@@ -42,12 +42,16 @@ begin
   perform set_config('fieldtrack.expiring_raw_gps','off',true);
 end;
 $$;
-revoke all on function public.expire_raw_gps_history() from public, anon, authenticated, service_role;
-revoke all on function public.guard_raw_location_retention() from public, anon, authenticated, service_role;
+revoke all on function public.expire_raw_gps_history() from public, anon, authenticated;
+revoke all on function public.guard_raw_location_retention() from public, anon, authenticated;
 
 -- pg_cron is provisioned separately on hosted installations.
 do $$
 begin
+  if exists(select 1 from pg_roles where rolname = 'service_role') then
+    execute 'revoke all on function public.expire_raw_gps_history() from service_role';
+    execute 'revoke all on function public.guard_raw_location_retention() from service_role';
+  end if;
   if exists(select 1 from pg_extension where extname = 'pg_cron') then
     perform cron.schedule('fieldtrack-expire-raw-gps', '17 3 * * *', 'select public.expire_raw_gps_history()');
   end if;

@@ -28,21 +28,16 @@ export function ManagerDashboardClient({
 }: ManagerDashboardClientProps): ReactNode {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
-      {/* Operational Queues & Live Activity Header */}
       <div className="dashboard-section-header">
         <div>
-          <h2 className="dashboard-section-title">
-            Operational Queues &amp; Live Activity
-          </h2>
+          <h2 className="dashboard-section-title">Work queues and activity</h2>
           <p className="dashboard-section-subtitle">
-            Manager action queues, in-progress itineraries, store check-in evidence, and
-            real-time audit stream.
+            Trips to review, trips in progress, and recent visits.
           </p>
         </div>
-        <div className="dashboard-section-badge">
-          <span className="dashboard-live-dot" aria-hidden="true" />
-          <span>Live telemetry</span>
-        </div>
+        <Link href="/dashboard/live-tracking" className="btn btn-secondary">
+          Open live tracking
+        </Link>
       </div>
 
       {/* 2-Column Operations Grid: Pending Approvals & Today's Active Trips */}
@@ -325,7 +320,7 @@ export function ManagerDashboardClient({
           <div className="card-header">
             <div>
               <h2 id="timeline-heading" className="card-title">
-                Live Operations Timeline
+                Recent audit activity
               </h2>
               <p className="card-meta">Real-time audit log of team actions</p>
             </div>

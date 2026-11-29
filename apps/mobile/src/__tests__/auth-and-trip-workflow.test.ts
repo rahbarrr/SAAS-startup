@@ -29,6 +29,39 @@ describe("FieldTrack Mobile Auth & Trip Loading Workflow", () => {
     vi.restoreAllMocks();
   });
 
+  it("loads dashboard totals for the selected workspace and propagates rejected access", async () => {
+    const metrics = {
+      tripsAwaitingApproval: 2,
+      completedVisits: 8,
+      pendingVisits: 4,
+      exceptionsRequiringAttention: 1,
+    };
+    const fetchDashboard = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: { metrics } })))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { message: "Insufficient role" } }), {
+          status: 403,
+        })
+      );
+    vi.stubGlobal("fetch", fetchDashboard);
+    const client = new FieldTrackMobileApiClient({
+      baseUrl: "https://fieldtrack.example",
+      orgId: "org-1",
+      authToken: "mobile-token",
+    });
+
+    await expect(client.getDashboardMetrics()).resolves.toEqual(metrics);
+    await expect(client.getDashboardMetrics()).rejects.toMatchObject({ status: 403 });
+    expect(fetchDashboard).toHaveBeenCalledWith(
+      "https://fieldtrack.example/api/orgs/org-1/dashboard?limit=1",
+      expect.objectContaining({
+        method: "GET",
+        headers: expect.objectContaining({ Authorization: "Bearer mobile-token" }),
+      })
+    );
+  });
+
   it("derives LAN API base URL from Metro scriptURL or explicit env var", () => {
     expect(
       resolveDefaultApiBaseUrl({

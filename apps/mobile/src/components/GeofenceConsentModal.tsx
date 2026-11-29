@@ -9,6 +9,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ConsentManager } from "../services/consent";
 import type { GeofenceConsentState } from "../types";
 import { MOBILE_THEME } from "../theme";
@@ -24,6 +25,7 @@ export function GeofenceConsentModal({
   onClose,
   onConsentUpdated,
 }: GeofenceConsentModalProps): React.JSX.Element {
+  const insets = useSafeAreaInsets();
   const [consentGiven, setConsentGiven] = useState(false);
   const [isRequesting, setIsRequesting] = useState(false);
   const [fgStatus, setFgStatus] = useState<boolean>(false);
@@ -83,9 +85,26 @@ export function GeofenceConsentModal({
   };
 
   return (
-    <Modal visible={visible} animationType="slide" transparent>
-      <View style={styles.modalOverlay}>
-        <View style={styles.modalContainer}>
+    <Modal
+      visible={visible}
+      animationType="slide"
+      transparent
+      onRequestClose={() => {
+        if (!isRequesting) onClose();
+      }}
+    >
+      <View
+        style={[
+          styles.modalOverlay,
+          {
+            paddingTop: Math.max(16, insets.top),
+            paddingBottom: Math.max(16, insets.bottom),
+            paddingLeft: Math.max(16, insets.left),
+            paddingRight: Math.max(16, insets.right),
+          },
+        ]}
+      >
+        <View style={styles.modalContainer} accessibilityViewIsModal>
           <ScrollView contentContainerStyle={styles.scrollContent}>
             <Text style={styles.title}>Nearby Store Prompts</Text>
 
@@ -116,6 +135,7 @@ export function GeofenceConsentModal({
                 I consent to location access for active trips
               </Text>
               <Switch
+                accessibilityLabel="Allow location access for active trips"
                 value={consentGiven}
                 onValueChange={handleToggleConsent}
                 trackColor={{ false: "#cbd5e1", true: MOBILE_THEME.colors.electricBlue }}
@@ -148,7 +168,12 @@ export function GeofenceConsentModal({
               </View>
             )}
 
-            <TouchableOpacity style={styles.closeButton} onPress={onClose}>
+            <TouchableOpacity
+              style={styles.closeButton}
+              accessibilityRole="button"
+              onPress={onClose}
+              disabled={isRequesting}
+            >
               <Text style={styles.closeButtonText}>Close & Return to Trip</Text>
             </TouchableOpacity>
           </ScrollView>

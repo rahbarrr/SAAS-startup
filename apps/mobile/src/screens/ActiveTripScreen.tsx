@@ -78,8 +78,11 @@ export function ActiveTripScreen({
 
   const scope = currentUserId ? outboxScope(apiClient, currentUserId) : null;
   const [pending, setPending] = useState<VisitOutboxRow[]>([]);
-  const localCheckIn = pending.find((row) => row.trip_id === trip.id && !row.failure && row.id.startsWith("checkin:"));
-  const activeVisitId = confirmedVisitId ?? (localCheckIn ? "local:" + localCheckIn.id.slice(8) : null);
+  const localCheckIn = pending.find(
+    (row) => row.trip_id === trip.id && !row.failure && row.id.startsWith("checkin:")
+  );
+  const activeVisitId =
+    confirmedVisitId ?? (localCheckIn ? "local:" + localCheckIn.id.slice(8) : null);
   const failedOperation = pending[0]?.failure ? pending[0] : null;
   const [syncRevision, setSyncRevision] = useState(0);
 
@@ -598,7 +601,11 @@ export function ActiveTripScreen({
       {/* Active Visit Bar */}
       {activeVisitId && (
         <View style={styles.activeVisitBar}>
-          <Text style={styles.activeVisitText}>{activeVisitId.startsWith("local:") ? "Check-in saved locally" : "Visit in progress"}</Text>
+          <Text style={styles.activeVisitText}>
+            {activeVisitId.startsWith("local:")
+              ? "Check-in saved locally"
+              : "Visit in progress"}
+          </Text>
           <TextInput
             accessibilityLabel="Visit notes"
             placeholder="Visit notes"
@@ -612,7 +619,9 @@ export function ActiveTripScreen({
             onPress={handleManualCheckOut}
             disabled={
               isProcessingManual ||
-              pending.some((row) => row.trip_id === trip.id && row.id.startsWith("checkout:"))
+              pending.some(
+                (row) => row.trip_id === trip.id && row.id.startsWith("checkout:")
+              )
             }
           >
             <Text style={styles.manualBtnText}>
@@ -627,18 +636,20 @@ export function ActiveTripScreen({
         data={trip.stops}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.stopsList}
+        keyboardShouldPersistTaps="handled"
         ListHeaderComponent={
           <>
-          <TripMap stops={trip.stops} />
-          {activeVisitId && (
-            <VisitChecklist
-              key={activeVisitId}
-              client={apiClient}
-              visitId={activeVisitId}
-              tripId={trip.id}
-              userId={currentUserId}
-            />
-          )}</>
+            <TripMap stops={trip.stops} />
+            {activeVisitId && (
+              <VisitChecklist
+                key={activeVisitId}
+                client={apiClient}
+                visitId={activeVisitId}
+                tripId={trip.id}
+                userId={currentUserId}
+              />
+            )}
+          </>
         }
         renderItem={({ item, index }) => {
           const hasCoords = item.latitude !== null && item.longitude !== null;
@@ -694,7 +705,9 @@ export function ActiveTripScreen({
                     <TouchableOpacity
                       style={styles.manualCheckInBtn}
                       onPress={() => handleOpenCheckInModal(item)}
-                      disabled={isProcessingManual || (!usingCachedTrip && isLoadingVisit)}
+                      disabled={
+                        isProcessingManual || (!usingCachedTrip && isLoadingVisit)
+                      }
                     >
                       <Text style={styles.manualBtnText}>Check-in (GPS)</Text>
                     </TouchableOpacity>
@@ -732,7 +745,7 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: MOBILE_THEME.colors.canvasBg,
     paddingHorizontal: 20,
-    paddingTop: 52,
+    paddingTop: 16,
     paddingBottom: 16,
   },
   navBar: {

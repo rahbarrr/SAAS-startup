@@ -5,6 +5,8 @@ import {
   ActivityIndicator,
   FlatList,
   Pressable,
+  RefreshControl,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -12,9 +14,15 @@ import {
 import type { WorkspaceTab } from "../components/WorkspaceTabs";
 import {
   FieldTrackMobileApiClient,
+  type MobileDashboardMetrics,
   type MobileNotification,
   type MobileVisitSummary,
 } from "../services/api";
+import {
+  listVisitOperations,
+  outboxScope,
+  subscribeToVisitOutbox,
+} from "../services/visitOutbox";
 import { MOBILE_THEME as theme } from "../theme";
 import type { MobileAuthSession, MobileTrip, MobileTripSummary } from "../types";
 
@@ -25,6 +33,7 @@ export function WorkspaceOverview({
   onSelectTrip,
   onTrips,
   onSignOut,
+  onResumeTrip,
 }: {
   tab: Exclude<WorkspaceTab, "Trips">;
   session: MobileAuthSession;
@@ -32,18 +41,29 @@ export function WorkspaceOverview({
   onSelectTrip: (trip: MobileTrip, client: FieldTrackMobileApiClient) => void;
   onTrips: () => void;
   onSignOut: () => void;
+  onResumeTrip: () => void;
 }) {
   const lock = useDeviceLock();
   const [arrivals, setArrivals] = useState(false);
-  useEffect(() => { if(tab === "Profile") void arrivalsEnabled().then(setArrivals).catch(() => {}); }, [tab]);
+  useEffect(() => {
+    if (tab === "Profile")
+      void arrivalsEnabled()
+        .then(setArrivals)
+        .catch(() => {});
+  }, [tab]);
   const membership = session.organizations.find(
     (item) => item.organization.id === session.activeOrgId
   );
-  const [notifications, setNotifications] = useState<MobileNotification[]>([]);
+  const canManage = membership?.role === "manager" || membership?.role === "admin";
+  const [loadingMetrics, setLoadingMetrics] = useState(tab === "Home" && canManage);
+  const [metrics, setMetrics] = useState<MobileDashboardMetrics | null>(null);
+  const [notificationsError, setNotificationsError] = useState<string | null>(null);
+  const [notifications, setNotifications] = useState<MobileNotification[] | null>(null);
   const [visits, setVisits] = useState<MobileVisitSummary[]>([]);
   const [today, setToday] = useState<MobileTripSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(tab !== "Profile");
+  const [queued, setQueued] = useState<{ count: number; blocked: boolean } | null>(null);
   const [revision, setRevision] = useState(0);
   const createClient = useCallback(
     () =>
@@ -63,6 +83,7 @@ export function WorkspaceOverview({
     let current = true;
     setLoading(true);
     setError(null);
+    setNotificationsError(null);
     const client = createClient();
     async function load() {
       try {
@@ -94,21 +115,67 @@ export function WorkspaceOverview({
         if (current) setLoading(false);
       }
     }
+    if (tab === "Home" && canManage) {
+      setLoadingMetrics(true);
+      void client
+        .getDashboardMetrics()
+        .then((summary) => {
+          if (current) setMetrics(summary);
+        })
+        .catch(() => {
+          if (current) setMetrics(null);
+        })
+        .finally(() => {
+          if (current) setLoadingMetrics(false);
+        });
+    }
     if (tab === "Home") {
       void client
         .listNotifications()
         .then((result) => {
           if (current) setNotifications(result.items.filter((item) => !item.isRead));
         })
-        .catch(() => {});
+        .catch(() => {
+          if (current) setNotificationsError("Could not refresh notifications.");
+        });
     }
     void load();
     return () => {
       current = false;
     };
-  }, [createClient, revision, session.activeOrgId, session.user.id, tab]);
+  }, [canManage, createClient, revision, session.activeOrgId, session.user.id, tab]);
+
+  useEffect(() => {
+    if (tab !== "Activity") return;
+    let current = true;
+    let generation = 0;
+    const scope = outboxScope(createClient(), session.user.id);
+    async function readQueue() {
+      const request = ++generation;
+      try {
+        const rows = await listVisitOperations(scope);
+        if (current && request === generation) {
+          setQueued({ count: rows.length, blocked: Boolean(rows[0]?.failure) });
+        }
+      } catch {
+        if (current && request === generation) setQueued(null);
+      }
+    }
+    const unsubscribe = subscribeToVisitOutbox((completedTripId) => {
+      void readQueue();
+      if (completedTripId) setRevision((value) => value + 1);
+    });
+    void readQueue();
+    return () => {
+      current = false;
+      unsubscribe();
+    };
+  }, [createClient, revision, session.user.id, tab]);
 
   async function openTrip() {
+    if (trip && (trip.status === "approved" || trip.status === "in_progress")) {
+      return onResumeTrip();
+    }
     if (!today) return onTrips();
     setLoading(true);
     setError(null);
@@ -122,78 +189,87 @@ export function WorkspaceOverview({
     }
   }
 
-  const nextStop = trip?.stops.find((stop) => stop.status === "planned");
-  return (
-    <View style={styles.page}>
-      <Text accessibilityRole="header" style={styles.heading}>
-        {tab === "Home" ? "Welcome to FieldTrack" : tab}
-      </Text>
+  const currentTrip =
+    trip && (trip.status === "approved" || trip.status === "in_progress") ? trip : null;
+  const nextStop = currentTrip?.stops.find((stop) => stop.status === "planned");
+  const refresh = () => setRevision((value) => value + 1);
+
+  const heading = (
+    <View style={styles.header}>
       <Text style={styles.text}>
         {membership?.organization.name ?? session.user.email}
       </Text>
+      <Text accessibilityRole="header" style={styles.heading}>
+        {tab === "Home" ? "Field dashboard" : tab}
+      </Text>
       {error && (
-        <Text style={styles.error} accessibilityRole="alert">
-          {error}
-        </Text>
-      )}
-      {loading && (
-        <ActivityIndicator
-          color={theme.colors.forest800}
-          accessibilityLabel="Loading workspace"
-        />
-      )}
-      {tab === "Home" && notifications.length > 0 && (
-        <FlatList
-          data={notifications}
-          keyExtractor={(item) => item.auditEventId}
-          style={{ maxHeight: 220 }}
-          renderItem={({ item }) => (
-            <View style={styles.card}>
-              <Text style={styles.title}>{item.title}</Text>
-              <Text style={styles.text}>{item.message}</Text>
-              <Pressable
-                accessibilityRole="button"
-                style={styles.button}
-                onPress={() => {
-                  void createClient()
-                    .markNotificationRead(item.auditEventId)
-                    .then(() => {
-                      setNotifications((items) =>
-                        items.filter((entry) => entry.auditEventId !== item.auditEventId)
-                      );
-                    })
-                    .catch(() =>
-                      setError("Could not mark notification as read. Try again.")
-                    );
-                }}
-              >
-                <Text style={styles.buttonText}>Mark as read</Text>
-              </Pressable>
-            </View>
+        <>
+          <Text style={styles.error} accessibilityRole="alert">
+            {error}
+          </Text>
+          {tab !== "Profile" && (
+            <Action text="Refresh" onPress={refresh} disabled={loading} />
           )}
-        />
+        </>
       )}
-      {tab === "Activity" ? (
-        <FlatList
-          data={visits}
-          refreshing={loading}
-          onRefresh={() => setRevision((value) => value + 1)}
-          keyExtractor={(item) => item.id}
-          ListEmptyComponent={
-            !loading && !error ? (
-              <Text style={styles.text}>No visits yet.</Text>
-            ) : undefined
-          }
-          renderItem={({ item }) => (
-            <View style={styles.card}>
-              <Text style={styles.title}>{item.status.replaceAll("_", " ")}</Text>
-              <Text style={styles.text}>Check-in {formatTime(item.checkedInAt)}</Text>
-              <Text style={styles.text}>Check-out {formatTime(item.checkedOutAt)}</Text>
-              {item.notes ? <Text style={styles.text}>{item.notes}</Text> : null}
-            </View>
-          )}
-        />
-      ) : tab === "Profile" ? (
+    </View>
+  );
+
+  if (tab === "Activity") {
+    return (
+      <FlatList
+        style={styles.page}
+        contentContainerStyle={styles.content}
+        data={visits}
+        refreshing={loading}
+        onRefresh={refresh}
+        keyExtractor={(item) => item.id}
+        ListHeaderComponent={
+          <>
+            {heading}
+            {queued && queued.count > 0 && (
+              <View style={styles.card} accessibilityLiveRegion="polite">
+                <Text style={styles.title}>
+                  {queued.blocked ? "Visit sync needs attention" : "Waiting to sync"}
+                </Text>
+                <Text style={styles.text}>
+                  {queued.count} {queued.count === 1 ? "action is" : "actions are"} saved
+                  on this device.
+                </Text>
+                {queued.blocked && <Action text="Go to trips" onPress={onTrips} />}
+              </View>
+            )}
+          </>
+        }
+        ListEmptyComponent={
+          !loading && !error ? (
+            <Text style={styles.text}>No visits recorded yet.</Text>
+          ) : undefined
+        }
+        renderItem={({ item }) => (
+          <View style={styles.card}>
+            <Text style={styles.title}>{visitStatusLabel(item.status)}</Text>
+            <Text style={styles.text}>Check-in {formatTime(item.checkedInAt)}</Text>
+            <Text style={styles.text}>Check-out {formatTime(item.checkedOutAt)}</Text>
+            {item.notes ? <Text style={styles.text}>{item.notes}</Text> : null}
+          </View>
+        )}
+      />
+    );
+  }
+
+  return (
+    <ScrollView
+      style={styles.page}
+      contentContainerStyle={styles.content}
+      refreshControl={
+        tab === "Profile" ? undefined : (
+          <RefreshControl refreshing={loading} onRefresh={refresh} />
+        )
+      }
+    >
+      {heading}
+      {tab === "Profile" ? (
         <View style={styles.card}>
           <Text style={styles.title}>{session.user.email}</Text>
           <Text style={styles.text}>
@@ -203,38 +279,137 @@ export function WorkspaceOverview({
             Live location is shared with authorized workspace staff when you enable
             tracking on an active trip.
           </Text>
-          <Action text={lock.enabled ? "Disable device lock" : "Enable device lock"} onPress={() => void lock.toggle().catch(error => setError(error.message))}/>
-          <Action text={arrivals ? "Turn off arrival reminders" : "Turn on arrival reminders"} onPress={() => void setArrivalsEnabled(!arrivals).then(() => setArrivals(!arrivals)).catch(error => setError(error.message))}/>
+          <Action
+            text={lock.enabled ? "Disable device lock" : "Enable device lock"}
+            onPress={() => void lock.toggle().catch((error) => setError(error.message))}
+          />
+          <Action
+            text={arrivals ? "Turn off arrival reminders" : "Turn on arrival reminders"}
+            onPress={() =>
+              void setArrivalsEnabled(!arrivals)
+                .then(() => setArrivals(!arrivals))
+                .catch((error) => setError(error.message))
+            }
+          />
           <Action text="Sign out" onPress={onSignOut} />
         </View>
       ) : (
-        <View style={styles.card}>
-          <Text style={styles.title}>
-            {trip?.title ??
-              today?.title ??
-              (loading ? "Loading trips" : "No trip scheduled today")}
-          </Text>
-          {(trip || today) && (
-            <Text style={styles.text}>
-              {(trip ?? today)?.status.replaceAll("_", " ")}
+        <>
+          <View style={styles.tripCard}>
+            <Text style={styles.tripLabel}>
+              {tab === "Check In" ? "Visit itinerary" : "Today’s route"}
             </Text>
-          )}
-          {trip && (
-            <Text style={styles.text}>
-              {trip.stops.filter((stop) => stop.status === "visited").length} of{" "}
-              {trip.stops.length} stops visited
+            <Text accessibilityRole="header" style={styles.tripTitle}>
+              {currentTrip?.title ??
+                today?.title ??
+                (loading
+                  ? "Finding your trip…"
+                  : error
+                    ? "Trip unavailable"
+                    : "No trip scheduled")}
             </Text>
+            {currentTrip && (
+              <Text style={styles.tripLabel}>
+                {currentTrip.stops.filter((stop) => stop.status === "visited").length} of{" "}
+                {currentTrip.stops.length} stops visited
+              </Text>
+            )}
+            {nextStop && (
+              <Text style={styles.tripLabel}>Next stop · {nextStop.storeName}</Text>
+            )}
+            <Action
+              text={currentTrip ? "Resume trip" : today ? "Open trip" : "Browse trips"}
+              disabled={loading && !currentTrip}
+              onPress={() => void openTrip()}
+              light
+            />
+          </View>
+
+          {tab === "Home" && canManage && (
+            <View style={styles.section}>
+              <Text accessibilityRole="header" style={styles.title}>
+                Team operations
+              </Text>
+              {metrics ? (
+                <View style={styles.metrics}>
+                  {[
+                    ["Awaiting approval", metrics.tripsAwaitingApproval],
+                    ["Completed visits", metrics.completedVisits],
+                    ["Pending visits", metrics.pendingVisits],
+                    ["Exceptions", metrics.exceptionsRequiringAttention],
+                  ].map(([label, value]) => (
+                    <View key={label} style={[styles.card, styles.metric]}>
+                      <Text style={styles.metricValue}>{value}</Text>
+                      <Text style={styles.text}>{label}</Text>
+                    </View>
+                  ))}
+                </View>
+              ) : loadingMetrics ? (
+                <ActivityIndicator
+                  accessibilityLabel="Loading team operations"
+                  color={theme.colors.forest800}
+                />
+              ) : (
+                <Text style={styles.text}>
+                  Team metrics unavailable. Pull to refresh.
+                </Text>
+              )}
+            </View>
           )}
-          {nextStop && <Text style={styles.text}>Next stop · {nextStop.storeName}</Text>}
-          <Action
-            text={today ? "Open trip" : "Browse trips"}
-            disabled={loading}
-            onPress={() => void openTrip()}
-          />
-        </View>
+
+          {tab === "Home" && (
+            <View style={styles.section}>
+              <Text accessibilityRole="header" style={styles.title}>
+                Unread notifications
+              </Text>
+              {notificationsError ? (
+                <Text style={styles.error} accessibilityRole="alert">
+                  {notificationsError}
+                </Text>
+              ) : null}
+              {!notificationsError && notifications?.length === 0 && (
+                <Text style={styles.text}>You’re caught up.</Text>
+              )}
+              {notifications?.map((item) => (
+                <View key={item.auditEventId} style={styles.card}>
+                  <Text style={styles.title}>{item.title}</Text>
+                  <Text style={styles.text}>{item.message}</Text>
+                  <Action
+                    text="Mark as read"
+                    onPress={() => {
+                      void createClient()
+                        .markNotificationRead(item.auditEventId)
+                        .then(() => {
+                          setNotificationsError(null);
+                          setNotifications(
+                            (items) =>
+                              items?.filter(
+                                (entry) => entry.auditEventId !== item.auditEventId
+                              ) ?? null
+                          );
+                        })
+                        .catch(() =>
+                          setNotificationsError(
+                            "Could not mark notification as read. Try again."
+                          )
+                        );
+                    }}
+                  />
+                </View>
+              ))}
+            </View>
+          )}
+        </>
       )}
-    </View>
+    </ScrollView>
   );
+}
+
+function visitStatusLabel(status: MobileVisitSummary["status"]) {
+  if (status === "reviewed") return "Reviewed visit";
+  if (status === "submitted") return "Completed visit";
+  if (status === "in_progress") return "Visit in progress";
+  return "Visit not started";
 }
 
 function formatTime(value: string | null) {
@@ -245,25 +420,46 @@ function Action({
   text,
   onPress,
   disabled,
+  light,
 }: {
   text: string;
   onPress: () => void;
   disabled?: boolean;
+  light?: boolean;
 }) {
   return (
     <Pressable
       accessibilityRole="button"
       disabled={disabled}
       onPress={onPress}
-      style={styles.button}
+      accessibilityState={{ disabled }}
+      style={({ pressed }) => [
+        styles.button,
+        light && styles.lightButton,
+        (pressed || disabled) && styles.dimmed,
+      ]}
     >
-      <Text style={styles.buttonText}>{text}</Text>
+      <Text style={[styles.buttonText, light && styles.lightButtonText]}>{text}</Text>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1, padding: 20, gap: 12 },
+  page: { flex: 1 },
+  content: { padding: 16, gap: 16, width: "100%", maxWidth: 720, alignSelf: "center" },
+  header: { gap: 4, paddingVertical: 8 },
+  section: { gap: 8 },
+  tripCard: {
+    backgroundColor: theme.colors.forest950,
+    padding: 20,
+    borderRadius: theme.radii.hero,
+    gap: 12,
+  },
+  tripTitle: { color: theme.colors.ivory, fontSize: 24, fontWeight: "800" },
+  tripLabel: { color: theme.colors.ivory, fontSize: 15 },
+  metrics: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  metric: { flexGrow: 1, flexBasis: "45%", marginBottom: 0 },
+  metricValue: { fontSize: 24, fontWeight: "800", color: theme.colors.forest950 },
   heading: { color: theme.colors.forest950, fontSize: 28, fontWeight: "800" },
   title: { color: theme.colors.forest950, fontSize: 18, fontWeight: "700" },
   text: { color: theme.colors.textSecondary, fontSize: 15 },
@@ -285,5 +481,8 @@ const styles = StyleSheet.create({
     alignSelf: "flex-start",
     borderRadius: 10,
   },
+  lightButton: { backgroundColor: theme.colors.ivory },
+  lightButtonText: { color: theme.colors.forest950 },
+  dimmed: { opacity: 0.7 },
   buttonText: { color: "#fff", fontWeight: "700" },
 });

@@ -20,7 +20,11 @@ export function WorkspaceTabs({
           accessibilityRole="tab"
           accessibilityState={{ selected: selected === tab }}
           onPress={() => onSelect(tab)}
-          style={[styles.tab, selected === tab && styles.selected]}
+          style={({ pressed }) => [
+            styles.tab,
+            selected === tab && styles.selected,
+            pressed && styles.pressed,
+          ]}
         >
           <Text style={styles.label}>{tab}</Text>
         </Pressable>
@@ -34,6 +38,9 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: 2,
     padding: 8,
+    alignSelf: "center",
+    width: "100%",
+    maxWidth: 720,
     backgroundColor: theme.colors.shellBg,
     borderTopWidth: 1,
     borderColor: theme.colors.borderSubtle,
@@ -46,5 +53,11 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   selected: { backgroundColor: theme.colors.forest100 },
-  label: { color: theme.colors.forest950, fontWeight: "700", textAlign: "center" },
+  pressed: { opacity: 0.7 },
+  label: {
+    color: theme.colors.forest950,
+    fontWeight: "700",
+    fontSize: 13,
+    textAlign: "center",
+  },
 });

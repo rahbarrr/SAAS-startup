@@ -1,7 +1,20 @@
 import { DeviceLock } from "./components/DeviceLock";
 import NetInfo from "@react-native-community/netinfo";
 import React, { useEffect, useState } from "react";
-import { ActivityIndicator, Alert, AppState, StyleSheet, Text, View } from "react-native";
+import {
+  ActivityIndicator,
+  Alert,
+  AppState,
+  StatusBar,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import {
+  SafeAreaProvider,
+  SafeAreaView,
+  initialWindowMetrics,
+} from "react-native-safe-area-context";
 import "./services/geofencing";
 import { WorkspaceTabs, type WorkspaceTab } from "./components/WorkspaceTabs";
 import { WorkspaceOverview } from "./screens/WorkspaceOverview";
@@ -150,7 +163,9 @@ function WorkspaceApp({
         void syncVisitOperations(scope, client).catch(() => {});
     };
     const subscription = AppState.addEventListener("change", sync);
-    const removeNetworkListener = NetInfo.addEventListener(state => { if (state.isConnected) sync(); });
+    const removeNetworkListener = NetInfo.addEventListener((state) => {
+      if (state.isConnected) sync();
+    });
     const timer = setInterval(sync, 5_000);
     sync();
     return () => {
@@ -314,7 +329,7 @@ function WorkspaceApp({
   };
 
   return (
-    <View style={styles.safeArea}>
+    <>
       {selectedTrip && selectedApiClient && (tab === "Check In" || !session) ? (
         <ActiveTripScreen
           key={selectedTrip.id}
@@ -348,6 +363,7 @@ function WorkspaceApp({
           onSelectTrip={handleSelectTrip}
           onTrips={() => setTab("Trips")}
           onSignOut={handleSignOut}
+          onResumeTrip={() => setTab("Check In")}
         />
       ) : (
         <SignInScreen onSignedIn={handleSignedIn} />
@@ -355,12 +371,21 @@ function WorkspaceApp({
       {session?.activeOrgId && !isRestoringSession && (
         <WorkspaceTabs selected={tab} onSelect={setTab} />
       )}
-    </View>
+    </>
   );
 }
 
 export function App(props: FieldTrackMobileAppProps) {
-  return <DeviceLock><WorkspaceApp {...props}/></DeviceLock>;
+  return (
+    <SafeAreaProvider initialMetrics={initialWindowMetrics}>
+      <SafeAreaView style={styles.safeArea}>
+        <StatusBar barStyle="dark-content" />
+        <DeviceLock>
+          <WorkspaceApp {...props} />
+        </DeviceLock>
+      </SafeAreaView>
+    </SafeAreaProvider>
+  );
 }
 export default App;
 

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Button, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, StyleSheet, Text, TextInput, View } from "react-native";
 import type {
   FieldTrackMobileApiClient,
   MobileChecklistItem,
@@ -10,6 +10,7 @@ import {
   loadAnswerDraft,
   saveAnswerDraft,
 } from "../services/visitDrafts";
+import { VisitAction } from "./VisitAction";
 import { VisitEvidence } from "./VisitEvidence";
 import {
   outboxScope,
@@ -29,26 +30,51 @@ export function VisitChecklist({
   userId?: string;
   tripId: string;
 }) {
-  const [detail, setDetail] = useState<Pick<MobileVisitDetail, "checklistItems" | "evidence"> | null>(null);
+  const [detail, setDetail] = useState<Pick<
+    MobileVisitDetail,
+    "checklistItems" | "evidence"
+  > | null>(null);
   const [index, setIndex] = useState(0);
   const [answer, setAnswer] = useState<MobileChecklistItem["answerValue"]>(null);
   const [error, setError] = useState<string | null>(null);
   const [savedLocally, setSavedLocally] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
   useEffect(() => {
     let current = true;
+    setError(null);
     if (visitId.startsWith("local:")) {
       // These defaults match check_in_trip_stop. Sync revalidates each answer
       // against the actual checklist returned for the newly created server visit.
       const questions = [
-        ["shelf_planogram_compliant", "Primary shelf display matches current planogram", "boolean", true],
-        ["promo_signage_visible", "Promotional price tags and POS signage are visible", "boolean", true],
+        [
+          "shelf_planogram_compliant",
+          "Primary shelf display matches current planogram",
+          "boolean",
+          true,
+        ],
+        [
+          "promo_signage_visible",
+          "Promotional price tags and POS signage are visible",
+          "boolean",
+          true,
+        ],
         ["out_of_stock_count", "Number of out-of-stock SKUs observed", "number", false],
       ] as const;
-      setDetail({ checklistItems: questions.map(([questionKey, label, answerType, required]) => ({
-        id: questionKey, questionKey, label, answerType, required, answerValue: null,
-        flagged: false, completedAt: null, answerText: null,
-      })), evidence: [] });
+      setDetail({
+        checklistItems: questions.map(([questionKey, label, answerType, required]) => ({
+          id: questionKey,
+          questionKey,
+          label,
+          answerType,
+          required,
+          answerValue: null,
+          flagged: false,
+          completedAt: null,
+          answerText: null,
+        })),
+        evidence: [],
+      });
       return;
     }
     client
@@ -63,7 +89,7 @@ export function VisitChecklist({
     return () => {
       current = false;
     };
-  }, [client, visitId]);
+  }, [attempt, client, visitId]);
 
   const items = detail?.checklistItems ?? [];
   const item = items[index];
@@ -144,7 +170,7 @@ export function VisitChecklist({
 
   return (
     <View style={styles.card}>
-      <Text style={styles.title}>
+      <Text style={styles.title} accessibilityRole="header">
         Visit checklist{detail ? ` · ${completed}/${items.length}` : ""}
       </Text>
       {savedLocally && (
@@ -157,6 +183,18 @@ export function VisitChecklist({
           {error}
         </Text>
       )}
+      {!detail &&
+        (error ? (
+          <VisitAction
+            title="Retry checklist"
+            onPress={() => setAttempt((value) => value + 1)}
+          />
+        ) : (
+          <ActivityIndicator
+            color={theme.colors.forest800}
+            accessibilityLabel="Loading checklist"
+          />
+        ))}
       {detail && !item && <Text>No checklist questions configured.</Text>}
       {item && (
         <>
@@ -165,14 +203,16 @@ export function VisitChecklist({
             {item.required ? " (required)" : ""}
           </Text>
           {item.answerType === "boolean" ? (
-            <View style={styles.actions}>
-              <Button
-                title={answer === true ? "Yes ✓" : "Yes"}
+            <View style={styles.actions} accessibilityRole="radiogroup">
+              <VisitAction
+                title="Yes"
+                checked={answer === true}
                 disabled={saving}
                 onPress={() => setAnswer(true)}
               />
-              <Button
-                title={answer === false ? "No ✓" : "No"}
+              <VisitAction
+                title="No"
+                checked={answer === false}
                 disabled={saving}
                 onPress={() => setAnswer(false)}
               />
@@ -191,13 +231,20 @@ export function VisitChecklist({
             />
           )}
           <View style={styles.actions}>
-            <Button
+            <VisitAction
               title="Previous"
               disabled={saving || index === 0}
               onPress={() => setIndex(index - 1)}
             />
-            <Button
-              title={index < items.length - 1 ? "Save and next" : "Save answer"}
+            <VisitAction
+              primary
+              title={
+                saving
+                  ? "Saving…"
+                  : index < items.length - 1
+                    ? "Save and next"
+                    : "Save answer"
+              }
               disabled={saving}
               onPress={() => void save()}
             />
@@ -212,8 +259,8 @@ export function VisitChecklist({
 const styles = StyleSheet.create({
   card: {
     marginHorizontal: 16,
-    padding: 12,
-    gap: 6,
+    padding: 16,
+    gap: 12,
     backgroundColor: theme.colors.surfaceCard,
     borderColor: theme.colors.borderSubtle,
     borderWidth: 1,
@@ -222,11 +269,12 @@ const styles = StyleSheet.create({
   title: { color: theme.colors.forest950, fontWeight: "700" },
   error: { color: theme.colors.dangerText },
   input: {
-    minHeight: 44,
+    minHeight: 48,
+    color: theme.colors.textPrimary,
     paddingHorizontal: 8,
     borderWidth: 1,
     borderColor: theme.colors.borderStrong,
     borderRadius: 8,
   },
-  actions: { flexDirection: "row", justifyContent: "space-between" },
+  actions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
 });
