@@ -59,3 +59,7 @@ EAS profiles explicitly select their development, preview or production environm
 ## Stage 4 web team directory
 
 The team directory can follow the existing membership cursor beyond the first page. Manager scope is applied before the repository selects a page, and the service retains the next cursor while filtering unexpected out-of-scope rows. Administrators continue to see their organization directory. Search and role controls filter the currently loaded page. Live role-specific verification remains open.
+
+## Stage 4 native trip form
+
+The native trip planner identifies invalid calendar dates, reversed date ranges, and title/purpose limits before saving. Errors appear beside the affected fields, and failed saves retain the draft. The planner enforces the existing 50-stop ceiling and locks repeat mutations synchronously while a save or review action is pending. These checks mirror the existing backend constraints; the server remains authoritative.

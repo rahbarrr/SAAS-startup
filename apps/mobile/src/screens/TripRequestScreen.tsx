@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Button, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import type { FieldTrackMobileApiClient, RawTripDetailResponse } from "../services/api";
+import { validateTripFields } from "../services/tripForm";
 import { MOBILE_THEME as theme } from "../theme";
 
 type Store = Awaited<
@@ -20,6 +21,8 @@ export function TripRequestScreen({
   userId: string;
   canReview: boolean;
 }) {
+  const saving = useRef(false);
+  const [showFieldErrors, setShowFieldErrors] = useState(false);
   const [fields, setFields] = useState({
     title: "",
     purpose: "",
@@ -92,6 +95,8 @@ export function TripRequestScreen({
   }, [client, storeRequest]);
 
   async function run(action: () => Promise<unknown>, close = true) {
+    if (saving.current) return;
+    saving.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -100,10 +105,12 @@ export function TripRequestScreen({
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Trip update failed.");
     } finally {
+      saving.current = false;
       setBusy(false);
     }
   }
 
+  const fieldErrors = validateTripFields(fields);
   const trip = detail?.trip;
   const canEdit =
     trip?.ownerUserId === userId &&
@@ -237,12 +244,20 @@ export function TripRequestScreen({
                 <Text style={styles.label}>{label}</Text>
                 <TextInput
                   accessibilityLabel={label}
+                  editable={!busy}
+                  autoCapitalize={key.endsWith("Date") ? "none" : "sentences"}
+                  maxLength={key === "title" ? 160 : key === "purpose" ? 1000 : 10}
                   value={fields[key]}
                   style={styles.input}
                   onChangeText={(value) =>
                     setFields((current) => ({ ...current, [key]: value }))
                   }
                 />
+                {showFieldErrors && fieldErrors[key] && (
+                  <Text accessibilityRole="alert" style={styles.error}>
+                    {fieldErrors[key]}
+                  </Text>
+                )}
               </View>
             ))}
             <Text style={styles.label}>Select stores in visit order</Text>
@@ -271,7 +286,7 @@ export function TripRequestScreen({
                       ? `Add ${store.name}`
                       : `Remove stop ${position + 1} · ${store.name}`
                   }
-                  disabled={busy}
+                  disabled={busy || (position < 0 && stops.length >= 50)}
                   onPress={() =>
                     setStops((current) =>
                       current.includes(store.id)
@@ -308,7 +323,9 @@ export function TripRequestScreen({
             <Button
               title="Save trip draft"
               disabled={busy || !fields.title.trim() || stops.length === 0}
-              onPress={() =>
+              onPress={() => {
+                setShowFieldErrors(true);
+                if (Object.keys(fieldErrors).length) return;
                 void run(async () => {
                   const saved = await client.saveTripDraft(
                     {
@@ -328,8 +345,8 @@ export function TripRequestScreen({
                   );
                   setDetail(saved);
                   setEditing(false);
-                }, false)
-              }
+                }, false);
+              }}
             />
           </>
         )
