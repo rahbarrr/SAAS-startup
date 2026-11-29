@@ -89,7 +89,7 @@ describe("FieldTrack Mobile Geofencing Manager", () => {
     expect(FIELDTRACK_GEOFENCE_TASK).toBe("FIELDTRACK_BACKGROUND_GEOFENCE_TASK");
   });
 
-  it("registers valid stops sorted by sequenceNumber within the 120m default radius", async () => {
+  it("registers valid stops sorted by sequenceNumber within the 150m default radius", async () => {
     const trip: MobileTrip = {
       id: "trip-1",
       orgId: "org-1",
@@ -134,7 +134,7 @@ describe("FieldTrack Mobile Geofencing Manager", () => {
     expect(result.overlappingRegionWarnings).toHaveLength(0);
   });
 
-  it("detects overlapping store geofence boundaries and shrinks radii to prevent cross-triggering", async () => {
+  it("preserves the agreed radius for neighboring stores", async () => {
     const trip: MobileTrip = {
       id: "trip-overlap",
       orgId: "org-1",
@@ -169,11 +169,7 @@ describe("FieldTrack Mobile Geofencing Manager", () => {
 
     const result = await GeofenceManager.registerTripGeofences(trip);
     expect(result.registeredCount).toBe(2);
-    expect(result.overlappingRegionWarnings).toHaveLength(1);
-    expect(result.overlappingRegionWarnings[0]).toContain("Store A");
-    expect(result.overlappingRegionWarnings[0]).toContain("Store B");
-    expect(result.regions[0]!.radius).toBeLessThan(DEFAULT_GEOFENCE_RADIUS_METERS);
-    expect(result.regions[1]!.radius).toBeLessThan(DEFAULT_GEOFENCE_RADIUS_METERS);
+    expect(result.regions.map((region) => region.radius)).toEqual([150, 150]);
   });
 
   it("skips stops without coordinates and stops already visited", async () => {
@@ -295,62 +291,79 @@ describe("FieldTrack Mobile Geofencing Manager", () => {
     ).rejects.toThrow(/only the assigned trip owner can register geofences/);
   });
 
-  it("processes background Enter and Exit task events, computes dwellTimeSeconds, and suppresses rapid hysteresis oscillations", async () => {
-    vi.useFakeTimers();
-    try {
-      vi.setSystemTime(new Date("2026-10-28T10:00:00.000Z"));
-      const region = {
-        identifier: "trip-1:stop-1:store-1",
+  it("prompts once per arrival using a real fix and creates no automatic visit event", async () => {
+    const trip: MobileTrip = {
+      id: "trip-1",
+      orgId: "org-1",
+      title: "Active trip",
+      status: "in_progress",
+      ownerUserId: "emp-1",
+      stops: [
+        {
+          id: "stop-1",
+          storeId: "store-1",
+          storeName: "Store 1",
+          sequenceNumber: 1,
+          latitude: 40.7128,
+          longitude: -74.006,
+          addressLine1: "123 Broadway",
+          city: "New York",
+          status: "planned",
+        },
+      ],
+    };
+    const { regions } = await GeofenceManager.registerTripGeofences(trip);
+    const notify = vi.fn();
+    const unsubscribe = GeofenceManager.subscribeToArrival(notify);
+    const region = regions[0];
+    if (!region) throw new Error("Expected a registered region");
+    const enter = () =>
+      handleGeofenceTaskEvent({
+        data: { eventType: Location.GeofencingEventType.Enter, region },
+      });
+
+    vi.mocked(Location.getLastKnownPositionAsync).mockResolvedValueOnce(null);
+    await enter();
+    expect(notify).not.toHaveBeenCalled();
+    vi.mocked(Location.getLastKnownPositionAsync).mockResolvedValueOnce({
+      timestamp: Date.now(),
+      coords: {
+        latitude: 40.72,
+        longitude: -74.006,
+        accuracy: 15,
+        altitude: null,
+        altitudeAccuracy: null,
+        heading: null,
+        speed: null,
+      },
+    });
+    await enter();
+    vi.mocked(Location.getLastKnownPositionAsync).mockResolvedValueOnce({
+      timestamp: Date.now(),
+      coords: {
         latitude: 40.7128,
         longitude: -74.006,
-        radius: 120,
-      };
+        accuracy: 80,
+        altitude: null,
+        altitudeAccuracy: null,
+        heading: null,
+        speed: null,
+      },
+    });
+    await enter();
+    expect(notify).not.toHaveBeenCalled();
 
-      // 1. Enter event
-      await handleGeofenceTaskEvent({
-        data: {
-          eventType: Location.GeofencingEventType.Enter,
-          region,
-        },
-        error: null,
-      });
+    await enter();
+    await enter();
+    expect(notify).toHaveBeenCalledExactlyOnceWith(trip.stops[0]);
+    expect(await EventQueueManager.getQueue()).toEqual([]);
 
-      let queue = await EventQueueManager.getQueue();
-      expect(queue).toHaveLength(1);
-      expect(queue[0]?.eventType).toBe("geofence_entry");
-      expect(queue[0]?.dwellTimeSeconds).toBeNull();
-
-      // 2. Rapid duplicate Enter within 15s hysteresis window is suppressed
-      vi.advanceTimersByTime(10_000);
-      await handleGeofenceTaskEvent({
-        data: {
-          eventType: Location.GeofencingEventType.Enter,
-          region,
-        },
-        error: null,
-      });
-
-      queue = await EventQueueManager.getQueue();
-      expect(queue).toHaveLength(1); // still 1
-
-      // 3. Advance 10 minutes (600s total dwell time since initial entry) and fire Exit event
-      vi.setSystemTime(new Date("2026-10-28T10:10:00.000Z"));
-      await handleGeofenceTaskEvent({
-        data: {
-          eventType: Location.GeofencingEventType.Exit,
-          region,
-        },
-        error: null,
-      });
-
-      queue = await EventQueueManager.getQueue();
-      expect(queue).toHaveLength(2);
-      const exitEvent = queue.find((e) => e.eventType === "geofence_exit");
-      expect(exitEvent).toBeDefined();
-      expect(exitEvent?.dwellTimeSeconds).toBe(600);
-    } finally {
-      vi.useRealTimers();
-    }
+    await handleGeofenceTaskEvent({
+      data: { eventType: Location.GeofencingEventType.Exit, region },
+    });
+    await enter();
+    expect(notify).toHaveBeenCalledTimes(2);
+    unsubscribe();
   });
 
   it("immediately deregisters OS geofences when ConsentManager.revokeConsent() is called", async () => {

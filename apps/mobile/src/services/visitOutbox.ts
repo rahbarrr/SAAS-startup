@@ -1,0 +1,256 @@
+import NetInfo from "@react-native-community/netinfo";
+import { fetch as expoFetch } from "expo/fetch";
+import { getPendingEvidence, removePendingEvidence } from "./pendingEvidence";
+import { MobileRequestError, type FieldTrackMobileApiClient } from "./api";
+import { getDatabase } from "./visitDrafts";
+
+export type VisitOperation =
+  | {
+      kind: "check-in";
+      params: Parameters<FieldTrackMobileApiClient["manualCheckIn"]>[0];
+    }
+  | {
+      kind: "check-out";
+      params: Parameters<FieldTrackMobileApiClient["manualCheckOut"]>[0];
+    }
+  | {
+      kind: "checklist";
+      params: Parameters<FieldTrackMobileApiClient["saveChecklistAnswer"]>;
+    }
+  | {
+      kind: "pdf" | "evidence";
+      fileType?: "application/pdf" | "image/jpeg";
+      visitId: string;
+      filename: string;
+      fileSize: number;
+      storagePath?: string;
+    };
+
+export interface VisitOutboxRow {
+  id: string;
+  trip_id: string;
+  payload: string;
+  attempts: number;
+  next_attempt: number;
+  failure: string | null;
+}
+
+const running = new Map<string, Promise<void>>();
+const paused = new Set<string>();
+const listeners = new Set<(completedTripId?: string) => void>();
+
+export function outboxScope(client: FieldTrackMobileApiClient, userId: string) {
+  return JSON.stringify([client.getBaseUrl(), client.getOrgId(), userId]);
+}
+
+export function subscribeToVisitOutbox(listener: (completedTripId?: string) => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+function notify(completedTripId?: string) {
+  listeners.forEach((listener) => listener(completedTripId));
+}
+
+export async function listVisitOperations(scope: string) {
+  return (await getDatabase()).getAllAsync<VisitOutboxRow>(
+    "SELECT * FROM visit_outbox WHERE scope = ? ORDER BY rowid",
+    scope
+  );
+}
+
+export async function queueVisitOperation(
+  scope: string,
+  id: string,
+  tripId: string,
+  operation: VisitOperation
+) {
+  const db = await getDatabase();
+  if (paused.has(scope)) throw new Error("Visit sync is paused.");
+  await db.runAsync(
+    "INSERT OR IGNORE INTO visit_outbox (scope, id, trip_id, payload, created_at) VALUES (?, ?, ?, ?, ?)",
+    scope,
+    id,
+    tripId,
+    JSON.stringify(operation),
+    Date.now()
+  );
+  notify();
+}
+
+export async function retryVisitOperation(scope: string, id: string) {
+  await (
+    await getDatabase()
+  ).runAsync(
+    "UPDATE visit_outbox SET attempts = 0, next_attempt = 0, failure = NULL WHERE scope = ? AND id = ? AND failure IS NOT NULL",
+    scope,
+    id
+  );
+  notify();
+}
+
+export async function discardFailedVisitOperation(scope: string, id: string) {
+  const row = await (
+    await getDatabase()
+  ).getFirstAsync<VisitOutboxRow>(
+    "DELETE FROM visit_outbox WHERE scope = ? AND id = ? AND failure IS NOT NULL RETURNING *",
+    scope,
+    id
+  );
+  if (row && ["pdf", "evidence"].includes((JSON.parse(row.payload) as VisitOperation).kind)) {
+    removePendingEvidence(id);
+  }
+  notify();
+}
+
+export function resumeVisitSync(scope: string) {
+  paused.delete(scope);
+}
+
+export async function pauseVisitSync(scope: string) {
+  paused.add(scope);
+  await running.get(scope)?.catch(() => {});
+}
+
+export function visitRetryDelay(error: unknown, attempts: number): number | null {
+  if (attempts >= 5) return null;
+  if (
+    error instanceof MobileRequestError &&
+    error.status < 500 &&
+    ![401, 408, 429].includes(error.status)
+  )
+    return null;
+  return Math.min(2_000 * 2 ** (attempts - 1), 60_000);
+}
+
+export function syncVisitOperations(
+  scope: string,
+  client: FieldTrackMobileApiClient
+): Promise<void> {
+  const existing = running.get(scope);
+  if (existing) return existing;
+  const task = drainVisitOperations(scope, client).finally(() => running.delete(scope));
+  running.set(scope, task);
+  return task;
+}
+
+async function resolveVisitId(scope: string, id: string) {
+  if (!id.startsWith("local:")) return id;
+  const db = await getDatabase();
+  const match = await db.getFirstAsync<{server_id: string}>(
+    "SELECT server_id FROM visit_ids WHERE scope = ? AND local_id = ?", scope, id
+  );
+  if (!match) throw new MobileRequestError("Check-in must sync before this action.", 409);
+  return match.server_id;
+}
+
+async function drainVisitOperations(scope: string, client: FieldTrackMobileApiClient) {
+  if (paused.has(scope)) return;
+  const connection = await NetInfo.fetch();
+  if (connection.isConnected === false || connection.isInternetReachable === false) return;
+  const db = await getDatabase();
+  for (const row of await listVisitOperations(scope)) {
+    if (paused.has(scope) || row.failure || row.next_attempt > Date.now()) return;
+    const operation = JSON.parse(row.payload) as VisitOperation;
+    try {
+      switch (operation.kind) {
+        case "check-in": {
+          const { visitId } = await client.manualCheckIn(operation.params);
+          await db.runAsync(
+            "INSERT OR REPLACE INTO visit_ids (scope, local_id, server_id) VALUES (?, ?, ?)",
+            scope, `local:${operation.params.tripStopId}`, visitId
+          );
+          break;
+        }
+        case "check-out":
+          await client.manualCheckOut({...operation.params, visitId: await resolveVisitId(scope, operation.params.visitId)});
+          break;
+        case "checklist": {
+          const [id, question, answer] = operation.params;
+          const visitId = await resolveVisitId(scope, id);
+          let item = question;
+          if (visitId !== id) {
+            const visit = await client.getVisit(visitId);
+            const actual = visit.checklistItems.find((entry) => entry.questionKey === question.questionKey);
+            if (!actual || actual.answerType !== question.answerType)
+              throw new MobileRequestError("Checklist has changed. Review this visit online.", 409);
+            item = actual;
+          }
+          await client.saveChecklistAnswer(visitId, item, answer);
+          break;
+        }
+        case "pdf":
+        case "evidence": {
+          const fileType = operation.fileType ?? "application/pdf";
+          const visitId = await resolveVisitId(scope, operation.visitId);
+          let path = operation.storagePath;
+          if (!path) {
+            const file = getPendingEvidence(row.id);
+            if (!file.exists)
+              throw new MobileRequestError(
+                "The queued evidence is missing from this device.",
+                422
+              );
+            const ticket = await client.requestEvidenceUpload(
+              visitId,
+              operation.fileSize,
+              operation.filename, fileType
+            );
+            const response = await expoFetch(ticket.signedUploadUrl, {
+              method: "PUT",
+              headers: { "Content-Type": fileType },
+              body: file,
+            });
+            if (!response.ok)
+              throw new MobileRequestError("Evidence storage upload failed.", response.status);
+            path = ticket.storagePath;
+            await db.runAsync(
+              "UPDATE visit_outbox SET payload = ? WHERE scope = ? AND id = ?",
+              JSON.stringify({ ...operation, storagePath: path }),
+              scope,
+              row.id
+            );
+          }
+          await client.confirmEvidenceUpload(visitId, {
+            fileType,
+            storagePath: path,
+            fileSize: operation.fileSize,
+            caption: operation.filename.slice(0, 500),
+            idempotencyKey: row.id,
+          });
+          try {
+            removePendingEvidence(row.id);
+          } catch {
+            /* Sign-out clears remaining local files. */
+          }
+          break;
+        }
+      }
+    } catch (cause) {
+      const attempts = row.attempts + 1;
+      const delay = visitRetryDelay(cause, attempts);
+      await db.runAsync(
+        "UPDATE visit_outbox SET attempts = ?, next_attempt = ?, failure = ? WHERE scope = ? AND id = ?",
+        attempts,
+        delay === null ? 0 : Date.now() + delay,
+        delay === null
+          ? cause instanceof Error
+            ? cause.message
+            : "Visit sync failed."
+          : null,
+        scope,
+        row.id
+      );
+      notify();
+      return;
+    }
+    await db.runAsync(
+      "DELETE FROM visit_outbox WHERE scope = ? AND id = ?",
+      scope,
+      row.id
+    );
+    notify(row.trip_id);
+  }
+}

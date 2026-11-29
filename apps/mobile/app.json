@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "FieldTrack Mobile",
+    "name": "FieldTrack",
     "slug": "fieldtrack-mobile",
     "scheme": "fieldtrack",
     "version": "0.1.0",
@@ -11,12 +11,10 @@
       "supportsTablet": false,
       "bundleIdentifier": "com.fieldtrack.mobile",
       "infoPlist": {
-        "UIBackgroundModes": [
-          "location"
-        ],
+        "UIBackgroundModes": ["location"],
         "NSLocationWhenInUseUsageDescription": "FieldTrack needs your location while using the app to identify when you arrive at planned store stops on your active trip.",
-        "NSLocationAlwaysAndWhenInUseUsageDescription": "FieldTrack uses background location strictly to automatically register store visit arrivals and departures for planned stops during your active authorized work trip.",
-        "NSLocationAlwaysUsageDescription": "FieldTrack requires background location to trigger automatic check-in when entering planned store geofences during active trips."
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "FieldTrack uses background location during authorized work trips for nearby store prompts and optional live trip tracking.",
+        "NSLocationAlwaysUsageDescription": "FieldTrack uses background location during authorized work trips for nearby store prompts and optional live trip tracking."
       }
     },
     "android": {
@@ -44,8 +42,8 @@
       [
         "expo-location",
         {
-          "locationAlwaysAndWhenInUsePermission": "FieldTrack uses background location strictly to automatically register store visit arrivals and departures for planned stops during your active authorized work trip.",
-          "locationAlwaysPermission": "FieldTrack requires background location to trigger automatic check-in when entering planned store geofences during active trips.",
+          "locationAlwaysAndWhenInUsePermission": "FieldTrack uses background location during authorized work trips for nearby store prompts and optional live trip tracking.",
+          "locationAlwaysPermission": "FieldTrack uses background location during authorized work trips for nearby store prompts and optional live trip tracking.",
           "locationWhenInUsePermission": "FieldTrack needs your location while using the app to identify when you arrive at planned store stops on your active trip.",
           "isIosBackgroundLocationEnabled": true,
           "isAndroidBackgroundLocationEnabled": true,
@@ -53,10 +51,12 @@
         }
       ],
       "expo-asset",
-      "expo-dev-client"
+      "expo-dev-client",
+      "expo-secure-store",
+      "expo-sqlite"
     ],
     "extra": {
-      "geofenceDefaultRadiusMeters": 120,
+      "geofenceDefaultRadiusMeters": 150,
       "geofenceMinRadiusMeters": 50,
       "geofenceMaxRadiusMeters": 500,
       "maxConcurrentRegions": 20,
@@ -64,6 +64,7 @@
         "projectId": "9ec1c254-48c7-45d4-937e-d4b15ae050fb"
       }
     },
-    "owner": "rahbarrrs-team"
+    "owner": "rahbarrrs-team",
+    "platforms": ["ios", "android"]
   }
 }

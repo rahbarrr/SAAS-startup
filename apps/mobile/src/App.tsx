@@ -1,6 +1,43 @@
+import { DeviceLock } from "./components/DeviceLock";
+import {
+  clearLastNotificationResponse,
+  DEFAULT_ACTION_IDENTIFIER,
+  useLastNotificationResponse,
+} from "expo-notifications";
+import { matchesArrivalReminder } from "./services/arrivalNotifications";
+import NetInfo from "@react-native-community/netinfo";
 import React, { useEffect, useState } from "react";
-import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import {
+  ActivityIndicator,
+  Alert,
+  AppState,
+  StatusBar,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import {
+  SafeAreaProvider,
+  SafeAreaView,
+  initialWindowMetrics,
+} from "react-native-safe-area-context";
 import "./services/geofencing";
+import { WorkspaceTabs, type WorkspaceTab } from "./components/WorkspaceTabs";
+import { WorkspaceOverview } from "./screens/WorkspaceOverview";
+import { LiveTrackingManager } from "./services/liveTracking";
+import {
+  clearVisitDrafts,
+  loadTripSnapshot,
+  saveTripSnapshot,
+} from "./services/visitDrafts";
+import {
+  outboxScope,
+  pauseVisitSync,
+  resumeVisitSync,
+  syncVisitOperations,
+} from "./services/visitOutbox";
+import { clearPendingEvidence } from "./services/pendingEvidence";
+import { EventQueueManager } from "./services/eventQueue";
 import { ActiveTripScreen, type ActiveTripScreenProps } from "./screens/ActiveTripScreen";
 import { SignInScreen } from "./screens/SignInScreen";
 import { TripSelectorScreen } from "./screens/TripSelectorScreen";
@@ -15,10 +52,16 @@ export interface FieldTrackMobileAppProps {
   apiClient?: ActiveTripScreenProps["apiClient"] | null;
 }
 
-export function App({
+function WorkspaceApp({
   activeTrip = null,
   apiClient = null,
 }: FieldTrackMobileAppProps): React.JSX.Element {
+  const [usingCachedTrip, setUsingCachedTrip] = useState(false);
+  const [notificationTrip, setNotificationTrip] = useState<{
+    scope: string;
+    tripId: string;
+  } | null>(null);
+  const [tab, setTab] = useState<WorkspaceTab>("Home");
   const [session, setSession] = useState<MobileAuthSession | null>(null);
   const [selectedTrip, setSelectedTrip] = useState<MobileTrip | null>(activeTrip);
   const [selectedApiClient, setSelectedApiClient] =
@@ -38,7 +81,12 @@ export function App({
     let mounted = true;
     async function restore() {
       try {
-        const saved = await MobileAuthService.getSavedSession();
+        await LiveTrackingManager.stopTracking();
+        await GeofenceManager.stopGeofencing();
+        const stored = await MobileAuthService.getSavedSession();
+        const saved = stored
+          ? await MobileAuthService.refreshSessionIfNeeded().catch(() => stored)
+          : null;
         if (!mounted) return;
         if (saved) {
           let activeSession = saved;
@@ -56,20 +104,41 @@ export function App({
           if (!mounted) return;
           setSession(activeSession);
           if (activeSession.activeOrgId && activeSession.activeTripId) {
+            const scope = JSON.stringify([
+              activeSession.baseUrl,
+              activeSession.activeOrgId,
+              activeSession.user.id,
+            ]);
+            const client = new FieldTrackMobileApiClient({
+              baseUrl: activeSession.baseUrl,
+              authToken: activeSession.accessToken,
+              orgId: activeSession.activeOrgId,
+            });
             try {
-              const client = new FieldTrackMobileApiClient({
-                baseUrl: activeSession.baseUrl,
-                authToken: activeSession.accessToken,
-                orgId: activeSession.activeOrgId,
-              });
               const restoredTrip = await client.getExecutableTrip(
                 activeSession.activeTripId
               );
+              void saveTripSnapshot(scope, restoredTrip).catch(() => {});
               if (mounted) {
+                setTab("Check In");
                 setSelectedTrip(restoredTrip);
                 setSelectedApiClient(client);
               }
-            } catch {
+            } catch (cause) {
+              const cached =
+                cause instanceof TypeError
+                  ? await loadTripSnapshot(scope, activeSession.activeTripId).catch(
+                      () => null
+                    )
+                  : null;
+              if (cached && mounted) {
+                setUsingCachedTrip(true);
+                setTab("Check In");
+                setSelectedTrip(cached);
+                setSelectedApiClient(client);
+                return;
+              }
+              if (cause instanceof TypeError) return;
               await MobileAuthService.updateActiveSelection({
                 activeTripId: null,
               });
@@ -89,13 +158,131 @@ export function App({
     };
   }, [activeTrip, apiClient]);
 
+  const orgId = session?.activeOrgId;
+  const baseUrl = session?.baseUrl;
+  const authToken = session?.accessToken;
+  const userId = session?.user.id;
+  const workspaceScope = JSON.stringify([baseUrl, orgId, userId]);
+  const notificationTripId =
+    notificationTrip?.scope === workspaceScope ? notificationTrip.tripId : undefined;
+
+  const notificationResponse = useLastNotificationResponse();
+  useEffect(() => {
+    if (isRestoringSession || !notificationResponse) return;
+    const data = notificationResponse.notification.request.content.data;
+    if (data?.kind !== "fieldtrack-arrival") return;
+    clearLastNotificationResponse();
+    if (
+      notificationResponse.actionIdentifier === DEFAULT_ACTION_IDENTIFIER &&
+      orgId &&
+      userId &&
+      selectedTrip?.orgId === orgId &&
+      selectedTrip.ownerUserId === userId &&
+      (selectedTrip.status === "approved" || selectedTrip.status === "in_progress") &&
+      selectedApiClient &&
+      matchesArrivalReminder(data, { scope: workspaceScope, tripId: selectedTrip.id })
+    ) {
+      setTab("Check In");
+    }
+  }, [
+    isRestoringSession,
+    notificationResponse,
+    orgId,
+    selectedApiClient,
+    selectedTrip,
+    userId,
+    workspaceScope,
+  ]);
+
+  useEffect(() => {
+    if (!orgId || !baseUrl || !authToken || !userId) return;
+    const client = new FieldTrackMobileApiClient({ orgId, baseUrl, authToken });
+    const scope = outboxScope(client, userId);
+    resumeVisitSync(scope);
+    const sync = () => {
+      if (AppState.currentState === "active")
+        void syncVisitOperations(scope, client).catch(() => {});
+    };
+    const subscription = AppState.addEventListener("change", sync);
+    const removeNetworkListener = NetInfo.addEventListener((state) => {
+      if (state.isConnected) sync();
+    });
+    const timer = setInterval(sync, 5_000);
+    sync();
+    return () => {
+      removeNetworkListener();
+      clearInterval(timer);
+      subscription.remove();
+      void pauseVisitSync(scope);
+    };
+  }, [orgId, baseUrl, authToken, userId]);
+
+  useEffect(() => {
+    if (!authToken) return;
+    let mounted = true;
+    async function refresh() {
+      if (AppState.currentState !== "active") return;
+      try {
+        const updated = await MobileAuthService.refreshSessionIfNeeded();
+        if (!mounted || updated?.accessToken === authToken) return;
+        if (!updated) {
+          await GeofenceManager.stopGeofencing();
+          await LiveTrackingManager.stopTracking();
+          if (!mounted) return;
+          setSelectedTrip(null);
+          setSelectedApiClient(null);
+        } else {
+          setSelectedApiClient((client) =>
+            client
+              ? new FieldTrackMobileApiClient({
+                  baseUrl: updated.baseUrl,
+                  authToken: updated.accessToken,
+                  orgId: client.getOrgId(),
+                })
+              : null
+          );
+        }
+        setSession(updated);
+      } catch {
+        // The existing session remains available for cached work while offline.
+      }
+    }
+    const subscription = AppState.addEventListener("change", () => {
+      void refresh();
+    });
+    const timer = setInterval(() => {
+      void refresh();
+    }, 30_000);
+    return () => {
+      mounted = false;
+      subscription.remove();
+      clearInterval(timer);
+    };
+  }, [authToken]);
+
+  const pauseCurrentWorkspace = async () => {
+    if (orgId && baseUrl && userId)
+      await pauseVisitSync(JSON.stringify([baseUrl, orgId, userId]));
+  };
+
   const handleSignedIn = (newSession: MobileAuthSession) => {
+    setTab("Home");
+    setNotificationTrip(null);
     setSession(newSession);
     setSelectedTrip(null);
     setSelectedApiClient(null);
   };
 
   const handleSelectOrganization = async (orgId: string) => {
+    if (orgId === session?.activeOrgId) return;
+    await pauseCurrentWorkspace();
+    await GeofenceManager.stopGeofencing();
+    await LiveTrackingManager.stopTracking(
+      selectedApiClient ?? undefined,
+      "Workspace changed"
+    );
+    setSelectedTrip(null);
+    setSelectedApiClient(null);
     const updated = await MobileAuthService.updateActiveSelection({
       activeOrgId: orgId,
       activeTripId: null,
@@ -111,6 +298,19 @@ export function App({
     trip: MobileTrip,
     client: FieldTrackMobileApiClient
   ) => {
+    if (selectedTrip && selectedTrip.id !== trip.id) {
+      await GeofenceManager.stopGeofencing();
+      await LiveTrackingManager.stopTracking(
+        selectedApiClient ?? undefined,
+        "Trip changed"
+      );
+    }
+    setUsingCachedTrip(false);
+    if (session) {
+      const scope = JSON.stringify([session.baseUrl, client.getOrgId(), session.user.id]);
+      void saveTripSnapshot(scope, trip).catch(() => {});
+    }
+    setTab("Check In");
     setSelectedTrip(trip);
     setSelectedApiClient(client);
     const updated = await MobileAuthService.updateActiveSelection({
@@ -121,20 +321,49 @@ export function App({
     }
   };
 
-  const handleBackToTrips = async () => {
-    await GeofenceManager.stopGeofencing();
-    setSelectedTrip(null);
-    setSelectedApiClient(null);
-    const updated = await MobileAuthService.updateActiveSelection({
-      activeTripId: null,
-    });
-    if (updated) {
-      setSession(updated);
-    }
-  };
+  const handleTripUpdated = React.useCallback(
+    (trip: MobileTrip) => {
+      setSelectedTrip(trip);
+      setUsingCachedTrip(false);
+      if (baseUrl && userId) {
+        void saveTripSnapshot(JSON.stringify([baseUrl, trip.orgId, userId]), trip).catch(
+          () => {}
+        );
+      }
+    },
+    [baseUrl, userId]
+  );
 
-  const handleSignOut = async () => {
+  const handleBackToTrips = () => setTab("Trips");
+
+  const handleSignOut = () =>
+    Alert.alert(
+      "Sign out?",
+      "Signing out clears work saved on this device, including unsynced visit actions.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Sign out",
+          style: "destructive",
+          onPress: () => {
+            void signOut().catch(() =>
+              Alert.alert(
+                "Could not sign out",
+                "Try again to clear data stored on this device."
+              )
+            );
+          },
+        },
+      ]
+    );
+
+  const signOut = async () => {
+    await pauseCurrentWorkspace();
     await GeofenceManager.stopGeofencing();
+    await LiveTrackingManager.stopTracking(selectedApiClient ?? undefined, "Signed out");
+    await EventQueueManager.clearQueue();
+    await clearVisitDrafts();
+    clearPendingEvidence();
     await MobileAuthService.clearSession();
     setSelectedTrip(null);
     setSelectedApiClient(null);
@@ -142,36 +371,82 @@ export function App({
   };
 
   return (
-    <View style={styles.safeArea}>
-      {selectedTrip && selectedApiClient ? (
+    <>
+      {selectedTrip && selectedApiClient && (tab === "Check In" || !session) ? (
         <ActiveTripScreen
+          key={selectedTrip.id}
           trip={selectedTrip}
           apiClient={selectedApiClient}
           currentUserId={session?.user.id}
+          usingCachedTrip={usingCachedTrip}
           onBackToTrips={activeTrip && apiClient ? undefined : handleBackToTrips}
           onSignOut={activeTrip && apiClient ? undefined : handleSignOut}
-          onTripUpdated={(updated) => setSelectedTrip(updated)}
+          onTripUpdated={handleTripUpdated}
         />
       ) : isRestoringSession ? (
         <View style={styles.loadingState}>
           <ActivityIndicator size="large" color={MOBILE_THEME.colors.electricBlue} />
           <Text style={styles.loadingText}>Initializing FieldTrack Mobile…</Text>
         </View>
-      ) : session ? (
+      ) : session && (tab === "Trips" || !session.activeOrgId) ? (
         <TripSelectorScreen
+          key={JSON.stringify([session.baseUrl, session.activeOrgId, session.user.id])}
           session={session}
+          notificationTripId={notificationTripId}
+          onNotificationTripClosed={() => setNotificationTrip(null)}
           onSessionUpdated={(updated) => setSession(updated)}
           onSelectOrganization={handleSelectOrganization}
           onSelectTrip={handleSelectTrip}
           onSignOut={handleSignOut}
         />
+      ) : session && tab !== "Trips" ? (
+        <WorkspaceOverview
+          key={JSON.stringify([
+            session.baseUrl,
+            session.activeOrgId,
+            session.user.id,
+            tab,
+          ])}
+          tab={tab}
+          session={session}
+          trip={selectedTrip}
+          onSelectTrip={handleSelectTrip}
+          onTrips={() => setTab("Trips")}
+          onNotificationTrip={(tripId) => {
+            setNotificationTrip({ scope: workspaceScope, tripId });
+            setTab("Trips");
+          }}
+          onSignOut={handleSignOut}
+          onResumeTrip={() => setTab("Check In")}
+        />
       ) : (
         <SignInScreen onSignedIn={handleSignedIn} />
       )}
-    </View>
+      {session?.activeOrgId && !isRestoringSession && (
+        <WorkspaceTabs
+          selected={tab}
+          onSelect={(next) => {
+            if (next !== "Trips") setNotificationTrip(null);
+            setTab(next);
+          }}
+        />
+      )}
+    </>
   );
 }
 
+export function App(props: FieldTrackMobileAppProps) {
+  return (
+    <SafeAreaProvider initialMetrics={initialWindowMetrics}>
+      <SafeAreaView style={styles.safeArea}>
+        <StatusBar barStyle="dark-content" />
+        <DeviceLock>
+          <WorkspaceApp {...props} />
+        </DeviceLock>
+      </SafeAreaView>
+    </SafeAreaProvider>
+  );
+}
 export default App;
 
 const styles = StyleSheet.create({

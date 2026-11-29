@@ -1,0 +1,117 @@
+import { openDatabaseAsync } from "expo-sqlite";
+import type { MobileTrip } from "../types";
+import type { MobileChecklistItem } from "./api";
+
+let database: ReturnType<typeof openDatabaseAsync> | undefined;
+
+export function getDatabase() {
+  database ??= openDatabaseAsync("fieldtrack-visit-drafts.db")
+    .then(async (db) => {
+      await db.execAsync(`
+      CREATE TABLE IF NOT EXISTS checklist_drafts (
+        scope TEXT NOT NULL, visit_id TEXT NOT NULL, question_id TEXT NOT NULL, answer TEXT NOT NULL,
+        PRIMARY KEY (scope, visit_id, question_id)
+      );
+      CREATE TABLE IF NOT EXISTS visit_outbox (
+        scope TEXT NOT NULL, id TEXT NOT NULL, trip_id TEXT NOT NULL, payload TEXT NOT NULL,
+        created_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
+        next_attempt INTEGER NOT NULL DEFAULT 0, failure TEXT,
+        PRIMARY KEY (scope, id)
+      );
+      CREATE TABLE IF NOT EXISTS visit_ids (
+        scope TEXT NOT NULL, local_id TEXT NOT NULL, server_id TEXT NOT NULL,
+        PRIMARY KEY (scope, local_id)
+      );
+      CREATE TABLE IF NOT EXISTS trip_snapshots (
+        scope TEXT NOT NULL, trip_id TEXT NOT NULL, trip TEXT NOT NULL,
+        PRIMARY KEY (scope, trip_id)
+      );
+    `);
+      return db;
+    })
+    .catch((error) => {
+      database = undefined;
+      throw error;
+    });
+  return database;
+}
+
+export async function loadAnswerDraft(
+  scope: string,
+  visitId: string,
+  questionId: string
+) {
+  const row = await (
+    await getDatabase()
+  ).getFirstAsync<{ answer: string }>(
+    "SELECT answer FROM checklist_drafts WHERE scope = ? AND visit_id = ? AND question_id = ?",
+    scope,
+    visitId,
+    questionId
+  );
+  return row
+    ? { answer: JSON.parse(row.answer) as MobileChecklistItem["answerValue"] }
+    : null;
+}
+
+export async function saveAnswerDraft(
+  scope: string,
+  visitId: string,
+  questionId: string,
+  answer: MobileChecklistItem["answerValue"]
+) {
+  await (
+    await getDatabase()
+  ).runAsync(
+    "INSERT OR REPLACE INTO checklist_drafts (scope, visit_id, question_id, answer) VALUES (?, ?, ?, ?)",
+    scope,
+    visitId,
+    questionId,
+    JSON.stringify(answer)
+  );
+}
+
+export async function clearAnswerDraft(
+  scope: string,
+  visitId: string,
+  questionId: string
+) {
+  await (
+    await getDatabase()
+  ).runAsync(
+    "DELETE FROM checklist_drafts WHERE scope = ? AND visit_id = ? AND question_id = ?",
+    scope,
+    visitId,
+    questionId
+  );
+}
+
+export async function clearVisitDrafts() {
+  await (
+    await getDatabase()
+  ).execAsync(
+    "DELETE FROM visit_ids; DELETE FROM checklist_drafts; DELETE FROM trip_snapshots; DELETE FROM visit_outbox;"
+  );
+}
+
+export async function saveTripSnapshot(scope: string, trip: MobileTrip) {
+  await (
+    await getDatabase()
+  ).runAsync(
+    "INSERT OR REPLACE INTO trip_snapshots (scope, trip_id, trip) VALUES (?, ?, ?)",
+    scope,
+    trip.id,
+    JSON.stringify(trip)
+  );
+}
+
+export async function loadTripSnapshot(scope: string, tripId: string) {
+  const row = await (
+    await getDatabase()
+  ).getFirstAsync<{ trip: string }>(
+    "SELECT trip FROM trip_snapshots WHERE scope = ? AND trip_id = ?",
+    scope,
+    tripId
+  );
+  return row ? (JSON.parse(row.trip) as MobileTrip) : null;
+}

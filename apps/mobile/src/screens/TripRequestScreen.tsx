@@ -1,0 +1,371 @@
+import React, { useEffect, useRef, useState } from "react";
+import { Button, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import type { FieldTrackMobileApiClient, RawTripDetailResponse } from "../services/api";
+import { validateTripFields } from "../services/tripForm";
+import { MOBILE_THEME as theme } from "../theme";
+
+type Store = Awaited<
+  ReturnType<FieldTrackMobileApiClient["listStoresPage"]>
+>["items"][number];
+
+export function TripRequestScreen({
+  client,
+  onClose,
+  tripId,
+  userId,
+  canReview,
+}: {
+  client: FieldTrackMobileApiClient;
+  onClose: () => void;
+  tripId?: string;
+  userId: string;
+  canReview: boolean;
+}) {
+  const saving = useRef(false);
+  const [showFieldErrors, setShowFieldErrors] = useState(false);
+  const [fields, setFields] = useState({
+    title: "",
+    purpose: "",
+    startDate: "",
+    endDate: "",
+  });
+  const [stores, setStores] = useState<Store[]>([]);
+  const [storeCursor, setStoreCursor] = useState<string | null>(null);
+  const [storeRequest, setStoreRequest] = useState<{ cursor?: string }>({});
+  const [loadingStores, setLoadingStores] = useState(true);
+  const [storeError, setStoreError] = useState<string | null>(null);
+  const [stops, setStops] = useState<string[]>([]);
+  const [detail, setDetail] = useState<RawTripDetailResponse | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [note, setNote] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(true);
+  const [detailAttempt, setDetailAttempt] = useState(0);
+  useEffect(() => {
+    let current = true;
+    setError(null);
+    setBusy(true);
+    async function load() {
+      try {
+        if (tripId) {
+          const result = await client.getTripReview(tripId);
+          if (current) setDetail(result);
+        }
+      } catch (cause) {
+        if (current)
+          setError(cause instanceof Error ? cause.message : "Could not load trip.");
+      } finally {
+        if (current) setBusy(false);
+      }
+    }
+    void load();
+    return () => {
+      current = false;
+    };
+  }, [client, detailAttempt, tripId]);
+
+  useEffect(() => {
+    let current = true;
+    setLoadingStores(true);
+    setStoreError(null);
+    void client
+      .listStoresPage(storeRequest.cursor)
+      .then((page) => {
+        if (!current) return;
+        setStores((previous) => {
+          if (!storeRequest.cursor) return page.items;
+          const byId = new Map(previous.map((store) => [store.id, store]));
+          for (const store of page.items) byId.set(store.id, store);
+          return [...byId.values()];
+        });
+        setStoreCursor(page.nextCursor);
+      })
+      .catch((cause) => {
+        if (current)
+          setStoreError(
+            cause instanceof Error ? cause.message : "Could not load stores."
+          );
+      })
+      .finally(() => {
+        if (current) setLoadingStores(false);
+      });
+    return () => {
+      current = false;
+    };
+  }, [client, storeRequest]);
+
+  async function run(action: () => Promise<unknown>, close = true) {
+    if (saving.current) return;
+    saving.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      await action();
+      if (close) onClose();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Trip update failed.");
+    } finally {
+      saving.current = false;
+      setBusy(false);
+    }
+  }
+
+  const fieldErrors = validateTripFields(fields);
+  const trip = detail?.trip;
+  const canEdit =
+    trip?.ownerUserId === userId &&
+    (trip.status === "draft" || trip.status === "changes_requested");
+  function editTrip(current: RawTripDetailResponse) {
+    const { title, purpose, startDate, endDate } = current.trip;
+    setFields({ title, purpose, startDate, endDate });
+    setStops(
+      [...current.stops]
+        .sort((a, b) => a.sequenceNumber - b.sequenceNumber)
+        .map((stop) => stop.storeId)
+    );
+    setEditing(true);
+  }
+  return (
+    <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
+      <Button
+        title="Back to trips"
+        onPress={onClose}
+        disabled={busy && Boolean(detail)}
+      />
+      <Text accessibilityRole="header" style={styles.heading}>
+        {trip?.title ?? (tripId ? "Trip details" : "New trip request")}
+      </Text>
+      {error && (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {error}
+        </Text>
+      )}
+      {error && tripId && !detail && (
+        <Button
+          title="Retry loading trip"
+          disabled={busy}
+          onPress={() => setDetailAttempt((value) => value + 1)}
+        />
+      )}
+      {busy && <Text>Loading…</Text>}
+      {trip && detail && !editing ? (
+        <>
+          <Text style={styles.label}>{trip.status.replaceAll("_", " ")}</Text>
+          <Text>
+            {trip.startDate} to {trip.endDate}
+          </Text>
+          <Text>{trip.purpose}</Text>
+          {trip.decisionNote ? <Text>{trip.decisionNote}</Text> : null}
+          {detail.stops.map((stop) => (
+            <Text key={stop.id}>
+              {stop.sequenceNumber}.{" "}
+              {stores.find((store) => store.id === stop.storeId)?.name ?? "Store"} ·{" "}
+              {stop.status}
+            </Text>
+          ))}
+          {detail.auditEvents?.map((event) => (
+            <Text key={event.id}>
+              {event.eventType.replaceAll("_", " ")} ·{" "}
+              {new Date(event.createdAt).toLocaleDateString()} {event.note}
+            </Text>
+          ))}
+          {canEdit && (
+            <Button
+              title="Edit itinerary"
+              disabled={busy}
+              onPress={() => editTrip(detail)}
+            />
+          )}
+          {trip.ownerUserId === userId &&
+            (trip.status === "draft" || trip.status === "changes_requested") && (
+              <Button
+                disabled={busy}
+                title="Submit for approval"
+                onPress={() => void run(() => client.submitTrip(trip.id))}
+              />
+            )}
+          {canReview && trip.ownerUserId !== userId && trip.status === "submitted" && (
+            <>
+              <TextInput
+                style={styles.input}
+                accessibilityLabel="Decision note"
+                placeholder="Decision note"
+                value={note}
+                onChangeText={setNote}
+                maxLength={1000}
+              />
+              <Button
+                title="Approve"
+                disabled={busy}
+                onPress={() =>
+                  void run(() =>
+                    client.decideTrip(trip.id, "approved", note, trip.submittedAt)
+                  )
+                }
+              />
+              <Button
+                title="Reject"
+                disabled={busy || note.trim().length < 3}
+                onPress={() =>
+                  void run(() =>
+                    client.decideTrip(trip.id, "rejected", note, trip.submittedAt)
+                  )
+                }
+              />
+              <Button
+                title="Request changes"
+                disabled={busy || note.trim().length < 3}
+                onPress={() =>
+                  void run(() =>
+                    client.decideTrip(
+                      trip.id,
+                      "changes_requested",
+                      note,
+                      trip.submittedAt
+                    )
+                  )
+                }
+              />
+            </>
+          )}
+        </>
+      ) : (
+        (!tripId || editing) && (
+          <>
+            {(
+              [
+                ["title", "Trip title"],
+                ["purpose", "Purpose"],
+                ["startDate", "Start date (YYYY-MM-DD)"],
+                ["endDate", "End date (YYYY-MM-DD)"],
+              ] as const
+            ).map(([key, label]) => (
+              <View key={key}>
+                <Text style={styles.label}>{label}</Text>
+                <TextInput
+                  accessibilityLabel={label}
+                  editable={!busy}
+                  autoCapitalize={key.endsWith("Date") ? "none" : "sentences"}
+                  maxLength={key === "title" ? 160 : key === "purpose" ? 1000 : 10}
+                  value={fields[key]}
+                  style={styles.input}
+                  onChangeText={(value) =>
+                    setFields((current) => ({ ...current, [key]: value }))
+                  }
+                />
+                {showFieldErrors && fieldErrors[key] && (
+                  <Text accessibilityRole="alert" style={styles.error}>
+                    {fieldErrors[key]}
+                  </Text>
+                )}
+              </View>
+            ))}
+            <Text style={styles.label}>Select stores in visit order</Text>
+            {stops
+              .filter((id) => !stores.some((store) => store.id === id))
+              .map((id) => (
+                <Button
+                  key={id}
+                  title={`Remove selected stop ${stops.indexOf(id) + 1}`}
+                  disabled={busy}
+                  onPress={() =>
+                    setStops((current) => current.filter((stop) => stop !== id))
+                  }
+                />
+              ))}
+            {!loadingStores && !storeError && stores.length === 0 && (
+              <Text>No stores available.</Text>
+            )}
+            {stores.map((store) => {
+              const position = stops.indexOf(store.id);
+              return (
+                <Button
+                  key={store.id}
+                  title={
+                    position < 0
+                      ? `Add ${store.name}`
+                      : `Remove stop ${position + 1} · ${store.name}`
+                  }
+                  disabled={busy || (position < 0 && stops.length >= 50)}
+                  onPress={() =>
+                    setStops((current) =>
+                      current.includes(store.id)
+                        ? current.filter((id) => id !== store.id)
+                        : [...current, store.id]
+                    )
+                  }
+                />
+              );
+            })}
+            {storeError && (
+              <Text accessibilityRole="alert" style={styles.error}>
+                {storeError}
+              </Text>
+            )}
+            {loadingStores || storeError || storeCursor ? (
+              <Button
+                title={
+                  loadingStores
+                    ? "Loading stores…"
+                    : storeError
+                      ? "Retry loading stores"
+                      : "Load more stores"
+                }
+                disabled={loadingStores || busy}
+                onPress={() => {
+                  setLoadingStores(true);
+                  setStoreRequest({
+                    cursor: storeError ? storeRequest.cursor : (storeCursor ?? undefined),
+                  });
+                }}
+              />
+            ) : null}
+            <Button
+              title="Save trip draft"
+              disabled={busy || !fields.title.trim() || stops.length === 0}
+              onPress={() => {
+                setShowFieldErrors(true);
+                if (Object.keys(fieldErrors).length) return;
+                void run(async () => {
+                  const saved = await client.saveTripDraft(
+                    {
+                      ...fields,
+                      ...(trip?.startLocation
+                        ? { startLocation: trip.startLocation }
+                        : {}),
+                      ...(trip?.destinationCity
+                        ? { destinationCity: trip.destinationCity }
+                        : {}),
+                      stops: stops.map((storeId, index) => ({
+                        storeId,
+                        sequenceNumber: index + 1,
+                      })),
+                    },
+                    trip?.id
+                  );
+                  setDetail(saved);
+                  setEditing(false);
+                }, false);
+              }}
+            />
+          </>
+        )
+      )}
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  page: { padding: 20, gap: 12 },
+  heading: { fontSize: 26, fontWeight: "700", color: theme.colors.forest950 },
+  label: { fontWeight: "700", color: theme.colors.forest950 },
+  input: {
+    minHeight: 44,
+    borderWidth: 1,
+    borderColor: theme.colors.borderStrong,
+    backgroundColor: theme.colors.surfaceCard,
+    borderRadius: 8,
+    padding: 8,
+  },
+  error: { color: theme.colors.dangerText },
+});

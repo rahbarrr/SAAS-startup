@@ -1,13 +1,16 @@
-import React, { useState } from "react";
+import React from "react";
 import {
   ActivityIndicator,
   Modal,
+  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { MobileTripStop } from "../types";
+import { MOBILE_THEME } from "../theme";
 
 export interface CheckInModalProps {
   visible: boolean;
@@ -34,18 +37,42 @@ export function CheckInModal({
   onCancel,
   onRetryGps,
 }: CheckInModalProps): React.JSX.Element | null {
+  const insets = useSafeAreaInsets();
   if (!visible || !stop) return null;
 
   const accuracy = currentCoords?.accuracyMeters;
   const isAccuracyPoor = accuracy !== null && accuracy !== undefined && accuracy > 50;
   const isOutside = distanceMeters !== null && distanceMeters > 150;
-  const hasCoords = currentCoords?.latitude !== null && currentCoords?.longitude !== null;
+  const hasCoords = currentCoords?.latitude != null && currentCoords?.longitude != null;
 
   return (
-    <Modal visible={visible} transparent animationType="slide">
-      <View style={styles.overlay}>
-        <View style={styles.modalCard}>
-          <Text style={styles.title}>GPS Visit Check-in</Text>
+    <Modal
+      visible={visible}
+      transparent
+      animationType="slide"
+      onRequestClose={() => {
+        if (!isSubmitting) onCancel();
+      }}
+    >
+      <View
+        style={[
+          styles.overlay,
+          {
+            paddingTop: Math.max(16, insets.top),
+            paddingBottom: Math.max(16, insets.bottom),
+            paddingLeft: Math.max(16, insets.left),
+            paddingRight: Math.max(16, insets.right),
+          },
+        ]}
+      >
+        <ScrollView
+          style={styles.modalCard}
+          contentContainerStyle={styles.modalContent}
+          accessibilityViewIsModal
+        >
+          <Text style={styles.title} accessibilityRole="header">
+            Confirm check-in
+          </Text>
           <Text style={styles.storeName}>{stop.storeName}</Text>
           <Text style={styles.storeAddress}>
             {stop.addressLine1}
@@ -88,8 +115,8 @@ export function CheckInModal({
           {isOutside && (
             <View style={styles.alertBanner}>
               <Text style={styles.alertText}>
-                Notice: You are currently outside the 150m store geofence. Check-in will be
-                flagged for manager review.
+                Notice: You are currently outside the 150m store geofence. Check-in will
+                be flagged for manager review.
               </Text>
             </View>
           )}
@@ -106,14 +133,15 @@ export function CheckInModal({
           {!hasCoords && (
             <View style={styles.alertBanner}>
               <Text style={styles.alertText}>
-                Notice: Device location unavailable. Offline check-in will be marked pending
-                verification.
+                Device location is unavailable. Retry GPS or submit for review if your
+                organization permits it.
               </Text>
             </View>
           )}
 
           <View style={styles.buttonRow}>
             <TouchableOpacity
+              accessibilityRole="button"
               style={styles.retryBtn}
               onPress={onRetryGps}
               disabled={isSubmitting}
@@ -122,6 +150,7 @@ export function CheckInModal({
             </TouchableOpacity>
 
             <TouchableOpacity
+              accessibilityRole="button"
               style={styles.cancelBtn}
               onPress={onCancel}
               disabled={isSubmitting}
@@ -130,6 +159,7 @@ export function CheckInModal({
             </TouchableOpacity>
 
             <TouchableOpacity
+              accessibilityRole="button"
               style={[styles.confirmBtn, isSubmitting && styles.btnDisabled]}
               onPress={onConfirm}
               disabled={isSubmitting}
@@ -141,7 +171,7 @@ export function CheckInModal({
               )}
             </TouchableOpacity>
           </View>
-        </View>
+        </ScrollView>
       </View>
     </Modal>
   );
@@ -150,7 +180,7 @@ export function CheckInModal({
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: "rgba(2, 29, 36, 0.68)",
+    backgroundColor: "rgba(16, 41, 31, 0.72)",
     justifyContent: "center",
     alignItems: "center",
     padding: 20,
@@ -158,37 +188,41 @@ const styles = StyleSheet.create({
   modalCard: {
     width: "100%",
     maxWidth: 420,
-    backgroundColor: "#ffffff",
-    borderRadius: 22,
-    padding: 22,
-    shadowColor: "#021D24",
+    backgroundColor: MOBILE_THEME.colors.surfaceCard,
+    borderRadius: 24,
+    flexGrow: 0,
+    maxHeight: "100%",
+    borderWidth: 1,
+    borderColor: MOBILE_THEME.colors.borderSubtle,
+    shadowColor: "#10291F",
     shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.18,
     shadowRadius: 16,
     elevation: 8,
   },
+  modalContent: { padding: 20 },
   title: {
     fontSize: 19,
     fontWeight: "800",
-    color: "#021D24",
+    color: MOBILE_THEME.colors.textPrimary,
     marginBottom: 4,
   },
   storeName: {
     fontSize: 16,
     fontWeight: "700",
-    color: "#216A85",
+    color: MOBILE_THEME.colors.electricBlue,
   },
   storeAddress: {
     fontSize: 13,
-    color: "#093F52",
+    color: MOBILE_THEME.colors.textSecondary,
     marginBottom: 16,
   },
   statusBox: {
-    backgroundColor: "#F1F7FA",
+    backgroundColor: MOBILE_THEME.colors.canvasBg,
     borderRadius: 16,
     padding: 14,
     borderWidth: 1,
-    borderColor: "#D8EAF2",
+    borderColor: MOBILE_THEME.colors.borderSubtle,
     marginBottom: 14,
   },
   row: {
@@ -226,12 +260,15 @@ const styles = StyleSheet.create({
   },
   buttonRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
     justifyContent: "flex-end",
     alignItems: "center",
     gap: 8,
     marginTop: 8,
   },
   retryBtn: {
+    minHeight: 48,
+    justifyContent: "center",
     paddingVertical: 10,
     paddingHorizontal: 14,
     borderRadius: 999,
@@ -244,6 +281,8 @@ const styles = StyleSheet.create({
     color: "#021D24",
   },
   cancelBtn: {
+    minHeight: 48,
+    justifyContent: "center",
     paddingVertical: 10,
     paddingHorizontal: 12,
   },
@@ -253,7 +292,9 @@ const styles = StyleSheet.create({
     color: "#093F52",
   },
   confirmBtn: {
-    backgroundColor: "#216A85",
+    backgroundColor: MOBILE_THEME.colors.electricBlue,
+    minHeight: 48,
+    justifyContent: "center",
     paddingVertical: 10,
     paddingHorizontal: 18,
     borderRadius: 999,

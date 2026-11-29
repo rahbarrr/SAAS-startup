@@ -1,7 +1,7 @@
 import * as Location from "expo-location";
 import * as TaskManager from "expo-task-manager";
 import type { LiveTrackingState } from "../types";
-import { FieldTrackMobileApiClient } from "./api";
+import { FieldTrackMobileApiClient, MobileRequestError } from "./api";
 import { MobileAuthService } from "./auth";
 import { ConsentManager } from "./consent";
 
@@ -40,6 +40,13 @@ TaskManager.defineTask(FIELDTRACK_LIVE_TRACKING_TASK, async ({ data, error }) =>
     return;
   }
 
+  if (
+    !currentLiveState.activeTripId ||
+    !(await ConsentManager.isGeofencingAuthorized())
+  ) {
+    await LiveTrackingManager.stopTracking();
+    return;
+  }
   if (!data) return;
 
   const { locations } = data as { locations: Location.LocationObject[] };
@@ -61,11 +68,16 @@ TaskManager.defineTask(FIELDTRACK_LIVE_TRACKING_TASK, async ({ data, error }) =>
   };
   notifyListeners();
 
-  if (!currentLiveState.activeTripId) return;
+  const tripId = currentLiveState.activeTripId;
+  if (!tripId) return;
 
   try {
     const session = await MobileAuthService.getSavedSession();
-    if (session?.activeOrgId) {
+    if (
+      session?.activeOrgId &&
+      session.activeTripId === tripId &&
+      currentLiveState.activeTripId === tripId
+    ) {
       const client = new FieldTrackMobileApiClient({
         baseUrl: session.baseUrl,
         authToken: session.accessToken,
@@ -73,7 +85,7 @@ TaskManager.defineTask(FIELDTRACK_LIVE_TRACKING_TASK, async ({ data, error }) =>
       });
 
       await client.sendLocationEvent({
-        tripId: currentLiveState.activeTripId,
+        tripId,
         latitude,
         longitude,
         accuracyM: accuracy,
@@ -86,7 +98,14 @@ TaskManager.defineTask(FIELDTRACK_LIVE_TRACKING_TASK, async ({ data, error }) =>
       currentLiveState.syncStatus = "synced";
       notifyListeners();
     }
-  } catch (err) {
+  } catch (cause) {
+    if (
+      cause instanceof MobileRequestError &&
+      [401, 403, 404, 409].includes(cause.status)
+    ) {
+      await LiveTrackingManager.stopTracking();
+      return;
+    }
     currentLiveState.syncStatus = "offline";
     notifyListeners();
   }
@@ -126,24 +145,31 @@ export class LiveTrackingManager {
     });
 
     // Start background location updates with balanced power/distance configuration
-    await Location.startLocationUpdatesAsync(FIELDTRACK_LIVE_TRACKING_TASK, {
-      accuracy: Location.Accuracy.Balanced,
-      timeInterval: 60_000, // Every 60s when moving
-      distanceInterval: 25, // Or every 25 meters
-      showsBackgroundLocationIndicator: true, // iOS blue bar / Android persistent indicator
-      foregroundService: {
-        notificationTitle: "FieldTrack Live Tracking Active",
-        notificationBody: "Sharing trip location during authorized work hours.",
-        notificationColor: "#2563eb",
-      },
-      pausesUpdatesAutomatically: true,
-    });
+    try {
+      await Location.startLocationUpdatesAsync(FIELDTRACK_LIVE_TRACKING_TASK, {
+        accuracy: Location.Accuracy.Balanced,
+        timeInterval: 60_000, // Every 60s when moving
+        distanceInterval: 25, // Or every 25 meters
+        showsBackgroundLocationIndicator: true, // iOS blue bar / Android persistent indicator
+        foregroundService: {
+          notificationTitle: "FieldTrack Live Tracking Active",
+          notificationBody: "Sharing trip location during authorized work hours.",
+          notificationColor: "#0F5132",
+        },
+        pausesUpdatesAutomatically: true,
+      });
+    } catch (cause) {
+      await client
+        .stopTrackingSession({ tripId, reason: "Device tracking could not start" })
+        .catch(() => {});
+      throw cause;
+    }
 
     currentLiveState = {
       isTracking: true,
       activeTripId: tripId,
       sessionId: sessionResult.id,
-      lastUpdateAt: new Date().toISOString(),
+      lastUpdateAt: null,
       lastLatitude: null,
       lastLongitude: null,
       accuracyMeters: null,
@@ -156,7 +182,7 @@ export class LiveTrackingManager {
       const current = await Location.getCurrentPositionAsync({
         accuracy: Location.Accuracy.High,
       });
-      if (current?.coords) {
+      if (current?.coords && currentLiveState.activeTripId === tripId) {
         currentLiveState.lastLatitude = current.coords.latitude;
         currentLiveState.lastLongitude = current.coords.longitude;
         currentLiveState.accuracyMeters = current.coords.accuracy;
@@ -186,6 +212,8 @@ export class LiveTrackingManager {
     client?: FieldTrackMobileApiClient,
     reason?: string
   ): Promise<void> {
+    const tripId = currentLiveState.activeTripId;
+    currentLiveState = { ...currentLiveState, isTracking: false, activeTripId: null };
     try {
       const isRunning = await Location.hasStartedLocationUpdatesAsync(
         FIELDTRACK_LIVE_TRACKING_TASK
@@ -197,10 +225,10 @@ export class LiveTrackingManager {
       // Non-blocking
     }
 
-    if (currentLiveState.activeTripId && client) {
+    if (tripId && client) {
       try {
         await client.stopTrackingSession({
-          tripId: currentLiveState.activeTripId,
+          tripId,
           reason: reason ?? "Trip ended or user stopped tracking",
         });
       } catch {

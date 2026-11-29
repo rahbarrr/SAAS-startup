@@ -1,6 +1,9 @@
+import { googleSignIn, supportsGoogleSignIn } from "../services/googleSignIn";
+import * as Browser from "expo-web-browser";
 import React, { useState } from "react";
 import {
   ActivityIndicator,
+  Button,
   KeyboardAvoidingView,
   NativeModules,
   Platform,
@@ -11,7 +14,11 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { MobileAuthService, resolveDefaultApiBaseUrl } from "../services/auth";
+import {
+  MobileAuthService,
+  normalizeApiBaseUrl,
+  resolveDefaultApiBaseUrl,
+} from "../services/auth";
 import { MOBILE_THEME } from "../theme";
 import type { MobileAuthSession } from "../types";
 
@@ -73,11 +80,8 @@ export function SignInScreen({
           <View style={styles.brandBadge}>
             <Text style={styles.brandBadgeLetter}>F</Text>
           </View>
-          <Text style={styles.title}>FieldTrack Mobile Companion</Text>
-          <Text style={styles.subtitle}>
-            Sign in and select an approved or in-progress field trip to enable smart store
-            geofence check-in and check-out.
-          </Text>
+          <Text style={styles.title}>FieldTrack</Text>
+          <Text style={styles.subtitle}>Sign in to manage trips and store visits.</Text>
         </View>
 
         <View style={styles.card}>
@@ -180,6 +184,47 @@ export function SignInScreen({
               <Text style={styles.submitBtnText}>Sign In to Workspace</Text>
             )}
           </TouchableOpacity>
+          {supportsGoogleSignIn(baseUrl) && (
+            <Button
+              title="Continue with Google"
+              disabled={isSubmitting}
+              onPress={async () => {
+                setIsSubmitting(true);
+                setErrorMessage(null);
+                try {
+                  const session = await googleSignIn(baseUrl);
+                  if (session) onSignedIn(session);
+                } catch (error) {
+                  setErrorMessage(
+                    error instanceof Error ? error.message : "Google sign-in failed."
+                  );
+                } finally {
+                  setIsSubmitting(false);
+                }
+              }}
+            />
+          )}
+          {(
+            [
+              ["Create account", "/signup"],
+              ["Forgot password?", "/forgot-password"],
+            ] as const
+          ).map(([label, path]) => (
+            <Button
+              key={path}
+              title={label}
+              disabled={isSubmitting}
+              onPress={async () => {
+                try {
+                  await Browser.openBrowserAsync(normalizeApiBaseUrl(baseUrl) + path);
+                } catch {
+                  setErrorMessage(
+                    "Could not open the account page. Check the server address."
+                  );
+                }
+              }}
+            />
+          ))}
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -195,7 +240,7 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     justifyContent: "center",
     paddingHorizontal: 20,
-    paddingTop: 48,
+    paddingTop: 24,
     paddingBottom: 32,
   },
   brandHeader: {

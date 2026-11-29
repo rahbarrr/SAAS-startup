@@ -12,7 +12,8 @@
       },
       "ios": {
         "simulator": false
-      }
+      },
+      "environment": "development"
     },
     "development-android": {
       "extends": "development",
@@ -31,8 +32,22 @@
       "distribution": "internal",
       "ios": {
         "simulator": true
-      }
+      },
+      "environment": "development"
+    },
+    "preview": {
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "environment": "preview"
+    },
+    "production": {
+      "distribution": "store",
+      "android": {
+        "buildType": "app-bundle"
+      },
+      "environment": "production"
     }
   }
 }
-

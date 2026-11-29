@@ -29,6 +29,282 @@ describe("FieldTrack Mobile Auth & Trip Loading Workflow", () => {
     vi.restoreAllMocks();
   });
 
+  it("refreshes the new account independently of an older pending request", async () => {
+    const session = {
+      baseUrl: "https://fieldtrack.example",
+      accessToken: "old-access",
+      refreshToken: "old-refresh",
+      expiresAt: 1,
+      user: { id: "old-user", email: "old@example.com" },
+      organizations: [],
+      activeOrgId: null,
+    };
+    let completeOld!: (response: Response) => void;
+    const oldResponse = new Promise<Response>((resolve) => {
+      completeOld = resolve;
+    });
+    const fetchRefresh = vi
+      .fn()
+      .mockReturnValueOnce(oldResponse)
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            data: {
+              userId: "new-user",
+              accessToken: "updated-access",
+              refreshToken: "updated-refresh",
+              expiresAt: Math.floor(Date.now() / 1000) + 3600,
+            },
+          })
+        )
+      );
+    vi.stubGlobal("fetch", fetchRefresh);
+    await MobileAuthService.saveSession(session);
+    const refreshingOld = MobileAuthService.refreshSessionIfNeeded();
+    await vi.waitFor(() => expect(fetchRefresh).toHaveBeenCalledTimes(1));
+    await MobileAuthService.saveSession({
+      ...session,
+      accessToken: "new-access",
+      refreshToken: "new-refresh",
+      user: { id: "new-user", email: "new@example.com" },
+    });
+    const refreshingNew = MobileAuthService.refreshSessionIfNeeded();
+    completeOld(new Response(null, { status: 401 }));
+    await refreshingOld;
+    await expect(refreshingNew).resolves.toMatchObject({ accessToken: "updated-access" });
+    await expect(MobileAuthService.getSavedSession()).resolves.toMatchObject({
+      user: { id: "new-user" },
+      refreshToken: "updated-refresh",
+    });
+  });
+
+  it("shares one refresh for the same expired session and clears it after a 401", async () => {
+    await MobileAuthService.saveSession({
+      baseUrl: "https://fieldtrack.example",
+      accessToken: "expired",
+      refreshToken: "revoked",
+      expiresAt: 1,
+      user: { id: "employee", email: "rep@example.com" },
+      organizations: [],
+      activeOrgId: null,
+    });
+    const fetchRefresh = vi.fn().mockResolvedValue(new Response(null, { status: 401 }));
+    vi.stubGlobal("fetch", fetchRefresh);
+    await expect(
+      Promise.all([
+        MobileAuthService.refreshSessionIfNeeded(),
+        MobileAuthService.refreshSessionIfNeeded(),
+      ])
+    ).resolves.toEqual([null, null]);
+    expect(fetchRefresh).toHaveBeenCalledTimes(1);
+    MobileAuthService.resetMemoryCache();
+    await expect(MobileAuthService.getSavedSession()).resolves.toBeNull();
+  });
+
+  it("preserves search and owner scope when following a trip cursor", async () => {
+    const nextCursor = "next/page+token=";
+    const fetchTrips = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            data: [{ id: "trip-1" }],
+            meta: { pagination: { nextCursor } },
+          })
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            data: [{ id: "trip-2" }],
+            meta: { pagination: { nextCursor: null } },
+          })
+        )
+      );
+    vi.stubGlobal("fetch", fetchTrips);
+    const client = new FieldTrackMobileApiClient({
+      baseUrl: "https://fieldtrack.example",
+      orgId: "org-1",
+      authToken: "mobile-token",
+    });
+
+    const first = await client.listTripsPage({ ownerUserId: "emp-1", search: "Mumbai" });
+    expect(first).toEqual({ items: [{ id: "trip-1" }], nextCursor });
+    await expect(
+      client.listTripsPage({
+        ownerUserId: "emp-1",
+        cursor: first.nextCursor!,
+        search: "Mumbai",
+      })
+    ).resolves.toEqual({ items: [{ id: "trip-2" }], nextCursor: null });
+    const nextUrl = new URL(fetchTrips.mock.calls[1]?.[0] ?? "");
+    expect(nextUrl.pathname).toBe("/api/orgs/org-1/trips");
+    expect(nextUrl.searchParams.get("ownerUserId")).toBe("emp-1");
+    expect(nextUrl.searchParams.get("cursor")).toBe(nextCursor);
+    expect(nextUrl.searchParams.get("search")).toBe("Mumbai");
+  });
+
+  it("keeps visit history scoped to the employee when following a cursor", async () => {
+    const fetchVisits = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          data: [{ id: "visit-2" }],
+          meta: { pagination: { nextCursor: "next-page" } },
+        })
+      )
+    );
+    vi.stubGlobal("fetch", fetchVisits);
+    const client = new FieldTrackMobileApiClient({
+      baseUrl: "https://fieldtrack.example",
+      orgId: "org-1",
+      authToken: "mobile-token",
+    });
+    await expect(
+      client.listVisitsPage("emp-1", { cursor: "visit/page+1" })
+    ).resolves.toEqual({ items: [{ id: "visit-2" }], nextCursor: "next-page" });
+    const url = new URL(fetchVisits.mock.calls[0]?.[0] ?? "");
+    expect(url.pathname).toBe("/api/orgs/org-1/visits");
+    expect(url.searchParams.get("employeeUserId")).toBe("emp-1");
+    expect(url.searchParams.get("cursor")).toBe("visit/page+1");
+  });
+
+  it("uses a workspace-scoped cursor for the trip store picker", async () => {
+    const fetchStores = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          data: [{ id: "store-101" }],
+          meta: { pagination: { nextCursor: null } },
+        })
+      )
+    );
+    vi.stubGlobal("fetch", fetchStores);
+    const client = new FieldTrackMobileApiClient({
+      baseUrl: "https://fieldtrack.example",
+      orgId: "org-1",
+      authToken: "mobile-token",
+    });
+    await expect(client.listStoresPage("page+2")).resolves.toEqual({
+      items: [{ id: "store-101" }],
+      nextCursor: null,
+    });
+    const url = new URL(fetchStores.mock.calls[0]?.[0] ?? "");
+    expect(url.pathname).toBe("/api/orgs/org-1/stores");
+    expect(url.searchParams.get("cursor")).toBe("page+2");
+  });
+
+  it("requests a fresh workspace-scoped evidence link and propagates denied access", async () => {
+    const signedDownloadUrl = "https://storage.example/authorized-file";
+    const fetchEvidence = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ data: { signedDownloadUrl } }))
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { message: "Forbidden" } }), { status: 403 })
+      );
+    vi.stubGlobal("fetch", fetchEvidence);
+    const client = new FieldTrackMobileApiClient({
+      baseUrl: "https://fieldtrack.example",
+      orgId: "org-1",
+      authToken: "mobile-token",
+    });
+    await expect(client.getEvidenceLink("visit-1", "file-1")).resolves.toBe(
+      signedDownloadUrl
+    );
+    await expect(client.getEvidenceLink("visit-1", "file-1")).rejects.toMatchObject({
+      status: 403,
+    });
+    expect(fetchEvidence).toHaveBeenCalledWith(
+      "https://fieldtrack.example/api/orgs/org-1/visits/visit-1/evidence?evidenceId=file-1",
+      expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: "Bearer mobile-token" }),
+      })
+    );
+  });
+
+  it("requests notification history with the selected filter and page size", async () => {
+    const overview = {
+      items: [{ auditEventId: "event-1", tripId: "trip-1", isRead: true }],
+      totalCount: 25,
+      unreadCount: 3,
+    };
+    const fetchInbox = vi
+      .fn()
+      .mockResolvedValue(new Response(JSON.stringify({ data: overview })));
+    vi.stubGlobal("fetch", fetchInbox);
+    const client = new FieldTrackMobileApiClient({
+      baseUrl: "https://fieldtrack.example",
+      orgId: "org-1",
+      authToken: "mobile-token",
+    });
+    await expect(
+      client.listNotifications({ onlyUnread: false, limit: 20 })
+    ).resolves.toEqual(overview);
+    const url = new URL(fetchInbox.mock.calls[0]?.[0] ?? "");
+    expect(url.pathname).toBe("/api/orgs/org-1/notifications");
+    expect(url.searchParams.get("onlyUnread")).toBe("false");
+    expect(url.searchParams.get("limit")).toBe("20");
+  });
+
+  it("loads a notification trip through the workspace API and preserves a denial", async () => {
+    const fetchTrip = vi
+      .fn()
+      .mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            error: { message: "This trip is outside your assigned team." },
+          }),
+          { status: 403 }
+        )
+      );
+    vi.stubGlobal("fetch", fetchTrip);
+    const client = new FieldTrackMobileApiClient({
+      baseUrl: "https://fieldtrack.example",
+      orgId: "org-1",
+      authToken: "mobile-token",
+    });
+    await expect(client.getTripReview("trip-1")).rejects.toMatchObject({ status: 403 });
+    expect(fetchTrip).toHaveBeenCalledWith(
+      "https://fieldtrack.example/api/orgs/org-1/trips/trip-1",
+      expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: "Bearer mobile-token" }),
+      })
+    );
+  });
+
+  it("loads dashboard totals for the selected workspace and propagates rejected access", async () => {
+    const metrics = {
+      tripsAwaitingApproval: 2,
+      completedVisits: 8,
+      pendingVisits: 4,
+      exceptionsRequiringAttention: 1,
+    };
+    const fetchDashboard = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: { metrics } })))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { message: "Insufficient role" } }), {
+          status: 403,
+        })
+      );
+    vi.stubGlobal("fetch", fetchDashboard);
+    const client = new FieldTrackMobileApiClient({
+      baseUrl: "https://fieldtrack.example",
+      orgId: "org-1",
+      authToken: "mobile-token",
+    });
+
+    await expect(client.getDashboardMetrics()).resolves.toEqual(metrics);
+    await expect(client.getDashboardMetrics()).rejects.toMatchObject({ status: 403 });
+    expect(fetchDashboard).toHaveBeenCalledWith(
+      "https://fieldtrack.example/api/orgs/org-1/dashboard?limit=1",
+      expect.objectContaining({
+        method: "GET",
+        headers: expect.objectContaining({ Authorization: "Bearer mobile-token" }),
+      })
+    );
+  });
+
   it("derives LAN API base URL from Metro scriptURL or explicit env var", () => {
     expect(
       resolveDefaultApiBaseUrl({
@@ -350,6 +626,14 @@ describe("FieldTrack Mobile Auth & Trip Loading Workflow", () => {
       .fn()
       .mockImplementation(async (url: string, init?: RequestInit) => {
         if (url.endsWith("/api/orgs") && init?.method === "POST") {
+          const payload = JSON.parse(String(init?.body ?? "{}"));
+          expect(payload).toMatchObject({
+            name: "New Field Ops",
+            slug: "new-field-ops",
+            industry: "Field Operations",
+            companySize: "1-10",
+            country: "India",
+          });
           return {
             ok: true,
             status: 201,
@@ -430,5 +714,46 @@ describe("FieldTrack Mobile Auth & Trip Loading Workflow", () => {
     await expect(apiClient.getExecutableTrip("trip-draft")).rejects.toThrow(
       /Only approved or in-progress trips can be executed on mobile/
     );
+  });
+
+  it("preserves server checklist metadata when saving a false answer", async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(Response.json({ data: { checklistItems: [] } }));
+    const api = new FieldTrackMobileApiClient({
+      baseUrl: "https://fieldtrack.example",
+      authToken: "test-token",
+      orgId: "org-1",
+    });
+    await api.saveChecklistAnswer(
+      "visit-1",
+      {
+        id: "question-1",
+        questionKey: "shelf_full",
+        label: "Shelf is full",
+        answerType: "boolean",
+        answerValue: null,
+        completedAt: null,
+        required: false,
+        flagged: true,
+        answerText: null,
+      },
+      false
+    );
+    const request = fetchSpy.mock.calls[0]?.[1];
+    expect(request?.method).toBe("PATCH");
+    expect(JSON.parse(String(request?.body))).toEqual({
+      checklistItems: [
+        {
+          questionKey: "shelf_full",
+          label: "Shelf is full",
+          answerType: "boolean",
+          required: false,
+          flagged: true,
+          answerValue: false,
+          completed: true,
+        },
+      ],
+    });
   });
 });

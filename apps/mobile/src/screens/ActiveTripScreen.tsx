@@ -1,15 +1,38 @@
+import { showArrivalNotification } from "../services/arrivalNotifications";
+import { TripMap } from "../components/TripMap";
 import * as Location from "expo-location";
 import React, { useEffect, useState } from "react";
-import { Alert, FlatList, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import {
+  Alert,
+  AppState,
+  Button,
+  FlatList,
+  Linking,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  TextInput,
+  View,
+} from "react-native";
 import { GeofenceConsentModal } from "../components/GeofenceConsentModal";
 import { GeofenceStatusBanner } from "../components/GeofenceStatusBanner";
 import { CheckInModal } from "../components/CheckInModal";
+import { VisitChecklist } from "../components/VisitChecklist";
 import { LiveTrackingBar } from "../components/LiveTrackingBar";
 import type { FieldTrackMobileApiClient } from "../services/api";
 import { ConsentManager } from "../services/consent";
-import { EventQueueManager } from "../services/eventQueue";
 import { calculateDistanceMeters, GeofenceManager } from "../services/geofencing";
 import { LiveTrackingManager } from "../services/liveTracking";
+import {
+  discardFailedVisitOperation,
+  listVisitOperations,
+  outboxScope,
+  queueVisitOperation,
+  retryVisitOperation,
+  subscribeToVisitOutbox,
+  syncVisitOperations,
+  type VisitOutboxRow,
+} from "../services/visitOutbox";
 import { MOBILE_THEME } from "../theme";
 import type {
   GeofenceConsentState,
@@ -22,6 +45,7 @@ export interface ActiveTripScreenProps {
   trip: MobileTrip;
   apiClient: FieldTrackMobileApiClient;
   currentUserId?: string;
+  usingCachedTrip?: boolean;
   onBackToTrips?: () => void;
   onSignOut?: () => void;
   onTripUpdated?: (updatedTrip: MobileTrip) => void;
@@ -31,6 +55,7 @@ export function ActiveTripScreen({
   trip,
   apiClient,
   currentUserId,
+  usingCachedTrip = false,
   onBackToTrips,
   onSignOut,
   onTripUpdated,
@@ -45,9 +70,68 @@ export function ActiveTripScreen({
   const [isMonitoring, setIsMonitoring] = useState(false);
   const [monitoredCount, setMonitoredCount] = useState(0);
   const [modalVisible, setModalVisible] = useState(false);
-  const [activeVisitId, setActiveVisitId] = useState<string | null>(null);
+  const [confirmedVisitId, setActiveVisitId] = useState<string | null>(null);
   const [isProcessingManual, setIsProcessingManual] = useState(false);
-  const [syncStatus, setSyncStatus] = useState<string | null>(null);
+  const [visitNotes, setVisitNotes] = useState("");
+  const [visitLookupError, setVisitLookupError] = useState<string | null>(null);
+  const [isLoadingVisit, setIsLoadingVisit] = useState(Boolean(currentUserId));
+
+  const scope = currentUserId ? outboxScope(apiClient, currentUserId) : null;
+  const [pending, setPending] = useState<VisitOutboxRow[]>([]);
+  const localCheckIn = pending.find(
+    (row) => row.trip_id === trip.id && !row.failure && row.id.startsWith("checkin:")
+  );
+  const activeVisitId =
+    confirmedVisitId ?? (localCheckIn ? "local:" + localCheckIn.id.slice(8) : null);
+  const failedOperation = pending[0]?.failure ? pending[0] : null;
+  const [syncRevision, setSyncRevision] = useState(0);
+
+  useEffect(() => {
+    if (!scope) return;
+    let mounted = true;
+    async function readQueue() {
+      if (!scope) return;
+      const rows = await listVisitOperations(scope);
+      if (!mounted) return;
+      const current = rows.filter((row) => row.trip_id === trip.id);
+      setPending(
+        rows[0]?.failure
+          ? [rows[0], ...current.filter((row) => row.id !== rows[0]?.id)]
+          : current
+      );
+    }
+    const refresh = () => {
+      void readQueue().catch(() => {});
+    };
+    const unsubscribe = subscribeToVisitOutbox((completedTripId) => {
+      if (completedTripId === trip.id) setSyncRevision((revision) => revision + 1);
+      refresh();
+    });
+    refresh();
+    return () => {
+      mounted = false;
+      unsubscribe();
+    };
+  }, [scope, trip.id]);
+
+  useEffect(() => {
+    if (!syncRevision || !onTripUpdated) return;
+    let mounted = true;
+    void apiClient
+      .getExecutableTrip(trip.id)
+      .then(async (updated) => {
+        if (!mounted) return;
+        onTripUpdated(updated);
+        if (updated.status === "completed") {
+          await GeofenceManager.stopGeofencing();
+          await LiveTrackingManager.stopTracking(apiClient, "Trip completed");
+        }
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, [apiClient, onTripUpdated, syncRevision, trip.id]);
 
   // GPS Check-in Modal state
   const [selectedStopForCheckIn, setSelectedStopForCheckIn] =
@@ -79,10 +163,15 @@ export function ActiveTripScreen({
 
     async function init() {
       const state = await ConsentManager.getConsentState();
-      if (!mounted) return;
+      if (!mounted || usingCachedTrip) return;
       setConsentState(state);
 
-      if (state.consented && state.foregroundGranted && state.backgroundGranted) {
+      if (
+        trip.status !== "completed" &&
+        state.consented &&
+        state.foregroundGranted &&
+        state.backgroundGranted
+      ) {
         try {
           const res = await GeofenceManager.registerTripGeofences(trip, {
             currentUserId,
@@ -99,36 +188,62 @@ export function ActiveTripScreen({
 
     init();
 
-    // Set callback when geofence event is processed
-    GeofenceManager.configure({
-      onEventProcessed: async () => {
-        const { synced, failed } = await EventQueueManager.syncPendingEvents((event) =>
-          apiClient.sendGeofenceEvent(event)
-        );
-        if (mounted) {
-          setSyncStatus(`Auto Sync: ${synced} sent, ${failed} queued.`);
-        }
-        if (synced > 0 && onTripUpdated) {
-          try {
-            const refreshed = await apiClient.getExecutableTrip(trip.id);
-            if (mounted) {
-              onTripUpdated(refreshed);
-            }
-          } catch {
-            // Non-blocking refresh
-          }
-        }
-      },
-    });
-
     return () => {
       mounted = false;
     };
-  }, [trip, apiClient, currentUserId, onTripUpdated]);
+  }, [trip, usingCachedTrip, currentUserId]);
+
+  useEffect(() => {
+    if (!currentUserId || (usingCachedTrip && !syncRevision)) return;
+    let current = true;
+    async function restoreVisit() {
+      if (!currentUserId) return;
+      try {
+        const visits = await apiClient.listVisits(currentUserId, "in_progress");
+        if (!current) return;
+        const visit = visits.find((item) =>
+          trip.stops.some((stop) => stop.id === item.tripStopId)
+        );
+        if ((visit?.id ?? null) !== confirmedVisitId) {
+          setActiveVisitId(visit?.id ?? null);
+          setVisitNotes(visit?.notes ?? "");
+        }
+        setVisitLookupError(null);
+      } catch (error) {
+        if (current)
+          setVisitLookupError(
+            error instanceof Error ? error.message : "Could not restore visit."
+          );
+      } finally {
+        if (current) setIsLoadingVisit(false);
+      }
+    }
+    void restoreVisit();
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") void restoreVisit();
+    });
+    return () => {
+      current = false;
+      subscription.remove();
+    };
+  }, [
+    activeVisitId,
+    apiClient,
+    currentUserId,
+    trip.id,
+    trip.stops,
+    usingCachedTrip,
+    syncRevision,
+  ]);
 
   const handleConsentUpdated = async (newState: GeofenceConsentState) => {
     setConsentState(newState);
-    if (newState.consented && newState.foregroundGranted && newState.backgroundGranted) {
+    if (
+      trip.status !== "completed" &&
+      newState.consented &&
+      newState.foregroundGranted &&
+      newState.backgroundGranted
+    ) {
       try {
         const res = await GeofenceManager.registerTripGeofences(trip, {
           currentUserId,
@@ -150,8 +265,8 @@ export function ActiveTripScreen({
 
   const handleRevokeConsent = async () => {
     Alert.alert(
-      "Revoke Automatic Tracking?",
-      "Automatic geofence check-in and checkout will be turned off. You will need to check in manually at each store stop.",
+      "Revoke location consent?",
+      "Nearby store prompts and live trip tracking will be turned off.",
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -160,6 +275,7 @@ export function ActiveTripScreen({
           onPress: async () => {
             const state = await ConsentManager.revokeConsent();
             await GeofenceManager.stopGeofencing();
+            await LiveTrackingManager.stopTracking(apiClient, "Consent revoked");
             setIsMonitoring(false);
             setMonitoredCount(0);
             setConsentState(state);
@@ -175,7 +291,7 @@ export function ActiveTripScreen({
     accuracyMeters: number | null;
   }> => {
     try {
-      const pos = await Location.getLastKnownPositionAsync();
+      const pos = await Location.getLastKnownPositionAsync({ maxAge: 30_000 });
       if (pos?.coords) {
         return {
           latitude: pos.coords.latitude,
@@ -190,6 +306,8 @@ export function ActiveTripScreen({
   };
 
   const handleOpenCheckInModal = async (stop: MobileTripStop) => {
+    setCheckInCoords(null);
+    setDistanceToStore(null);
     setSelectedStopForCheckIn(stop);
     const coords = await getCurrentDeviceCoords();
     setCheckInCoords(coords);
@@ -244,22 +362,38 @@ export function ActiveTripScreen({
   };
 
   const handleConfirmGpsCheckIn = async () => {
-    if (!selectedStopForCheckIn) return;
+    if (!selectedStopForCheckIn || isProcessingManual) return;
     setIsProcessingManual(true);
     try {
-      const res = await apiClient.manualCheckIn({
+      const params = {
         tripStopId: selectedStopForCheckIn.id,
         latitude: checkInCoords?.latitude,
         longitude: checkInCoords?.longitude,
         accuracyMeters: checkInCoords?.accuracyMeters,
-        idempotencyKey: `chk_${selectedStopForCheckIn.id}_${Date.now()}`,
-      });
+        idempotencyKey: `checkin:${selectedStopForCheckIn.id}`,
+        deviceRecordedAt: new Date().toISOString(),
+      };
+      if (scope) {
+        await queueVisitOperation(scope, params.idempotencyKey, trip.id, {
+          kind: "check-in",
+          params,
+        });
+        setSelectedStopForCheckIn(null);
+        void syncVisitOperations(scope, apiClient).catch(() => {});
+        return;
+      }
+      const res = await apiClient.manualCheckIn(params);
       setActiveVisitId(res.visitId);
+      setVisitNotes("");
       setSelectedStopForCheckIn(null);
       if (onTripUpdated) {
         try {
           const refreshed = await apiClient.getExecutableTrip(trip.id);
           onTripUpdated(refreshed);
+          if (refreshed.status === "completed") {
+            await GeofenceManager.stopGeofencing();
+            await LiveTrackingManager.stopTracking(apiClient, "Trip completed");
+          }
         } catch {
           // Non-blocking
         }
@@ -296,52 +430,58 @@ export function ActiveTripScreen({
     }
   };
 
-  const handleManualCheckIn = async (stop: MobileTripStop) => {
-    setIsProcessingManual(true);
-    try {
-      const coords = await getCurrentDeviceCoords();
-      const res = await apiClient.manualCheckIn({
-        tripStopId: stop.id,
-        latitude: coords.latitude,
-        longitude: coords.longitude,
-        accuracyMeters: coords.accuracyMeters,
-      });
-      setActiveVisitId(res.visitId);
-      if (onTripUpdated) {
-        try {
-          const refreshed = await apiClient.getExecutableTrip(trip.id);
-          onTripUpdated(refreshed);
-        } catch {
-          // Non-blocking
-        }
+  useEffect(() =>
+    GeofenceManager.subscribeToArrival((stop) => {
+      if (activeVisitId || selectedStopForCheckIn) return;
+      if (AppState.currentState !== "active") {
+        if (scope)
+          void showArrivalNotification({ scope, tripId: trip.id }).catch(() => {});
+        return;
       }
-      Alert.alert("Check-in Recorded", `Checked into ${stop.storeName} successfully.`);
-    } catch (err) {
       Alert.alert(
-        "Check-in Error",
-        err instanceof Error ? err.message : "Failed to check in"
+        "Nearby store",
+        `You are near ${stop.storeName}. Would you like to check in?`,
+        [
+          { text: "Not Now", style: "cancel" },
+          { text: "Check In", onPress: () => void handleOpenCheckInModal(stop) },
+        ]
       );
-    } finally {
-      setIsProcessingManual(false);
-    }
-  };
+    })
+  );
 
   const handleManualCheckOut = async () => {
-    if (!activeVisitId) return;
+    if (!activeVisitId || isProcessingManual) return;
     setIsProcessingManual(true);
     try {
       const coords = await getCurrentDeviceCoords();
-      await apiClient.manualCheckOut({
+      const params = {
         visitId: activeVisitId,
+        notes: visitNotes.trim(),
+        idempotencyKey: `checkout:${activeVisitId}`,
         latitude: coords.latitude,
         longitude: coords.longitude,
         accuracyMeters: coords.accuracyMeters,
-      });
+        deviceRecordedAt: new Date().toISOString(),
+      };
+      if (scope) {
+        await queueVisitOperation(scope, params.idempotencyKey, trip.id, {
+          kind: "check-out",
+          params,
+        });
+        void syncVisitOperations(scope, apiClient).catch(() => {});
+        return;
+      }
+      await apiClient.manualCheckOut(params);
       setActiveVisitId(null);
+      setVisitNotes("");
       if (onTripUpdated) {
         try {
           const refreshed = await apiClient.getExecutableTrip(trip.id);
           onTripUpdated(refreshed);
+          if (refreshed.status === "completed") {
+            await GeofenceManager.stopGeofencing();
+            await LiveTrackingManager.stopTracking(apiClient, "Trip completed");
+          }
         } catch {
           // Non-blocking
         }
@@ -389,35 +529,101 @@ export function ActiveTripScreen({
       </View>
 
       {/* Live Tracking Bar */}
-      <LiveTrackingBar
-        trackingState={liveTrackingState}
-        onToggleTracking={handleToggleLiveTracking}
-        isLoading={isTogglingTracking}
-      />
+      {!usingCachedTrip && trip.status === "in_progress" && (
+        <LiveTrackingBar
+          trackingState={liveTrackingState}
+          onToggleTracking={handleToggleLiveTracking}
+          isLoading={isTogglingTracking}
+        />
+      )}
 
       {/* Geofence Status Banner */}
-      <GeofenceStatusBanner
-        isMonitoring={isMonitoring}
-        monitoredRegionsCount={monitoredCount}
-        consentState={consentState}
-        onOpenSettings={() => setModalVisible(true)}
-        onRevokeConsent={handleRevokeConsent}
-      />
+      {!usingCachedTrip && trip.status !== "completed" && (
+        <GeofenceStatusBanner
+          isMonitoring={isMonitoring}
+          monitoredRegionsCount={monitoredCount}
+          consentState={consentState}
+          onOpenSettings={() => setModalVisible(true)}
+          onRevokeConsent={handleRevokeConsent}
+        />
+      )}
 
-      {syncStatus && (
-        <View style={styles.syncStatusBadge}>
-          <Text style={styles.syncStatusText}>{syncStatus}</Text>
+      {usingCachedTrip && (
+        <Text accessibilityRole="alert">
+          Showing the last downloaded itinerary. Confirmed actions sync when the server is
+          reachable.
+        </Text>
+      )}
+      {pending.length > 0 && (
+        <View accessibilityLiveRegion="polite">
+          <Text>
+            {pending.length} visit action(s) saved on this device and awaiting server
+            confirmation.
+          </Text>
+          {scope && failedOperation && (
+            <>
+              <Text accessibilityRole="alert">{failedOperation.failure}</Text>
+              <Button
+                title="Retry sync"
+                onPress={() => {
+                  void retryVisitOperation(scope, failedOperation.id)
+                    .then(() => syncVisitOperations(scope, apiClient))
+                    .catch(() => {});
+                }}
+              />
+              <Button
+                title="Discard failed action"
+                onPress={() =>
+                  Alert.alert(
+                    "Discard failed action?",
+                    "This removes the saved action from this device.",
+                    [
+                      { text: "Keep", style: "cancel" },
+                      {
+                        text: "Discard",
+                        style: "destructive",
+                        onPress: () => {
+                          void discardFailedVisitOperation(
+                            scope,
+                            failedOperation.id
+                          ).catch(() => {});
+                        },
+                      },
+                    ]
+                  )
+                }
+              />
+            </>
+          )}
         </View>
       )}
+      {visitLookupError && <Text accessibilityRole="alert">{visitLookupError}</Text>}
 
       {/* Active Visit Bar */}
       {activeVisitId && (
         <View style={styles.activeVisitBar}>
-          <Text style={styles.activeVisitText}>● Visit in progress</Text>
+          <Text style={styles.activeVisitText}>
+            {activeVisitId.startsWith("local:")
+              ? "Check-in saved locally"
+              : "Visit in progress"}
+          </Text>
+          <TextInput
+            accessibilityLabel="Visit notes"
+            placeholder="Visit notes"
+            value={visitNotes}
+            onChangeText={setVisitNotes}
+            maxLength={2000}
+            style={{ flex: 1, minHeight: 44, paddingHorizontal: 8 }}
+          />
           <TouchableOpacity
             style={styles.manualCheckoutBtn}
             onPress={handleManualCheckOut}
-            disabled={isProcessingManual}
+            disabled={
+              isProcessingManual ||
+              pending.some(
+                (row) => row.trip_id === trip.id && row.id.startsWith("checkout:")
+              )
+            }
           >
             <Text style={styles.manualBtnText}>
               {isProcessingManual ? "Checking Out…" : "Manual Check-out"}
@@ -431,6 +637,21 @@ export function ActiveTripScreen({
         data={trip.stops}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.stopsList}
+        keyboardShouldPersistTaps="handled"
+        ListHeaderComponent={
+          <>
+            <TripMap stops={trip.stops} />
+            {activeVisitId && (
+              <VisitChecklist
+                key={activeVisitId}
+                client={apiClient}
+                visitId={activeVisitId}
+                tripId={trip.id}
+                userId={currentUserId}
+              />
+            )}
+          </>
+        }
         renderItem={({ item, index }) => {
           const hasCoords = item.latitude !== null && item.longitude !== null;
           return (
@@ -459,19 +680,39 @@ export function ActiveTripScreen({
               <View style={styles.stopFooter}>
                 <Text style={styles.coordMeta}>
                   {hasCoords
-                    ? "● 150m Geofence Active"
-                    : "○ No Coordinates (Manual Only)"}
+                    ? "Store coordinates available"
+                    : "Store coordinates unavailable"}
                 </Text>
 
-                {item.status === "planned" && !activeVisitId && (
+                {hasCoords && (
                   <TouchableOpacity
+                    accessibilityRole="button"
                     style={styles.manualCheckInBtn}
-                    onPress={() => handleOpenCheckInModal(item)}
-                    disabled={isProcessingManual}
+                    onPress={() => {
+                      const url = `https://www.google.com/maps/dir/?api=1&destination=${item.latitude},${item.longitude}`;
+                      void Linking.openURL(url).catch(() =>
+                        Alert.alert("Directions unavailable")
+                      );
+                    }}
                   >
-                    <Text style={styles.manualBtnText}>Check-in (GPS)</Text>
+                    <Text style={styles.manualBtnText}>Directions</Text>
                   </TouchableOpacity>
                 )}
+
+                {trip.status !== "completed" &&
+                  item.status === "planned" &&
+                  !activeVisitId &&
+                  pending.length === 0 && (
+                    <TouchableOpacity
+                      style={styles.manualCheckInBtn}
+                      onPress={() => handleOpenCheckInModal(item)}
+                      disabled={
+                        isProcessingManual || (!usingCachedTrip && isLoadingVisit)
+                      }
+                    >
+                      <Text style={styles.manualBtnText}>Check-in (GPS)</Text>
+                    </TouchableOpacity>
+                  )}
               </View>
             </View>
           );
@@ -504,8 +745,8 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: MOBILE_THEME.colors.canvasBg,
-    paddingHorizontal: 16,
-    paddingTop: 44,
+    paddingHorizontal: 20,
+    paddingTop: 16,
     paddingBottom: 16,
   },
   navBar: {
@@ -540,9 +781,11 @@ const styles = StyleSheet.create({
   },
   header: {
     backgroundColor: MOBILE_THEME.colors.obsidianHero,
-    borderRadius: MOBILE_THEME.radii.hero,
-    padding: 15,
-    marginBottom: 8,
+    borderRadius: 24,
+    padding: 20,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.08)",
   },
   headerEyebrow: {
     fontSize: 10,
@@ -553,8 +796,9 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   tripTitle: {
-    fontSize: 18,
+    fontSize: 23,
     fontWeight: "800",
+    letterSpacing: -0.5,
     color: "#FFFFFF",
   },
   tripMeta: {
@@ -565,18 +809,6 @@ const styles = StyleSheet.create({
   tripStatus: {
     fontWeight: "700",
     color: MOBILE_THEME.colors.periwinkle,
-  },
-  syncStatusBadge: {
-    backgroundColor: MOBILE_THEME.colors.electricBlueSoft,
-    paddingVertical: 5,
-    paddingHorizontal: 12,
-    borderRadius: MOBILE_THEME.radii.pill,
-    marginVertical: 4,
-  },
-  syncStatusText: {
-    fontSize: 11,
-    fontWeight: "600",
-    color: MOBILE_THEME.colors.electricBlue,
   },
   activeVisitBar: {
     flexDirection: "row",
@@ -605,11 +837,16 @@ const styles = StyleSheet.create({
   },
   stopCard: {
     backgroundColor: MOBILE_THEME.colors.surfaceCard,
-    borderRadius: MOBILE_THEME.radii.card,
-    padding: 14,
-    marginBottom: 8,
+    borderRadius: 20,
+    padding: 16,
+    marginBottom: 10,
     borderWidth: 1,
     borderColor: MOBILE_THEME.colors.borderSubtle,
+    shadowColor: "#10291F",
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.045,
+    shadowRadius: 10,
+    elevation: 2,
   },
   stopHeader: {
     flexDirection: "row",
@@ -673,9 +910,9 @@ const styles = StyleSheet.create({
   },
   manualCheckInBtn: {
     backgroundColor: MOBILE_THEME.colors.electricBlue,
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: MOBILE_THEME.radii.pill,
+    paddingHorizontal: 16,
+    paddingVertical: 11,
+    borderRadius: 14,
   },
   manualBtnText: {
     color: "#ffffff",

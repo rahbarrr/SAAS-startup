@@ -1,6 +1,8 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Button,
+  Keyboard,
   FlatList,
   StyleSheet,
   Text,
@@ -8,13 +10,17 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import { VisitAction } from "../components/VisitAction";
 import { FieldTrackMobileApiClient } from "../services/api";
 import { MobileAuthService } from "../services/auth";
+import { TripRequestScreen } from "./TripRequestScreen";
 import { MOBILE_THEME } from "../theme";
 import type { MobileAuthSession, MobileTrip, MobileTripSummary } from "../types";
 
 export interface TripSelectorScreenProps {
   session: MobileAuthSession;
+  notificationTripId?: string;
+  onNotificationTripClosed?: () => void;
   onSessionUpdated?: (session: MobileAuthSession) => void;
   onSelectOrganization: (orgId: string) => void;
   onSelectTrip: (trip: MobileTrip, apiClient: FieldTrackMobileApiClient) => void;
@@ -23,12 +29,20 @@ export interface TripSelectorScreenProps {
 
 export function TripSelectorScreen({
   session,
+  notificationTripId,
+  onNotificationTripClosed,
   onSessionUpdated,
   onSelectOrganization,
   onSelectTrip,
   onSignOut,
 }: TripSelectorScreenProps): React.JSX.Element {
   const [trips, setTrips] = useState<MobileTripSummary[]>([]);
+  const [searchText, setSearchText] = useState("");
+  const [search, setSearch] = useState("");
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [pageError, setPageError] = useState<string | null>(null);
+  const requestVersion = useRef(0);
   const [isLoading, setIsLoading] = useState(false);
   const [loadingTripId, setLoadingTripId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -40,46 +54,87 @@ export function TripSelectorScreen({
   const activeOrgId =
     session.activeOrgId ?? session.organizations[0]?.organization.id ?? null;
 
-  const loadTrips = useCallback(async () => {
-    setIsLoading(true);
-    setErrorMessage(null);
-    try {
-      let resolvedOrgId = activeOrgId;
-      if (!resolvedOrgId) {
-        const refreshed = await MobileAuthService.refreshOrganizations(session);
-        if (refreshed) {
-          onSessionUpdated?.(refreshed);
-          resolvedOrgId =
-            refreshed.activeOrgId ?? refreshed.organizations[0]?.organization.id ?? null;
+  const [request, setRequest] = useState<{ tripId?: string } | null>(null);
+  const role = session.organizations.find(
+    (item) => item.organization.id === activeOrgId
+  )?.role;
+  const canReview = role === "admin" || role === "manager";
+  const reviewClient = useMemo(
+    () =>
+      activeOrgId
+        ? new FieldTrackMobileApiClient({
+            baseUrl: session.baseUrl,
+            authToken: session.accessToken,
+            orgId: activeOrgId,
+          })
+        : null,
+    [activeOrgId, session.accessToken, session.baseUrl]
+  );
+
+  const loadTrips = useCallback(
+    async (cursor?: string) => {
+      const version = ++requestVersion.current;
+      if (cursor) {
+        setIsLoadingMore(true);
+      } else {
+        setIsLoading(true);
+        setIsLoadingMore(false);
+        setErrorMessage(null);
+      }
+      setPageError(null);
+      try {
+        if (!reviewClient) {
+          const refreshed = await MobileAuthService.refreshOrganizations(session);
+          if (refreshed && version === requestVersion.current)
+            onSessionUpdated?.(refreshed);
+          return;
+        }
+        const page = await reviewClient.listTripsPage({
+          ownerUserId: canReview ? undefined : session.user.id,
+          cursor,
+          search,
+        });
+        if (version !== requestVersion.current) return;
+        setTrips((current) => {
+          if (!cursor) return page.items;
+          const seen = new Set(current.map((trip) => trip.id));
+          return [...current, ...page.items.filter((trip) => !seen.has(trip.id))];
+        });
+        setNextCursor(page.nextCursor);
+      } catch (err) {
+        if (version !== requestVersion.current) return;
+        const message =
+          err instanceof Error ? err.message : "Failed to load field trips.";
+        if (cursor) setPageError(message);
+        else setErrorMessage(message);
+      } finally {
+        if (version === requestVersion.current) {
+          setIsLoading(false);
+          setIsLoadingMore(false);
         }
       }
-
-      if (!resolvedOrgId) {
-        setTrips([]);
-        return;
-      }
-
-      const client = new FieldTrackMobileApiClient({
-        baseUrl: session.baseUrl,
-        authToken: session.accessToken,
-        orgId: resolvedOrgId,
-      });
-
-      const allUserTrips = await client.listTrips({
-        ownerUserId: session.user.id,
-        limit: 50,
-      });
-      setTrips(allUserTrips);
-    } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : "Failed to load field trips.");
-    } finally {
-      setIsLoading(false);
-    }
-  }, [activeOrgId, onSessionUpdated, session]);
+    },
+    [canReview, onSessionUpdated, reviewClient, search, session]
+  );
 
   useEffect(() => {
-    loadTrips();
+    void loadTrips();
+    return () => {
+      requestVersion.current += 1;
+    };
   }, [loadTrips]);
+
+  const applySearch = (value: string) => {
+    Keyboard.dismiss();
+    const term = value.trim();
+    if (term === search) return;
+    requestVersion.current += 1;
+    setTrips([]);
+    setNextCursor(null);
+    setErrorMessage(null);
+    setIsLoading(true);
+    setSearch(term);
+  };
 
   const handleCreateWorkspace = async () => {
     const trimmedName = orgNameInput.trim();
@@ -174,10 +229,26 @@ export function TripSelectorScreen({
     }
   };
 
+  if ((request || notificationTripId) && reviewClient) {
+    return (
+      <TripRequestScreen
+        client={reviewClient}
+        tripId={notificationTripId ?? request?.tripId}
+        userId={session.user.id}
+        canReview={canReview}
+        onClose={() => {
+          setRequest(null);
+          if (notificationTripId) onNotificationTripClosed?.();
+          void loadTrips();
+        }}
+      />
+    );
+  }
+
   const executableTrips = trips.filter(
-    (t) =>
-      (t.status === "approved" || t.status === "in_progress") &&
-      t.ownerUserId === session.user.id
+    (item) =>
+      item.ownerUserId === session.user.id &&
+      (item.status === "approved" || item.status === "in_progress")
   );
   const pendingOrDraftCount = trips.filter(
     (t) =>
@@ -294,7 +365,12 @@ export function TripSelectorScreen({
       <View style={styles.kpiGridRow}>
         <View style={styles.kpiCompactCard}>
           <View style={styles.kpiCompactHeader}>
-            <View style={[styles.kpiDot, { backgroundColor: MOBILE_THEME.colors.electricBlue }]} />
+            <View
+              style={[
+                styles.kpiDot,
+                { backgroundColor: MOBILE_THEME.colors.electricBlue },
+              ]}
+            />
             <Text style={styles.kpiCompactLabel}>Active Routes</Text>
           </View>
           <Text style={styles.kpiCompactValue}>{executableTrips.length}</Text>
@@ -302,7 +378,12 @@ export function TripSelectorScreen({
         </View>
         <View style={styles.kpiCompactCard}>
           <View style={styles.kpiCompactHeader}>
-            <View style={[styles.kpiDot, { backgroundColor: MOBILE_THEME.colors.emeraldLive }]} />
+            <View
+              style={[
+                styles.kpiDot,
+                { backgroundColor: MOBILE_THEME.colors.emeraldLive },
+              ]}
+            />
             <Text style={styles.kpiCompactLabel}>Store Geofence</Text>
           </View>
           <Text style={styles.kpiCompactValue}>150m</Text>
@@ -345,18 +426,40 @@ export function TripSelectorScreen({
       </View>
 
       <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>
-          Authorized Trips ({executableTrips.length})
-        </Text>
+        <Text style={styles.sectionTitle}>Trips ({trips.length} loaded)</Text>
         <TouchableOpacity
           style={styles.refreshBtn}
-          onPress={loadTrips}
-          disabled={isLoading}
+          onPress={() => void loadTrips()}
+          disabled={isLoading || isLoadingMore}
         >
           <Text style={styles.refreshBtnText}>
             {isLoading ? "Refreshing…" : "↻ Refresh"}
           </Text>
         </TouchableOpacity>
+      </View>
+
+      <View style={styles.tripSearch}>
+        <TextInput
+          accessibilityLabel="Search trips"
+          style={styles.searchInput}
+          placeholder="Search trips"
+          placeholderTextColor={MOBILE_THEME.colors.textMuted}
+          value={searchText}
+          onChangeText={setSearchText}
+          maxLength={120}
+          returnKeyType="search"
+          onSubmitEditing={() => applySearch(searchText)}
+        />
+        <VisitAction title="Search" onPress={() => applySearch(searchText)} />
+        {searchText || search ? (
+          <VisitAction
+            title="Clear"
+            onPress={() => {
+              setSearchText("");
+              applySearch("");
+            }}
+          />
+        ) : null}
       </View>
 
       {pendingOrDraftCount > 0 ? (
@@ -368,26 +471,53 @@ export function TripSelectorScreen({
         </View>
       ) : null}
 
+      {activeOrgId && <Button title="New trip request" onPress={() => setRequest({})} />}
       {isLoading ? (
         <View style={styles.centeredState}>
           <ActivityIndicator size="large" color="#0284c7" />
           <Text style={styles.stateText}>Loading your field trips…</Text>
         </View>
-      ) : executableTrips.length === 0 ? (
+      ) : trips.length === 0 && errorMessage ? null : trips.length === 0 ? (
         <View style={styles.emptyCard}>
-          <Text style={styles.emptyTitle}>No Approved or In-Progress Trips Found</Text>
+          <Text style={styles.emptyTitle}>No trips found</Text>
           <Text style={styles.emptySubtitle}>
-            To start smart store geofencing, create a trip with store stops in FieldTrack
-            and have a manager approve it. Once approved, tap Refresh above.
+            {search
+              ? "Try a different search or clear the filter."
+              : "Create a trip request with store stops to get started."}
           </Text>
         </View>
       ) : (
         <FlatList
-          data={executableTrips}
+          data={trips}
           keyExtractor={(item) => item.id}
           contentContainerStyle={styles.listContent}
+          ListFooterComponent={
+            nextCursor ? (
+              <View>
+                {pageError && (
+                  <Text accessibilityRole="alert" style={styles.errorText}>
+                    {pageError}
+                  </Text>
+                )}
+                <VisitAction
+                  title={
+                    isLoadingMore
+                      ? "Loading more trips…"
+                      : pageError
+                        ? "Retry loading trips"
+                        : "Load more trips"
+                  }
+                  onPress={() => void loadTrips(nextCursor)}
+                  disabled={isLoadingMore || loadingTripId !== null}
+                />
+              </View>
+            ) : undefined
+          }
           renderItem={({ item }) => {
             const isOpening = loadingTripId === item.id;
+            const canExecute =
+              item.ownerUserId === session.user.id &&
+              (item.status === "approved" || item.status === "in_progress");
             return (
               <View style={styles.tripCard}>
                 <View style={styles.tripCardHeader}>
@@ -415,13 +545,22 @@ export function TripSelectorScreen({
 
                 <TouchableOpacity
                   style={styles.selectTripBtn}
-                  onPress={() => handleOpenTrip(item)}
+                  accessibilityRole="button"
+                  onPress={() => {
+                    if (canExecute) {
+                      void handleOpenTrip(item);
+                    } else {
+                      setRequest({ tripId: item.id });
+                    }
+                  }}
                   disabled={loadingTripId !== null}
                 >
                   <Text style={styles.selectTripBtnText}>
                     {isOpening
-                      ? "Loading Stops & Coordinates…"
-                      : "Open Trip & Configure Geofencing →"}
+                      ? "Opening trip…"
+                      : canExecute
+                        ? "Open trip"
+                        : "View trip details"}
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -437,9 +576,27 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: MOBILE_THEME.colors.canvasBg,
-    paddingHorizontal: 16,
-    paddingTop: 44,
+    paddingHorizontal: 20,
+    paddingTop: 16,
     paddingBottom: 16,
+  },
+  tripSearch: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: 8,
+    marginBottom: 12,
+  },
+  searchInput: {
+    flexGrow: 1,
+    flexBasis: 140,
+    minHeight: 48,
+    paddingHorizontal: 12,
+    borderRadius: MOBILE_THEME.radii.input,
+    borderWidth: 1,
+    borderColor: MOBILE_THEME.colors.borderStrong,
+    backgroundColor: MOBILE_THEME.colors.surfaceCard,
+    color: MOBILE_THEME.colors.textPrimary,
   },
   topBar: {
     flexDirection: "row",
@@ -452,8 +609,9 @@ const styles = StyleSheet.create({
     marginRight: 12,
   },
   screenTitle: {
-    fontSize: 20,
+    fontSize: 25,
     fontWeight: "800",
+    letterSpacing: -0.7,
     color: MOBILE_THEME.colors.textPrimary,
   },
   userEmail: {
@@ -465,8 +623,8 @@ const styles = StyleSheet.create({
     backgroundColor: MOBILE_THEME.colors.surfaceCard,
     borderWidth: 1,
     borderColor: MOBILE_THEME.colors.borderSubtle,
-    paddingHorizontal: 14,
-    paddingVertical: 7,
+    paddingHorizontal: 15,
+    paddingVertical: 10,
     borderRadius: MOBILE_THEME.radii.pill,
   },
   signOutText: {
@@ -511,9 +669,11 @@ const styles = StyleSheet.create({
   },
   heroObsidianCard: {
     backgroundColor: MOBILE_THEME.colors.obsidianHero,
-    borderRadius: MOBILE_THEME.radii.hero,
-    padding: 15,
-    marginBottom: 12,
+    borderRadius: 24,
+    padding: 20,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.08)",
   },
   heroHeaderRow: {
     flexDirection: "row",
@@ -539,10 +699,15 @@ const styles = StyleSheet.create({
   kpiCompactCard: {
     flex: 1,
     backgroundColor: MOBILE_THEME.colors.surfaceCard,
-    borderRadius: MOBILE_THEME.radii.card,
-    padding: 12,
+    borderRadius: 20,
+    padding: 15,
     borderWidth: 1,
     borderColor: MOBILE_THEME.colors.borderSubtle,
+    shadowColor: "#10291F",
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.05,
+    shadowRadius: 10,
+    elevation: 2,
   },
   kpiCompactHeader: {
     flexDirection: "row",
@@ -745,11 +910,16 @@ const styles = StyleSheet.create({
   },
   tripCard: {
     backgroundColor: MOBILE_THEME.colors.surfaceCard,
-    borderRadius: MOBILE_THEME.radii.card,
-    padding: 15,
-    marginBottom: 10,
+    borderRadius: 20,
+    padding: 18,
+    marginBottom: 12,
     borderWidth: 1,
     borderColor: MOBILE_THEME.colors.borderSubtle,
+    shadowColor: "#10291F",
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.045,
+    shadowRadius: 10,
+    elevation: 2,
   },
   tripCardHeader: {
     flexDirection: "row",
@@ -792,10 +962,10 @@ const styles = StyleSheet.create({
   },
   selectTripBtn: {
     backgroundColor: MOBILE_THEME.colors.electricBlue,
-    borderRadius: MOBILE_THEME.radii.pill,
-    paddingVertical: 11,
+    borderRadius: 14,
+    paddingVertical: 14,
     alignItems: "center",
-    marginTop: 4,
+    marginTop: 8,
   },
   selectTripBtnText: {
     color: "#ffffff",

@@ -1,0 +1,65 @@
+# FieldTrack feature status
+
+Use these markers: **Present** means a code path exists. **Partial** means a known functional or coverage gap exists. **Pending evidence** means the next verification requires a real environment or device.
+
+| Acceptance area                     | Status  | Evidence or remaining gate                                                                                                                                                                      |
+| ----------------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Preserve native design and journeys | Present | Existing Forest & Ivory theme, Home / Trips / Check In / Activity / Profile, itinerary and evidence interactions. Device accessibility and navigation walkthrough pending.                      |
+| Native build and execution          | Partial | Metro/Expo JS exports have passed previously. Android and iOS installable build artifacts and device walkthroughs are pending.                                                                  |
+| Native workflow completeness        | Partial | Core trips and visits exist. Validate long lists, poor-network recovery, lifecycle, Google sign-in, uploads and remote push.                                                                    |
+| Web build and dashboard             | Present | Prior Next.js production build, audited authorization tests, role-aware responsive layout. Authenticated visual and workflow smoke tests remain pending.                                        |
+| Workspace administration            | Present | Team, roles, invitations, status management, settings, audit and reports on existing web routes. Verify roles and denial paths in staging.                                                      |
+| API, migrations and authorization   | Present | Route handlers, common envelopes, Postgres migrations and locally exercised permissions. Real Supabase Auth/Storage and post-release checks pending.                                            |
+| Integrations                        | Partial | Maps, transactional invitation email, evidence storage, Stripe, and AI have code paths. Confirm intended services in staging, including webhook/receipt retries. Native remote push incomplete. |
+| Security and performance            | Partial | Server-side permission checks and RLS exist. Review dependency findings, realistic traffic, pagination, mobile memory, and provider failure behavior.                                           |
+| Deployment, backup and monitoring   | Partial | CI, manual DB migration workflow, Vercel and EAS configurations, release and operations runbooks. Verify isolated deployment, restore and alert handling before production.                     |
+
+See the [project audit](PROJECT_AUDIT.md) and [implementation plan](IMPLEMENTATION_PLAN.md) for scope and gate definitions. A locally passing check cannot close a hosted or physical-device gate.
+
+## Stage 1 verification
+
+On November 29, 2026, the full root suite passed 592 tests across 61 files. Root ESLint, migration lint (30 migrations) and the Next.js production build passed. Native Trips now retains server search and ownership scope while using an opaque cursor to fetch additional pages. Mobile TypeScript, all 23 tests, Android and iOS JavaScript exports, and isolated Expo native project generation passed. This machine could generate native projects but could not verify installed apps. The connected Supabase account returned no projects for hosted validation.
+
+## Stage 2 mobile Activity
+
+The Activity tab follows the visits API cursor, keeps the employee and workspace scope, and lets users retry a failed page without losing rows already shown. Pull-to-refresh replaces the history with the latest first page. The mobile API test covers cursor encoding and employee scope. Signed builds and physical-device checks are still pending.
+
+## Stage 2 mobile store picker
+
+Trip draft creation and editing can load further pages of workspace stores through the existing cursor API. Page errors can be retried without clearing the loaded stores or changing selected stop order. When editing, a selected stop can be removed even before its store is loaded. The mobile API test covers workspace scoping and cursor encoding.
+
+## Stage 3 isolated staging configuration
+
+Startup now supports `APP_ENV=staging` with HTTPS and an explicit Supabase project reference. Vercel Production requires `APP_ENV=production`, and the existing guard continues to reject production mode in Preview. The staging configuration guide is in the [release process](docs/release-process.md). Startup tests validate these boundaries and confirm malformed URLs return redacted errors. A reachable isolated environment is required to verify authenticated staging journeys.
+
+## Stage 3 mobile evidence history
+
+Users can expand a visit in Activity and open its uploaded photos or PDFs. The app requests a fresh link from the existing authorized visits endpoint and hands it to the device browser. The mobile API test verifies workspace routing, bearer authorization and propagation of access denial. Opening an actual staging storage object on a physical device remains unverified.
+
+## Stage 3 mobile session refresh
+
+Mobile refresh requests share work only for the same backend, user, and refresh token. A delayed response from an old account cannot stop the new account from refreshing or clear the replacement session. Tests cover concurrent account replacement, single-request reuse, and credential removal after a rejected refresh. Automatic credential removal uses the existing path that keeps workspace-scoped offline visit data for the next sign-in.
+
+## Stage 3 mobile notification inbox
+
+Home now offers unread and recent-history views. Users can request more items without marking newer events as read. After a read receipt is saved, the inbox reloads so the next unread item can appear. This uses the existing API window of up to 100 returned items and the repository's bounded recent-event dataset. Remote push delivery remains separate.
+
+## Stage 3 mobile notification navigation
+
+Notification cards open their related trip directly in the existing native trip detail and approval workflow. The shortcut is scoped to the current backend, workspace and account. Trip details use the signed-in API and preserve server denials. A failed detail request offers retry. Native push routing remains separate.
+
+## Stage 3 native arrival reminder navigation
+
+Tapping a device-local arrival reminder opens Check In when it matches the signed-in account, workspace, and selected approved or in-progress trip. Reminders for previous sessions or unrelated trips are ignored. The tap opens the existing screen and does not submit a check-in. Native remote delivery and physical-device tap behavior remain unverified.
+
+## Stage 3 native release preflight
+
+EAS profiles explicitly select their development, preview or production environment. Preview and production builds reject missing, local, or example backend URLs before dependency installation. The connected Expo project returned one finished Android development build from older source. Its artifact expiration date has passed, so it does not establish installability of the current branch. Fresh signed builds and physical-device verification remain open.
+
+## Stage 4 web team directory
+
+The team directory can follow the existing membership cursor beyond the first page. Manager scope is applied before the repository selects a page, and the service retains the next cursor while filtering unexpected out-of-scope rows. Administrators continue to see their organization directory. Search and role controls filter the currently loaded page. Live role-specific verification remains open.
+
+## Stage 4 native trip form
+
+The native trip planner identifies invalid calendar dates, reversed date ranges, and title/purpose limits before saving. Errors appear beside the affected fields, and failed saves retain the draft. The planner enforces the existing 50-stop ceiling and locks repeat mutations synchronously while a save or review action is pending. These checks mirror the existing backend constraints; the server remains authoritative.

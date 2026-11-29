@@ -9,8 +9,10 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ConsentManager } from "../services/consent";
 import type { GeofenceConsentState } from "../types";
+import { MOBILE_THEME } from "../theme";
 
 export interface GeofenceConsentModalProps {
   visible: boolean;
@@ -23,6 +25,7 @@ export function GeofenceConsentModal({
   onClose,
   onConsentUpdated,
 }: GeofenceConsentModalProps): React.JSX.Element {
+  const insets = useSafeAreaInsets();
   const [consentGiven, setConsentGiven] = useState(false);
   const [isRequesting, setIsRequesting] = useState(false);
   const [fgStatus, setFgStatus] = useState<boolean>(false);
@@ -64,7 +67,7 @@ export function GeofenceConsentModal({
       if (!bgGranted) {
         Alert.alert(
           "Background Permission Optional",
-          "Without background location permission, automatic check-in when your phone screen is locked or in your pocket will be limited. You can still check in manually."
+          "You can still check in manually with foreground permissions."
         );
       }
 
@@ -82,11 +85,28 @@ export function GeofenceConsentModal({
   };
 
   return (
-    <Modal visible={visible} animationType="slide" transparent>
-      <View style={styles.modalOverlay}>
-        <View style={styles.modalContainer}>
+    <Modal
+      visible={visible}
+      animationType="slide"
+      transparent
+      onRequestClose={() => {
+        if (!isRequesting) onClose();
+      }}
+    >
+      <View
+        style={[
+          styles.modalOverlay,
+          {
+            paddingTop: Math.max(16, insets.top),
+            paddingBottom: Math.max(16, insets.bottom),
+            paddingLeft: Math.max(16, insets.left),
+            paddingRight: Math.max(16, insets.right),
+          },
+        ]}
+      >
+        <View style={styles.modalContainer} accessibilityViewIsModal>
           <ScrollView contentContainerStyle={styles.scrollContent}>
-            <Text style={styles.title}>Automatic Visit Geofencing</Text>
+            <Text style={styles.title}>Nearby Store Prompts</Text>
 
             <View style={styles.infoBox}>
               <Text style={styles.infoTitle}>Privacy & Transparency Policy</Text>
@@ -96,13 +116,14 @@ export function GeofenceConsentModal({
                 trips.
               </Text>
               <Text style={styles.bulletPoint}>
-                • Only active trip stops (max 20) are monitored within a 120m radius.
+                • Only active trip stops (max 20) are monitored within a 150m radius.
               </Text>
               <Text style={styles.bulletPoint}>
-                • Monitoring stops automatically when your trip is completed or cancelled.
+                • Check-in always requires your confirmation.
               </Text>
               <Text style={styles.bulletPoint}>
-                • Continuous all-day breadcrumbs or off-shift tracking are never recorded.
+                • If you turn on live tracking during a trip, FieldTrack shares location
+                updates with authorized managers.
               </Text>
               <Text style={styles.bulletPoint}>
                 • You can revoke consent at any time and switch to manual check-in.
@@ -111,12 +132,13 @@ export function GeofenceConsentModal({
 
             <View style={styles.consentRow}>
               <Text style={styles.consentLabel}>
-                I consent to automatic visit tracking
+                I consent to location access for active trips
               </Text>
               <Switch
+                accessibilityLabel="Allow location access for active trips"
                 value={consentGiven}
                 onValueChange={handleToggleConsent}
-                trackColor={{ false: "#cbd5e1", true: "#2563eb" }}
+                trackColor={{ false: "#cbd5e1", true: MOBILE_THEME.colors.electricBlue }}
               />
             </View>
 
@@ -146,7 +168,12 @@ export function GeofenceConsentModal({
               </View>
             )}
 
-            <TouchableOpacity style={styles.closeButton} onPress={onClose}>
+            <TouchableOpacity
+              style={styles.closeButton}
+              accessibilityRole="button"
+              onPress={onClose}
+              disabled={isRequesting}
+            >
               <Text style={styles.closeButtonText}>Close & Return to Trip</Text>
             </TouchableOpacity>
           </ScrollView>
@@ -159,13 +186,15 @@ export function GeofenceConsentModal({
 const styles = StyleSheet.create({
   modalOverlay: {
     flex: 1,
-    backgroundColor: "rgba(2, 29, 36, 0.68)",
+    backgroundColor: "rgba(16, 41, 31, 0.72)",
     justifyContent: "center",
     padding: 16,
   },
   modalContainer: {
-    backgroundColor: "#ffffff",
-    borderRadius: 22,
+    backgroundColor: MOBILE_THEME.colors.surfaceCard,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: MOBILE_THEME.colors.borderSubtle,
     maxHeight: "85%",
     overflow: "hidden",
   },
@@ -175,12 +204,12 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 20,
     fontWeight: "800",
-    color: "#021D24",
+    color: MOBILE_THEME.colors.textPrimary,
     marginBottom: 12,
   },
   infoBox: {
-    backgroundColor: "#F1F7FA",
-    borderColor: "#D8EAF2",
+    backgroundColor: MOBILE_THEME.colors.canvasBg,
+    borderColor: MOBILE_THEME.colors.borderSubtle,
     borderWidth: 1,
     borderRadius: 16,
     padding: 14,
@@ -194,7 +223,7 @@ const styles = StyleSheet.create({
   },
   infoText: {
     fontSize: 13,
-    color: "#093F52",
+    color: MOBILE_THEME.colors.textSecondary,
     lineHeight: 18,
     marginBottom: 8,
   },
@@ -240,7 +269,7 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   primaryButton: {
-    backgroundColor: "#216A85",
+    backgroundColor: MOBILE_THEME.colors.electricBlue,
     paddingVertical: 11,
     borderRadius: 999,
     alignItems: "center",

@@ -350,6 +350,15 @@ export async function submitLiveLocationUpdate(params: {
     );
   }
 
+  const session = await params.locationRepository.getActiveTrackingSession(
+    context.orgId,
+    detail.trip.id,
+    context.user.id
+  );
+  if (!session?.consentRecordedAt) {
+    throw new AppError("CONFLICT", "An active, consented tracking session is required.", 409);
+  }
+
   return params.locationRepository.recordLocationEvent({
     orgId: context.orgId,
     tripId: detail.trip.id,

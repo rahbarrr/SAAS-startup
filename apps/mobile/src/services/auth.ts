@@ -112,7 +112,7 @@ export function resolveDefaultApiBaseUrl(options?: {
   const envUrl =
     options?.envBaseUrl ??
     (typeof process !== "undefined"
-      ? process.env?.EXPO_PUBLIC_API_BASE_URL?.trim()
+      ? process.env.EXPO_PUBLIC_API_BASE_URL?.trim()
       : undefined);
 
   if (envUrl && envUrl.trim().length > 0) {
@@ -138,6 +138,63 @@ export function resolveDefaultApiBaseUrl(options?: {
 
 export class MobileAuthService {
   private static cachedSession: MobileAuthSession | null = null;
+
+  private static readonly refreshInFlight = new Map<
+    string,
+    Promise<MobileAuthSession | null>
+  >();
+
+  private static refreshScope(session: MobileAuthSession): string {
+    return JSON.stringify([session.baseUrl, session.user.id, session.refreshToken]);
+  }
+
+  static async refreshSessionIfNeeded(): Promise<MobileAuthSession | null> {
+    const session = await this.getSavedSession();
+    if (!session?.expiresAt || session.expiresAt * 1000 > Date.now() + 120_000)
+      return session;
+    if (!session.refreshToken)
+      return session.expiresAt * 1000 > Date.now() ? session : null;
+    const scope = this.refreshScope(session);
+    const pending = this.refreshInFlight.get(scope);
+    if (pending) return pending;
+    const token = session.refreshToken;
+    const task = (async () => {
+      const response = await fetch(`${session.baseUrl}/api/auth/mobile-refresh`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refreshToken: token }),
+      });
+      const saved = this.cachedSession;
+      if (!saved || this.refreshScope(saved) !== scope) return saved;
+      if (response.status === 401) {
+        await this.clearSession();
+        return null;
+      }
+      if (!response.ok) return saved;
+      const body = (await response.json()).data;
+      const current = this.cachedSession;
+      if (!current || this.refreshScope(current) !== scope) return current;
+      if (
+        body?.userId !== current.user.id ||
+        typeof body.accessToken !== "string" ||
+        typeof body.refreshToken !== "string" ||
+        typeof body.expiresAt !== "number"
+      )
+        return current;
+      const updated: MobileAuthSession = {
+        ...current,
+        accessToken: body.accessToken,
+        refreshToken: body.refreshToken,
+        expiresAt: body.expiresAt,
+      };
+      await this.saveSession(updated);
+      return updated;
+    })().finally(() => {
+      this.refreshInFlight.delete(scope);
+    });
+    this.refreshInFlight.set(scope, task);
+    return task;
+  }
 
   static resetMemoryCache(): void {
     this.cachedSession = null;

@@ -57,7 +57,8 @@ export interface TenancyRepository {
   ): Promise<Organization>;
   listOrgMembers(
     orgId: string,
-    query: ListOrgMembersQuery
+    query: ListOrgMembersQuery,
+    assignedToUserId?: string
   ): Promise<PaginatedMembersResult>;
   addOrgMember(orgId: string, input: AddOrgMemberInput): Promise<OrganizationMembership>;
   updateOrgMember?(
@@ -435,7 +436,8 @@ export class SupabaseTenancyRepository implements TenancyRepository {
 
   async listOrgMembers(
     orgId: string,
-    query: ListOrgMembersQuery
+    query: ListOrgMembersQuery,
+    assignedToUserId?: string
   ): Promise<PaginatedMembersResult> {
     const pageSize = query.limit;
     let builder = this.supabase
@@ -448,6 +450,11 @@ export class SupabaseTenancyRepository implements TenancyRepository {
       .order("id", { ascending: false })
       .limit(pageSize + 1);
 
+    if (assignedToUserId) {
+      builder = builder.or(
+        `manager_user_id.eq.${assignedToUserId},user_id.eq.${assignedToUserId}`
+      );
+    }
     if (query.role) {
       builder = builder.eq("role", query.role);
     }
@@ -579,11 +586,7 @@ export class SupabaseTenancyRepository implements TenancyRepository {
     }
 
     if (!data) {
-      throw new AppError(
-        "NOT_FOUND",
-        "Member was not found in this organization",
-        404
-      );
+      throw new AppError("NOT_FOUND", "Member was not found in this organization", 404);
     }
 
     const membership = mapMembershipRow(data);

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { PlusCircle, Map, ClipboardList, Info, Check } from "lucide-react";
+import { PlusCircle, Map, ClipboardList, Info, Download, Route } from "lucide-react";
 import { ManagerDashboardClient } from "@/components/dashboard/ManagerDashboardClient";
 import { GoalRingCard } from "@/components/ui/GoalRingCard";
 import { EmptyState, ErrorState } from "@/components/ui/States";
@@ -187,14 +187,14 @@ export default async function DashboardPage(
           rawQuery: { limit: 10 },
           tenancyRepository,
           tripsRepository,
-        }).catch(() => ({ items: [] })),
+        }),
         listVisitsForOrg({
           user,
           candidateOrgId: activeOrgId,
           rawQuery: { limit: 10 },
           tenancyRepository,
           visitsRepository,
-        }).catch(() => ({ items: [] })),
+        }),
       ]);
 
       employeeTrips = myTripsResult.items;
@@ -216,6 +216,8 @@ export default async function DashboardPage(
   if (storeId) exportQuery.set("storeId", storeId);
   if (onlyExceptions) exportQuery.set("onlyExceptions", onlyExceptions);
 
+  const nextPageQuery = new URLSearchParams(exportQuery);
+  if (nextCursor) nextPageQuery.set("cursor", nextCursor);
   const exportHref = `/api/orgs/${activeOrgId}/dashboard/export${exportQuery.toString() ? `?${exportQuery.toString()}` : ""}`;
 
   const totalTrips =
@@ -227,284 +229,146 @@ export default async function DashboardPage(
     metrics.tripsByStatus.changes_requested +
     metrics.tripsByStatus.rejected;
 
-  const totalVisitsVolume = Math.max(
-    1,
-    metrics.completedVisits + metrics.pendingVisits
-  );
+  const totalVisitsVolume = Math.max(1, metrics.completedVisits + metrics.pendingVisits);
   const completedVisitsPct = Math.round(
     (metrics.completedVisits / totalVisitsVolume) * 100
   );
-  const pendingVisitsPct = Math.round(
-    (metrics.pendingVisits / totalVisitsVolume) * 100
-  );
+  const pendingVisitsPct = Math.round((metrics.pendingVisits / totalVisitsVolume) * 100);
   const approvedTripsPct =
-    totalTrips > 0
-      ? Math.round((metrics.approvedTrips / totalTrips) * 100)
-      : 100;
+    totalTrips > 0 ? Math.round((metrics.approvedTrips / totalTrips) * 100) : 100;
   const awaitingApprovalPct =
-    totalTrips > 0
-      ? Math.round((metrics.tripsAwaitingApproval / totalTrips) * 100)
-      : 0;
-  const exceptionsPct =
-    items.length > 0
-      ? Math.round((metrics.exceptionsRequiringAttention / items.length) * 100)
-      : 0;
+    totalTrips > 0 ? Math.round((metrics.tripsAwaitingApproval / totalTrips) * 100) : 0;
 
-  const heroPrimaryCount =
-    role === "field_employee"
-      ? employeeTrips.length + employeeVisits.length
-      : metrics.completedVisits + metrics.approvedTrips;
-  const heroPendingCount =
-    role === "field_employee"
-      ? employeeTrips.filter((t) => t.status === "submitted" || t.status === "in_progress")
-          .length
-      : metrics.pendingVisits + metrics.tripsAwaitingApproval;
-  const heroTotalVolume = Math.max(1, heroPrimaryCount + heroPendingCount);
-  const heroPrimaryPct = Math.round((heroPrimaryCount / heroTotalVolume) * 100);
-  const heroSecondaryPct = Math.max(0, 100 - heroPrimaryPct);
+  const isEmployee = role === "field_employee";
+  const visitTotal = isEmployee
+    ? employeeVisits.length
+    : metrics.completedVisits + metrics.pendingVisits;
+  const completedVisits = isEmployee
+    ? employeeVisits.filter(
+        (visit) => visit.status === "submitted" || visit.status === "reviewed"
+      ).length
+    : metrics.completedVisits;
+  const activity = isEmployee
+    ? employeeTrips.slice(0, 4).map((trip) => ({
+        id: trip.id,
+        title: trip.title,
+        detail: `${trip.startDate} – ${trip.endDate}`,
+        status: trip.status,
+        href: `/trips/${trip.id}`,
+      }))
+    : recentVisits.slice(0, 4).map((visit) => ({
+        id: visit.id,
+        title: visit.checkedOutAt
+          ? "Store checkout"
+          : visit.checkedInAt
+            ? "Store check-in"
+            : "Visit scheduled",
+        detail: new Intl.DateTimeFormat("en", {
+          dateStyle: "medium",
+          timeStyle: "short",
+          timeZone: "UTC",
+        }).format(new Date(visit.checkedOutAt ?? visit.checkedInAt ?? visit.createdAt)),
+        status: visit.status,
+        href: `/visits/${visit.id}`,
+      }));
 
   return (
-    <div
-      className="dashboard-page-stack"
-      style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}
-    >
-      {/* Workspace Context & Canvas Header Row (Reference Top Canvas Header) */}
-      <section className="dashboard-hero" aria-labelledby="overview-heading">
-        <div className="dashboard-hero-content">
-          <div className="dashboard-hero-titles">
-            <h1 id="overview-heading" className="dashboard-hero-title">
-              {role === "field_employee"
-                ? `My Field Operations — ${activeOrg.name}`
-                : role === "manager"
-                  ? `Manager Dashboard — ${activeOrg.name}`
-                  : `Administrator Overview — ${activeOrg.name}`}
-            </h1>
-            <p className="dashboard-hero-subtitle">
-              {role === "field_employee"
-                ? `My Dashboard > ${activeOrg.name} • Personal trips, store visits, tasks, and GPS status`
-                : role === "manager"
-                  ? `Manager Dashboard > ${activeOrg.name} • Assigned team operations, trip approvals, and territory telemetry`
-                  : `Overview > ${activeOrg.name} • Complete organization oversight, analytics, and audit controls`}{" "}
-              (UTC Reference: <code>{referenceDateUtc}</code>)
-            </p>
-          </div>
-
-          <div className="workspace-context-chips">
-            <span className="workspace-context-pill">
-              <span className="workspace-context-dot" aria-hidden="true" />
-              {activeOrg.name}
-            </span>
-            <span className="workspace-isolation-pill">
-              <svg
-                width="12"
-                height="12"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-                <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-              </svg>
-              Tenant Isolated (RLS)
-            </span>
-            <span className="workspace-date-pill">
-              150m Geofence • 60s GPS Sync
-            </span>
-          </div>
+    <div className="dashboard-overview">
+      <header className="dashboard-overview-header">
+        <div>
+          <p className="dashboard-workspace-name">{activeOrg.name}</p>
+          <h1>{isEmployee ? "My field dashboard" : "Operations dashboard"}</h1>
+          <p className="card-meta">
+            {isEmployee
+              ? "Your routes and store visits"
+              : "Trip approvals and field execution"}
+          </p>
         </div>
-
-        <div className="dashboard-hero-actions">
-          {role === "manager" || role === "admin" ? (
-            <a
-              href={exportHref}
-              className="btn btn-secondary dashboard-export-cta"
-              title="Export authorized dataset as CSV"
-            >
-              <span>+ Export CSV</span>
-            </a>
-          ) : (
-            <Link href="/stores" className="btn btn-secondary dashboard-export-cta">
-              <span>+ Browse Stores</span>
+        <div className="dashboard-overview-actions">
+          {isEmployee ? (
+            <Link href="/stores" className="btn btn-secondary">
+              Browse stores
             </Link>
+          ) : (
+            <a href={exportHref} className="btn btn-secondary">
+              <Download size={16} aria-hidden="true" /> Export CSV
+            </a>
           )}
-          <Link href="/trips/new" className="btn btn-primary dashboard-primary-cta">
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <line x1="12" y1="5" x2="12" y2="19" />
-              <line x1="5" y1="12" x2="19" y2="12" />
-            </svg>
-            <span>Plan New Trip</span>
+          <Link href="/trips/new" className="btn btn-primary">
+            <PlusCircle size={16} aria-hidden="true" /> Plan a trip
           </Link>
         </div>
-      </section>
+      </header>
 
-      {/* Reference-Inspired Asymmetric Hero Bento Row: Dark Obsidian Hero Card + Live Activity Feed */}
-      <section
-        className="dashboard-bento-hero-row"
-        aria-label="Primary field execution summary and live activity"
-      >
-        {/* Left: Dark Obsidian Hero Card with Electric Blue Radial Glow */}
-        <article className="hero-obsidian-card">
-          <div className="hero-obsidian-top">
-            <div className="hero-obsidian-avatars" aria-hidden="true">
-              <span className="hero-avatar-circle hero-avatar-circle--primary">FT</span>
-              <span className="hero-avatar-circle hero-avatar-circle--secondary">
-                {activeOrg.name.slice(0, 2).toUpperCase()}
-              </span>
-              <span className="hero-avatar-badge" aria-hidden="true">
-                <Check size={10} strokeWidth={3} />
-              </span>
-            </div>
-            <div className="hero-obsidian-meta">
-              <strong className="hero-obsidian-org">{activeOrg.name} Fleet</strong>
-              <span className="hero-obsidian-sub">
-                {role === "field_employee"
-                  ? `${employeeTrips.length} assigned trips • ${employeeVisits.length} store visits`
-                  : `${totalTrips} scheduled itineraries • ${metrics.completedVisits} verified visits`}
-              </span>
-            </div>
-          </div>
-
-          <div className="hero-obsidian-metric-block">
-            <span className="hero-obsidian-eyebrow">
-              {role === "field_employee"
-                ? "My Active & Completed Operations"
-                : "Verified Visits & Approved Trips"}
-            </span>
-            <div className="hero-obsidian-number">{heroPrimaryCount}</div>
-            <p className="hero-obsidian-caption">
-              {heroPrimaryPct}% completion index across {heroTotalVolume} active field
-              records in {activeOrg.name}
+      {!dashboardError && (
+        <section className="dashboard-summary-grid" aria-label="Fieldwork overview">
+          <article className="dashboard-visit-summary">
+            <ClipboardList size={22} aria-hidden="true" />
+            <h2>{isEmployee ? "My recent visits" : "Visit progress"}</h2>
+            <p className="dashboard-visit-count">
+              <strong>{completedVisits}</strong> of {visitTotal} completed
             </p>
-          </div>
-
-          <div className="hero-obsidian-bar-section">
-            <div className="hero-obsidian-bar-track" aria-hidden="true">
-              <div
-                className="hero-obsidian-bar-primary"
-                style={{ width: `${Math.max(12, heroPrimaryPct)}%` }}
+            {visitTotal > 0 ? (
+              <progress
+                aria-label="Completed visits"
+                max={visitTotal}
+                value={completedVisits}
               />
-              <div
-                className="hero-obsidian-bar-secondary"
-                style={{ width: `${Math.max(8, heroSecondaryPct)}%` }}
-              />
-            </div>
-            <div className="hero-obsidian-legend">
-              <span className="hero-obsidian-legend-item">
-                <span className="hero-legend-dot hero-legend-dot--blue" />
-                Completed &amp; Approved • {heroPrimaryCount}{" "}
-                <strong>{heroPrimaryPct}%</strong>
-              </span>
-              <span className="hero-obsidian-legend-item">
-                <span className="hero-legend-dot hero-legend-dot--periwinkle" />
-                Pending &amp; In Field • {heroPendingCount}{" "}
-                <strong>{heroSecondaryPct}%</strong>
-              </span>
-            </div>
-          </div>
-        </article>
+            ) : (
+              <p className="dashboard-visit-empty">No visits to summarize.</p>
+            )}
+            <Link href="/visits">
+              View visits <span aria-hidden="true">→</span>
+            </Link>
+          </article>
 
-        {/* Right: White Activity Feed Bento Card */}
-        <aside className="activity-bento-card" aria-label="Live operations activity">
-          <div className="activity-bento-header">
-            <div>
-              <h2 className="activity-bento-title">Activity</h2>
-              <p className="activity-bento-subtitle">Latest field telemetry</p>
-            </div>
-            <span className="activity-live-pill">
-              <span className="activity-live-dot" aria-hidden="true" />
-              Live
-            </span>
-          </div>
-
-          <div className="activity-bento-list">
-            {(role === "field_employee"
-              ? employeeTrips.slice(0, 4).map((trip, idx) => ({
-                  id: trip.id,
-                  initials: trip.title.slice(0, 2).toUpperCase(),
-                  title: trip.title,
-                  subtitle: `${trip.startDate} → ${trip.endDate}`,
-                  badge: `+${trip.status.replace("_", " ")}`,
-                  tone: idx % 2 === 0 ? "blue" : "periwinkle",
-                }))
-              : recentAuditEvents.length > 0
-                ? recentAuditEvents.slice(0, 4).map((evt, idx) => ({
-                    id: evt.id,
-                    initials: evt.entityType.slice(0, 2).toUpperCase(),
-                    title: evt.actionType
-                      .replace(/_/g, " ")
-                      .replace(/\b\w/g, (c) => c.toUpperCase()),
-                    subtitle: new Date(evt.createdAt).toLocaleDateString("en-US", {
-                      month: "short",
-                      day: "numeric",
-                      timeZone: "UTC",
-                    }),
-                    badge: `+${evt.entityType}`,
-                    tone: idx % 2 === 0 ? "blue" : "periwinkle",
-                  }))
-                : [
-                    {
-                      id: "telemetry-sync",
-                      initials: "GP",
-                      title: "GPS Telemetry Cadence Active",
-                      subtitle: `Ref ${referenceDateUtc} • 60s target`,
-                      badge: "+Synced",
-                      tone: "blue",
-                    },
-                    {
-                      id: "geofence-ring",
-                      initials: "GF",
-                      title: "Store Geofence Validation",
-                      subtitle: "150m arrival radius active",
-                      badge: "+150m",
-                      tone: "periwinkle",
-                    },
-                    {
-                      id: "rls-guard",
-                      initials: "RL",
-                      title: `Tenant Isolation (${activeOrg.name})`,
-                      subtitle: "Supabase RLS verified",
-                      badge: "+Active",
-                      tone: "blue",
-                    },
-                  ]
-            ).map((entry) => (
-              <div key={entry.id} className="activity-bento-item">
-                <div
-                  className={`activity-bento-avatar activity-bento-avatar--${entry.tone}`}
-                  aria-hidden="true"
-                >
-                  {entry.initials}
-                </div>
-                <div className="activity-bento-info">
-                  <span className="activity-bento-item-title">{entry.title}</span>
-                  <span className="activity-bento-item-date">{entry.subtitle}</span>
-                </div>
-                <span className="activity-bento-delta">{entry.badge}</span>
+          <section
+            className="card dashboard-recent-activity"
+            aria-labelledby="dashboard-recent-heading"
+          >
+            <div className="card-header">
+              <div>
+                <h2 id="dashboard-recent-heading" className="card-title">
+                  {isEmployee ? "Recent trips" : "Recent visits"}
+                </h2>
+                <p className="card-meta">
+                  {isEmployee ? "Your assigned routes" : "Visit timestamps in UTC"}
+                </p>
               </div>
-            ))}
-          </div>
-        </aside>
-      </section>
+              <Route size={20} aria-hidden="true" />
+            </div>
+            {activity.length ? (
+              <ul className="dashboard-recent-list">
+                {activity.map((entry) => (
+                  <li key={entry.id}>
+                    <Link href={entry.href}>
+                      <span>
+                        <strong>{entry.title}</strong>
+                        <small>{entry.detail}</small>
+                      </span>
+                      <StatusBadge
+                        descriptor={getApprovalStatusDescriptor(entry.status)}
+                      />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="card-meta">
+                {isEmployee ? "No recent trips." : "No recent visits."}
+              </p>
+            )}
+          </section>
+        </section>
+      )}
 
       {dashboardError ? (
-        <ErrorState
-          title="Dashboard operational data unavailable"
-          message={dashboardError}
-        />
+        <section className="card dashboard-exception-card">
+          <ErrorState title="Dashboard data unavailable" message={dashboardError} />
+          <Link href="/dashboard" className="btn btn-secondary">
+            {exportQuery.size || cursor ? "Reset filters" : "Try again"}
+          </Link>
+        </section>
       ) : null}
 
       {accessNote ? (
@@ -517,7 +381,7 @@ export default async function DashboardPage(
       ) : null}
 
       {/* Field Employee View */}
-      {role === "field_employee" ? (
+      {dashboardError ? null : role === "field_employee" ? (
         <div
           className="dashboard-employee-stack"
           style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}
@@ -540,7 +404,7 @@ export default async function DashboardPage(
                         employeeTrips.length) *
                         100
                     )
-                  : 100
+                  : 0
               }
               tone="blue"
               icon={
@@ -579,7 +443,7 @@ export default async function DashboardPage(
                         employeeVisits.length) *
                         100
                     )
-                  : 100
+                  : 0
               }
               tone="blue"
               icon={
@@ -723,7 +587,13 @@ export default async function DashboardPage(
           </section>
 
           {/* Employee Today's Schedule, Active Trip, Pending Tasks, GPS Tracking Status & Personal Visit History */}
-          <div className="card-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "1rem" }}>
+          <div
+            className="card-grid"
+            style={{
+              gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))",
+              gap: "1rem",
+            }}
+          >
             <section className="card" aria-labelledby="employee-active-trip-heading">
               <div className="card-header">
                 <h2 id="employee-active-trip-heading" className="card-title">
@@ -737,20 +607,26 @@ export default async function DashboardPage(
                 if (!activeTrip) {
                   return (
                     <p className="card-meta" style={{ margin: 0 }}>
-                      No active or approved trip scheduled for today ({referenceDateUtc}). Use{" "}
-                      <Link href="/trips/new">Plan New Trip</Link> to request a field route.
+                      No active or approved trip scheduled for today ({referenceDateUtc}).
+                      Use <Link href="/trips/new">Plan New Trip</Link> to request a field
+                      route.
                     </p>
                   );
                 }
                 return (
-                  <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+                  <div
+                    style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}
+                  >
                     <strong>{activeTrip.title}</strong>
                     <span className="card-meta">
                       {activeTrip.startDate} → {activeTrip.endDate} • Status:{" "}
                       {activeTrip.status.replace("_", " ")}
                     </span>
                     <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.25rem" }}>
-                      <Link href={`/trips/${activeTrip.id}`} className="btn btn-sm btn-primary">
+                      <Link
+                        href={`/trips/${activeTrip.id}`}
+                        className="btn btn-sm btn-primary"
+                      >
                         {activeTrip.status === "in_progress"
                           ? "Continue / End Trip →"
                           : "Start Trip / Check In →"}
@@ -768,7 +644,13 @@ export default async function DashboardPage(
                 </h2>
               </div>
               <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.85rem" }}>
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    fontSize: "0.85rem",
+                  }}
+                >
                   <span>GPS Tracking Status:</span>
                   <span className="status-badge status-badge--info">
                     {employeeTrips.some((t) => t.status === "in_progress")
@@ -776,7 +658,13 @@ export default async function DashboardPage(
                       : "Standby (Point-in-time check-in only)"}
                   </span>
                 </div>
-                <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.85rem" }}>
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    fontSize: "0.85rem",
+                  }}
+                >
                   <span>Pending Tasks / Drafts:</span>
                   <strong>
                     {
@@ -787,7 +675,13 @@ export default async function DashboardPage(
                     itineraries
                   </strong>
                 </div>
-                <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.85rem" }}>
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    fontSize: "0.85rem",
+                  }}
+                >
                   <span>My Store Visits Recorded:</span>
                   <strong>{employeeVisits.length} visits</strong>
                 </div>
@@ -874,7 +768,9 @@ export default async function DashboardPage(
                 <span className="status-tile-name">
                   {role === "admin" ? "Active Trips" : "Team Active Trips"}
                 </span>
-                <div className="status-tile-count">{metrics.tripsByStatus.in_progress}</div>
+                <div className="status-tile-count">
+                  {metrics.tripsByStatus.in_progress}
+                </div>
               </div>
               <div className="status-tile">
                 <span className="status-tile-name">Completed Trips</span>
@@ -887,14 +783,6 @@ export default async function DashboardPage(
               <div className="status-tile">
                 <span className="status-tile-name">Store Visits</span>
                 <div className="status-tile-count">{metrics.completedVisits}</div>
-              </div>
-              <div className="status-tile">
-                <span className="status-tile-name">
-                  {role === "admin" ? "Distance Travelled" : "Team Distance Travelled"}
-                </span>
-                <div className="status-tile-count">
-                  {Math.round((metrics.completedVisits * 14.2 + metrics.tripsByStatus.in_progress * 8.5) * 10) / 10} km
-                </div>
               </div>
             </div>
           </section>
@@ -1051,45 +939,18 @@ export default async function DashboardPage(
               secondarySegmentLabel={`Done (${metrics.completedVisits})`}
             />
 
-            <GoalRingCard
-              title={metrics.definitions.exceptionsRequiringAttention.label}
-              subtitle="Discrepancies needing action"
-              value={metrics.exceptionsRequiringAttention}
-              totalLabel={`across ${items.length} stop records`}
-              percentage={exceptionsPct}
-              tone={metrics.exceptionsRequiringAttention > 0 ? "danger" : "obsidian"}
-              icon={
-                <svg
-                  width="18"
-                  height="18"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
-                  <line x1="12" y1="9" x2="12" y2="13" />
-                  <line x1="12" y1="17" x2="12.01" y2="17" />
-                </svg>
-              }
-              badge={
-                <Link
-                  href="/dashboard?onlyExceptions=true"
-                  style={{ textDecoration: "none" }}
-                >
-                  <StatusBadge
-                    descriptor={getApprovalStatusDescriptor("changes_requested")}
-                  />
-                </Link>
-              }
-              actionHref="/dashboard?onlyExceptions=true"
-              actionLabel="Exceptions →"
-              ruleSummary={metrics.definitions.exceptionsRequiringAttention.formulaSummary}
-              primarySegmentLabel={`Flagged (${metrics.exceptionsRequiringAttention})`}
-              secondarySegmentLabel={`Clean (${Math.max(0, items.length - metrics.exceptionsRequiringAttention)})`}
-            />
+            <article className="card dashboard-exception-card">
+              <h3 className="card-title">
+                {metrics.definitions.exceptionsRequiringAttention.label}
+              </h3>
+              <strong>{metrics.exceptionsRequiringAttention}</strong>
+              <p className="card-meta">
+                {metrics.definitions.exceptionsRequiringAttention.formulaSummary}
+              </p>
+              <Link href="/dashboard?onlyExceptions=true" className="btn btn-secondary">
+                View exceptions
+              </Link>
+            </article>
           </section>
 
           {/* Section 6: Trips by Status Lifecycle Visualization */}
@@ -1353,6 +1214,7 @@ export default async function DashboardPage(
                 marginTop: "0.5rem",
               }}
             >
+              {storeId && <input type="hidden" name="storeId" value={storeId} />}
               <div className="card-grid">
                 <div className="form-group">
                   <label htmlFor="filter-start-from" className="form-label">
@@ -1554,7 +1416,7 @@ export default async function DashboardPage(
                             </span>
                           ) : null}
                         </td>
-                        <td data-label="Evidence">{row.evidenceCount} photos</td>
+                        <td data-label="Evidence">{row.evidenceCount} attachments</td>
                         <td data-label="Status">
                           <span
                             className={
@@ -1585,7 +1447,7 @@ export default async function DashboardPage(
             {nextCursor ? (
               <div style={{ padding: "1rem 0 0", textAlign: "center" }}>
                 <Link
-                  href={`/dashboard?cursor=${encodeURIComponent(nextCursor)}`}
+                  href={`/dashboard?${nextPageQuery.toString()}#planned-vs-actual-heading`}
                   className="btn btn-secondary"
                 >
                   Load Next Page

@@ -33,7 +33,7 @@ function isPrivilegedSupabaseKey(value: string): boolean {
 
 const startupSchema = z
   .object({
-    APP_ENV: z.enum(["development", "production"]),
+    APP_ENV: z.enum(["development", "staging", "production"]),
     NEXT_PUBLIC_SUPABASE_URL: z.string().url(),
     NEXT_PUBLIC_SUPABASE_ANON_KEY: z.string().min(1),
     NEXT_PUBLIC_APP_URL: z.string().url(),
@@ -84,7 +84,7 @@ const startupSchema = z
           message:
             "is required for hosted deployments to prevent cross-environment credentials",
         });
-      } else {
+      } else if (URL.canParse(env.NEXT_PUBLIC_SUPABASE_URL)) {
         const host = new URL(env.NEXT_PUBLIC_SUPABASE_URL).hostname.toLowerCase();
         const expectedRef = env.EXPECTED_SUPABASE_PROJECT_REF;
         const matchesProject = SUPABASE_HOST_SUFFIXES.some(
@@ -105,6 +105,13 @@ const startupSchema = z
         code: z.ZodIssueCode.custom,
         path: ["APP_ENV"],
         message: "production configuration must never run in a preview deployment",
+      });
+    }
+    if (env.VERCEL_ENV === "production" && env.APP_ENV !== "production") {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["APP_ENV"],
+        message: "must be production for a Vercel Production deployment",
       });
     }
     if (env.OPENAI_API_KEY && !env.OPENAI_REPORT_MODEL) {

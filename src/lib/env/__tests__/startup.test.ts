@@ -55,6 +55,40 @@ describe("startup environment validation", () => {
     expect(result.problems.join(" ")).toContain("preview");
   });
 
+  it("allows an isolated staging deployment and requires its HTTPS project binding", () => {
+    const staging = { ...base, APP_ENV: "staging", VERCEL_ENV: "preview" };
+    expect(validateStartupEnv(staging).ok).toBe(true);
+    expect(validateStartupEnv({ ...staging, VERCEL_ENV: undefined }).ok).toBe(true);
+    expect(
+      validateStartupEnv({ ...staging, EXPECTED_SUPABASE_PROJECT_REF: undefined }).ok
+    ).toBe(false);
+    expect(
+      validateStartupEnv({
+        ...staging,
+        NEXT_PUBLIC_SUPABASE_URL: "http://localhost:54321",
+      }).ok
+    ).toBe(false);
+  });
+
+  it("requires explicit production mode for Vercel Production", () => {
+    for (const mode of ["development", "staging"]) {
+      const result = validateStartupEnv({
+        ...base,
+        APP_ENV: mode,
+        VERCEL_ENV: "production",
+      });
+      expect(result.problems.join(" ")).toContain(
+        "must be production for a Vercel Production deployment"
+      );
+    }
+  });
+
+  it("reports malformed Supabase URLs through the redacted validator", () => {
+    const result = validateStartupEnv({ ...base, NEXT_PUBLIC_SUPABASE_URL: "not-a-url" });
+    expect(result.problems.join(" ")).toContain("NEXT_PUBLIC_SUPABASE_URL");
+    expect(JSON.stringify(result)).not.toContain("not-a-url");
+  });
+
   it("allows relaxed local development and requires APP_ENV", () => {
     expect(
       validateStartupEnv({

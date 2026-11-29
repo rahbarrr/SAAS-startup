@@ -1,0 +1,280 @@
+import React, { useEffect, useState } from "react";
+import { ActivityIndicator, StyleSheet, Text, TextInput, View } from "react-native";
+import type {
+  FieldTrackMobileApiClient,
+  MobileChecklistItem,
+  MobileVisitDetail,
+} from "../services/api";
+import {
+  clearAnswerDraft,
+  loadAnswerDraft,
+  saveAnswerDraft,
+} from "../services/visitDrafts";
+import { VisitAction } from "./VisitAction";
+import { VisitEvidence } from "./VisitEvidence";
+import {
+  outboxScope,
+  queueVisitOperation,
+  syncVisitOperations,
+} from "../services/visitOutbox";
+import { MOBILE_THEME as theme } from "../theme";
+
+export function VisitChecklist({
+  client,
+  visitId,
+  userId,
+  tripId,
+}: {
+  client: FieldTrackMobileApiClient;
+  visitId: string;
+  userId?: string;
+  tripId: string;
+}) {
+  const [detail, setDetail] = useState<Pick<
+    MobileVisitDetail,
+    "checklistItems" | "evidence"
+  > | null>(null);
+  const [index, setIndex] = useState(0);
+  const [answer, setAnswer] = useState<MobileChecklistItem["answerValue"]>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [savedLocally, setSavedLocally] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    let current = true;
+    setError(null);
+    if (visitId.startsWith("local:")) {
+      // These defaults match check_in_trip_stop. Sync revalidates each answer
+      // against the actual checklist returned for the newly created server visit.
+      const questions = [
+        [
+          "shelf_planogram_compliant",
+          "Primary shelf display matches current planogram",
+          "boolean",
+          true,
+        ],
+        [
+          "promo_signage_visible",
+          "Promotional price tags and POS signage are visible",
+          "boolean",
+          true,
+        ],
+        ["out_of_stock_count", "Number of out-of-stock SKUs observed", "number", false],
+      ] as const;
+      setDetail({
+        checklistItems: questions.map(([questionKey, label, answerType, required]) => ({
+          id: questionKey,
+          questionKey,
+          label,
+          answerType,
+          required,
+          answerValue: null,
+          flagged: false,
+          completedAt: null,
+          answerText: null,
+        })),
+        evidence: [],
+      });
+      return;
+    }
+    client
+      .getVisit(visitId)
+      .then((result) => {
+        if (current) setDetail(result);
+      })
+      .catch((cause) => {
+        if (current)
+          setError(cause instanceof Error ? cause.message : "Could not load checklist.");
+      });
+    return () => {
+      current = false;
+    };
+  }, [attempt, client, visitId]);
+
+  const items = detail?.checklistItems ?? [];
+  const item = items[index];
+  const scope = userId ? outboxScope(client, userId) : null;
+  useEffect(() => {
+    let current = true;
+    setAnswer(item?.answerValue ?? null);
+    if (item && scope) {
+      void loadAnswerDraft(scope, visitId, item.id)
+        .then((draft) => {
+          if (current && draft) setAnswer(draft.answer);
+        })
+        .catch(() => {});
+    }
+    return () => {
+      current = false;
+    };
+  }, [item, scope, visitId]);
+  const completed = items.filter((question) => question.completedAt).length;
+
+  async function save() {
+    if (!item) return;
+    const text = typeof answer === "string" ? answer.trim() : answer;
+    const value =
+      item.answerType === "number" && text !== null && text !== "" ? Number(text) : text;
+    if (typeof value === "number" && !Number.isFinite(value)) {
+      setError("Enter a valid number.");
+      return;
+    }
+    if (item.required && (value === null || value === "")) {
+      setError("Answer this required question.");
+      return;
+    }
+    setSaving(true);
+    setSavedLocally(false);
+    setError(null);
+    try {
+      if (scope) {
+        await saveAnswerDraft(scope, visitId, item.id, value);
+        await queueVisitOperation(
+          scope,
+          `checklist:${visitId}:${item.id}:${Date.now()}`,
+          tripId,
+          {
+            kind: "checklist",
+            params: [visitId, item, value],
+          }
+        );
+        await clearAnswerDraft(scope, visitId, item.id).catch(() => {});
+        setSavedLocally(true);
+        setDetail(
+          (current) =>
+            current && {
+              ...current,
+              checklistItems: current.checklistItems.map((question) =>
+                question.id === item.id
+                  ? {
+                      ...question,
+                      answerValue: value,
+                      completedAt:
+                        value !== null && value !== "" ? new Date().toISOString() : null,
+                    }
+                  : question
+              ),
+            }
+        );
+        void syncVisitOperations(scope, client).catch(() => {});
+      } else {
+        setDetail(await client.saveChecklistAnswer(visitId, item, value));
+      }
+      if (index < items.length - 1) setIndex(index + 1);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not save answer.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <View style={styles.card}>
+      <Text style={styles.title} accessibilityRole="header">
+        Visit checklist{detail ? ` · ${completed}/${items.length}` : ""}
+      </Text>
+      {savedLocally && (
+        <Text accessibilityLiveRegion="polite">
+          Saved on this device. Visit actions sync in order.
+        </Text>
+      )}
+      {error && (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {error}
+        </Text>
+      )}
+      {!detail &&
+        (error ? (
+          <VisitAction
+            title="Retry checklist"
+            onPress={() => setAttempt((value) => value + 1)}
+          />
+        ) : (
+          <ActivityIndicator
+            color={theme.colors.forest800}
+            accessibilityLabel="Loading checklist"
+          />
+        ))}
+      {detail && !item && <Text>No checklist questions configured.</Text>}
+      {item && (
+        <>
+          <Text>
+            {index + 1}. {item.label}
+            {item.required ? " (required)" : ""}
+          </Text>
+          {item.answerType === "boolean" ? (
+            <View style={styles.actions} accessibilityRole="radiogroup">
+              <VisitAction
+                title="Yes"
+                checked={answer === true}
+                disabled={saving}
+                onPress={() => setAnswer(true)}
+              />
+              <VisitAction
+                title="No"
+                checked={answer === false}
+                disabled={saving}
+                onPress={() => setAnswer(false)}
+              />
+            </View>
+          ) : (
+            <TextInput
+              accessibilityLabel={item.label}
+              style={styles.input}
+              keyboardType={
+                item.answerType === "number" ? "numbers-and-punctuation" : "default"
+              }
+              value={answer === null ? "" : String(answer)}
+              maxLength={500}
+              editable={!saving}
+              onChangeText={setAnswer}
+            />
+          )}
+          <View style={styles.actions}>
+            <VisitAction
+              title="Previous"
+              disabled={saving || index === 0}
+              onPress={() => setIndex(index - 1)}
+            />
+            <VisitAction
+              primary
+              title={
+                saving
+                  ? "Saving…"
+                  : index < items.length - 1
+                    ? "Save and next"
+                    : "Save answer"
+              }
+              disabled={saving}
+              onPress={() => void save()}
+            />
+          </View>
+        </>
+      )}
+      <VisitEvidence client={client} visitId={visitId} tripId={tripId} userId={userId} />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: {
+    marginHorizontal: 16,
+    padding: 16,
+    gap: 12,
+    backgroundColor: theme.colors.surfaceCard,
+    borderColor: theme.colors.borderSubtle,
+    borderWidth: 1,
+    borderRadius: theme.radii.card,
+  },
+  title: { color: theme.colors.forest950, fontWeight: "700" },
+  error: { color: theme.colors.dangerText },
+  input: {
+    minHeight: 48,
+    color: theme.colors.textPrimary,
+    paddingHorizontal: 8,
+    borderWidth: 1,
+    borderColor: theme.colors.borderStrong,
+    borderRadius: 8,
+  },
+  actions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+});

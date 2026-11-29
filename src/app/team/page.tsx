@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { ReactNode } from "react";
 import {
   TeamDirectoryClient,
@@ -10,7 +11,11 @@ import { hasAnyPermission, hasPermission } from "@/modules/tenancy/authorization
 import type { OrganizationMembership } from "@/modules/tenancy/domain";
 import { listMembersForOrg } from "@/modules/tenancy/service";
 
-export default async function TeamPage(): Promise<ReactNode> {
+export default async function TeamPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ cursor?: string | string[] }>;
+}): Promise<ReactNode> {
   const context = await requireActiveWorkspace();
   const { user, activeOrgId, activeOrg, role, tenancyRepository } = context;
 
@@ -26,6 +31,9 @@ export default async function TeamPage(): Promise<ReactNode> {
   }
 
   const isAdmin = hasPermission(role, "team.view.organization");
+  const requestedCursor = (await searchParams).cursor;
+  const cursor = typeof requestedCursor === "string" ? requestedCursor : undefined;
+  let nextCursor: string | null = null;
   let members: TeamMemberDisplay[] = [];
   let errorMessage: string | null = null;
 
@@ -33,12 +41,19 @@ export default async function TeamPage(): Promise<ReactNode> {
     const membersResult = await listMembersForOrg({
       user,
       candidateOrgId: activeOrgId,
-      rawQuery: { limit: 100 },
+      rawQuery: { limit: 100, cursor },
       repository: tenancyRepository,
       scopeToAssignedTeam: !isAdmin,
     });
 
-    const userIds = membersResult.items.map((m: OrganizationMembership) => m.userId);
+    nextCursor = membersResult.pagination.nextCursor;
+    const userIds = [
+      ...new Set(
+        membersResult.items.flatMap((member) =>
+          member.managerUserId ? [member.userId, member.managerUserId] : [member.userId]
+        )
+      ),
+    ];
     const profiles = tenancyRepository.getProfilesByUserIds
       ? await tenancyRepository.getProfilesByUserIds(userIds)
       : {};
@@ -85,17 +100,42 @@ export default async function TeamPage(): Promise<ReactNode> {
           </h1>
         </section>
         <ErrorState title="Failed to load team directory" message={errorMessage} />
+        {cursor && (
+          <Link href="/team" className="btn btn-secondary">
+            Return to first page
+          </Link>
+        )}
       </div>
     );
   }
 
   return (
-    <TeamDirectoryClient
-      activeOrgId={activeOrgId}
-      activeOrgName={activeOrg.name}
-      isAdmin={isAdmin}
-      currentUserId={user.id}
-      initialMembers={members}
-    />
+    <>
+      <TeamDirectoryClient
+        key={JSON.stringify([activeOrgId, cursor])}
+        activeOrgId={activeOrgId}
+        activeOrgName={activeOrg.name}
+        isAdmin={isAdmin}
+        currentUserId={user.id}
+        initialMembers={members}
+      />
+      {(cursor || nextCursor) && (
+        <nav aria-label="Team directory pages" className="quick-actions">
+          {cursor && (
+            <Link href="/team" className="btn btn-secondary">
+              First page
+            </Link>
+          )}
+          {nextCursor && (
+            <Link
+              href={`/team?${new URLSearchParams({ cursor: nextCursor })}`}
+              className="btn btn-secondary"
+            >
+              Next page
+            </Link>
+          )}
+        </nav>
+      )}
+    </>
   );
 }
