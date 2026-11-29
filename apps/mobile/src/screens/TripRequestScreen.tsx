@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
+  BackHandler,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -57,6 +58,14 @@ export function TripRequestScreen({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(true);
   const [detailAttempt, setDetailAttempt] = useState(0);
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (!saving.current && !(busy && detail)) onClose();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [busy, detail, onClose]);
+
   useEffect(() => {
     let current = true;
     setError(null);
