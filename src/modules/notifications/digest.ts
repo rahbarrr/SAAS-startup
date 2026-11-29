@@ -1,7 +1,10 @@
 import { escapeHtml } from "@/lib/http/html";
 import "server-only";
 import { logger } from "@/lib/observability/logger";
-import type { ReportingRepository } from "@/modules/reporting/repository";
+import type {
+  OrgOperationalDataset,
+  ReportingRepository,
+} from "@/modules/reporting/repository";
 import type { TenancyRepository } from "@/modules/tenancy/repository";
 import {
   type EmailDeliveryProvider,
@@ -186,54 +189,57 @@ export async function generateAndDispatchDailyManagerDigestForOrg(params: {
     params.orgId
   );
 
-  // 2. Compute pending trip approvals
-  const pendingApprovals: DigestPendingApproval[] = dataset.trips
-    .filter((t) => t.status === "submitted")
-    .map((t) => ({
-      tripId: t.id,
-      title: t.title,
-      submittedAt: t.submittedAt ?? t.createdAt,
+  const summarize = (dataset: OrgOperationalDataset): ManagerDigestSummary => {
+    // 2. Compute pending trip approvals
+    const pendingApprovals: DigestPendingApproval[] = dataset.trips
+      .filter((t) => t.status === "submitted")
+      .map((t) => ({
+        tripId: t.id,
+        title: t.title,
+        submittedAt: t.submittedAt ?? t.createdAt,
+      }));
+
+    // 3. Compute overdue visits (planned stops past today that haven't been completed)
+    const storeMap = new Map(dataset.stores.map((s) => [s.id, s.name]));
+    const overdueVisits: DigestOverdueVisit[] = [];
+
+    for (const stop of dataset.tripStops) {
+      if (stop.status === "planned" && stop.plannedAt && stop.plannedAt < digestDate) {
+        overdueVisits.push({
+          visitId: stop.id,
+          storeName: storeMap.get(stop.storeId) ?? "Store",
+          plannedAt: stop.plannedAt,
+        });
+      }
+    }
+
+    // 4. Compute completed visits in the last 24 hours
+    const oneDayAgoIso = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
+    const completedVisitsCount = dataset.visits.filter(
+      (v) => v.status === "submitted" && v.checkedOutAt && v.checkedOutAt >= oneDayAgoIso
+    ).length;
+
+    // 5. Compute operational exceptions (e.g. flagged checklist items or rejected trips)
+    const flaggedChecklists = dataset.checklistItems.filter((item) => item.flagged);
+    const exceptions: DigestOperationalException[] = flaggedChecklists.map((item) => ({
+      id: item.id,
+      type: "flagged_checklist_item",
+      description: `Audit item flagged: "${item.label}"`,
     }));
 
-  // 3. Compute overdue visits (planned stops past today that haven't been completed)
-  const storeMap = new Map(dataset.stores.map((s) => [s.id, s.name]));
-  const overdueVisits: DigestOverdueVisit[] = [];
-
-  for (const stop of dataset.tripStops) {
-    if (stop.status === "planned" && stop.plannedAt && stop.plannedAt < digestDate) {
-      overdueVisits.push({
-        visitId: stop.id,
-        storeName: storeMap.get(stop.storeId) ?? "Store",
-        plannedAt: stop.plannedAt,
-      });
-    }
-  }
-
-  // 4. Compute completed visits in the last 24 hours
-  const oneDayAgoIso = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
-  const completedVisitsCount = dataset.visits.filter(
-    (v) => v.status === "submitted" && v.checkedOutAt && v.checkedOutAt >= oneDayAgoIso
-  ).length;
-
-  // 5. Compute operational exceptions (e.g. flagged checklist items or rejected trips)
-  const flaggedChecklists = dataset.checklistItems.filter((item) => item.flagged);
-  const exceptions: DigestOperationalException[] = flaggedChecklists.map((item) => ({
-    id: item.id,
-    type: "flagged_checklist_item",
-    description: `Audit item flagged: "${item.label}"`,
-  }));
-
-  const summary: ManagerDigestSummary = {
-    orgId: params.orgId,
-    digestDate,
-    pendingApprovalsCount: pendingApprovals.length,
-    pendingApprovals,
-    overdueVisitsCount: overdueVisits.length,
-    overdueVisits,
-    completedVisitsCount,
-    operationalExceptionsCount: exceptions.length,
-    exceptions,
+    return {
+      orgId: params.orgId,
+      digestDate,
+      pendingApprovalsCount: pendingApprovals.length,
+      pendingApprovals,
+      overdueVisitsCount: overdueVisits.length,
+      overdueVisits,
+      completedVisitsCount,
+      operationalExceptionsCount: exceptions.length,
+      exceptions,
+    };
   };
+  const summary = summarize(dataset);
 
   // 6. Resolve eligible recipients (managers and admins)
   let eligibleRecipients: DigestRecipient[] = params.mockRecipients ?? [];
@@ -266,7 +272,41 @@ export async function generateAndDispatchDailyManagerDigestForOrg(params: {
   // In-memory or simulated deduplication tracker for the session/environment
   for (const recipient of eligibleRecipients) {
     const idempotencyKey = `digest:${params.orgId}:${recipient.userId}:${digestDate}`;
-    const safeContent = buildSafeDigestEmailContent(summary, recipient.email);
+    let recipientSummary = summary;
+    if (recipient.role === "manager") {
+      const owners = new Set<string>([recipient.userId]);
+      const candidates = new Set([
+        ...dataset.trips.map((trip) => trip.ownerUserId),
+        ...dataset.visits.map((visit) => visit.employeeUserId),
+      ]);
+      for (const userId of candidates) {
+        if (owners.has(userId)) continue;
+        const membership = await params.tenancyRepository.getMembershipByUserAndOrg(
+          userId,
+          params.orgId
+        );
+        if (
+          membership?.orgId === params.orgId &&
+          membership.status === "active" &&
+          membership.managerUserId === recipient.userId
+        )
+          owners.add(userId);
+      }
+      const trips = dataset.trips.filter((trip) => owners.has(trip.ownerUserId));
+      const tripIds = new Set(trips.map((trip) => trip.id));
+      const visits = dataset.visits.filter((visit) => owners.has(visit.employeeUserId));
+      const visitIds = new Set(visits.map((visit) => visit.id));
+      recipientSummary = summarize({
+        ...dataset,
+        trips,
+        visits,
+        tripStops: dataset.tripStops.filter((stop) => tripIds.has(stop.tripId)),
+        checklistItems: dataset.checklistItems.filter((item) =>
+          visitIds.has(item.visitId)
+        ),
+      });
+    }
+    const safeContent = buildSafeDigestEmailContent(recipientSummary, recipient.email);
 
     try {
       const delivery: EmailDeliveryResult = await emailProvider.sendEmail({

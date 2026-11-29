@@ -75,3 +75,7 @@ Workflow notification and manager digest HTML now escape user-entered titles, no
 ## Stage 4 manager digest authentication
 
 The digest endpoint distinguishes a scheduler secret from a signed-in bearer session. Mobile/API managers can use normal user verification and role enforcement. Invalid scheduler headers are rejected, and unauthenticated bearer tokens remain unauthorized. Existing scheduler bearer-secret and cookie-session flows are preserved. Actual outbound digest delivery remains unverified.
+
+## Stage 4 recipient-specific digest scope
+
+Manager digest emails now compute trip approvals, overdue stops, completed visits and flagged checklist counts from the manager's own work and active assigned employees. Administrator emails retain organization totals. Tests cover excluding another manager's employee and including a current assignment. Live delivery and staging role verification remain pending.

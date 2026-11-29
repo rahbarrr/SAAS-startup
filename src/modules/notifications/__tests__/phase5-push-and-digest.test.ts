@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type {
   OrgOperationalDataset,
   ReportingRepository,
@@ -54,7 +54,7 @@ class MockReportingRepo implements ReportingRepository {
 }
 
 class MockTenancyRepo implements TenancyRepository {
-  async getMembershipByUserAndOrg(): Promise<never> {
+  async getMembershipByUserAndOrg(_userId: string, _orgId: string): Promise<never> {
     return null as never;
   }
   async listUserOrganizations(): Promise<never[]> {
@@ -195,7 +195,7 @@ describe("Phase 5: Scheduled Manager Digest & Web Push Notifications", () => {
         {
           userId: "mgr-1",
           email: "mgr@fieldtrack.internal",
-          role: "manager",
+          role: "admin",
         },
       ],
     });
@@ -205,6 +205,54 @@ describe("Phase 5: Scheduled Manager Digest & Web Push Notifications", () => {
     expect(result.summary.operationalExceptionsCount).toBe(1);
     expect(result.recipientsDispatched[0]?.status).toBe("delivered");
     expect(emailProvider.sentMails.length).toBe(1);
+
+    vi.spyOn(tenancyRepo, "getMembershipByUserAndOrg").mockImplementation(
+      async (userId: string) =>
+        ({
+          id: "membership",
+          orgId,
+          userId,
+          role: "field_employee",
+          status: "active",
+          managerUserId: "different-manager",
+          createdAt: "",
+          updatedAt: "",
+        }) as never
+    );
+    emailProvider.sentMails = [];
+    await generateAndDispatchDailyManagerDigestForOrg({
+      orgId,
+      reportingRepository: reportingRepo,
+      tenancyRepository: tenancyRepo,
+      emailProvider,
+      mockRecipients: [{ userId: "mgr-1", email: "mgr@example.com", role: "manager" }],
+    });
+    expect(emailProvider.sentMails[0]?.textContent).not.toContain("Q4 Shelf Audit Route");
+    expect(emailProvider.sentMails[0]?.textContent).not.toContain("Superstore Downtown");
+
+    vi.mocked(tenancyRepo.getMembershipByUserAndOrg).mockImplementation(
+      async (userId: string) =>
+        ({
+          id: "membership",
+          orgId,
+          userId,
+          role: "field_employee",
+          status: "active",
+          managerUserId: "mgr-1",
+          createdAt: "",
+          updatedAt: "",
+        }) as never
+    );
+    emailProvider.sentMails = [];
+    await generateAndDispatchDailyManagerDigestForOrg({
+      orgId,
+      reportingRepository: reportingRepo,
+      tenancyRepository: tenancyRepo,
+      emailProvider,
+      mockRecipients: [{ userId: "mgr-1", email: "mgr@example.com", role: "manager" }],
+    });
+    expect(emailProvider.sentMails[0]?.textContent).toContain("Q4 Shelf Audit Route");
+    expect(emailProvider.sentMails[0]?.textContent).toContain("Superstore Downtown");
 
     // Verify safe email content: sensitive GPS coordinates and private notes are omitted
     const mailContent = emailProvider.sentMails[0];
