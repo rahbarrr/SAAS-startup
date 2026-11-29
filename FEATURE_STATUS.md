@@ -51,3 +51,7 @@ Notification cards open their related trip directly in the existing native trip 
 ## Stage 3 native arrival reminder navigation
 
 Tapping a device-local arrival reminder opens Check In when it matches the signed-in account, workspace, and selected approved or in-progress trip. Reminders for previous sessions or unrelated trips are ignored. The tap opens the existing screen and does not submit a check-in. Native remote delivery and physical-device tap behavior remain unverified.
+
+## Stage 3 native release preflight
+
+EAS profiles explicitly select their development, preview or production environment. Preview and production builds reject missing, local, or example backend URLs before dependency installation. The connected Expo project returned one finished Android development build from older source. Its artifact expiration date has passed, so it does not establish installability of the current branch. Fresh signed builds and physical-device verification remain open.

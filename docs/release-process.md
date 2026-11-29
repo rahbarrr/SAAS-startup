@@ -85,6 +85,8 @@ After release:
 
 The Android and iOS artifacts are released separately from the Next.js application and database. Use Node 24, the lockfiles at the root and in `apps/mobile`, and the [mobile environment example](../apps/mobile/.env.example). Keep EAS preview values pointed at isolated staging. All `EXPO_PUBLIC_*` values are visible in the bundle. Never copy privileged backend keys into Expo.
 
+The `preview` and `production` profiles select their named EAS environments. Set `EXPO_PUBLIC_API_BASE_URL` to the actual HTTPS backend before triggering either profile. The build preflight rejects missing URLs, example hosts, and local addresses. Verify Preview points to staging before uploading a build.
+
 1. Run the mobile CI checks on the release commit. An Expo bundle export checks JavaScript and assets. An installable preview build also checks native dependencies and signing.
 2. With authorized signing accounts, build the existing `preview` profiles and install the artifacts on Android and iOS devices. Test sign-in, app restart, trip selection, permissions, offline replay, evidence, and background/foreground transitions with a staging workspace.
 3. Check the [mobile build instructions](mobile-implementation-report.md#eas-builds) for profile commands. Record the tested commit, backend environment, build identifiers and devices before preparing any store submission.

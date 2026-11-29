@@ -8,7 +8,8 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "eas-build-pre-install": "node scripts/check-release-env.cjs"
   },
   "dependencies": {
     "@react-native-community/netinfo": "^12.0.1",
