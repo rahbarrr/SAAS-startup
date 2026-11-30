@@ -302,6 +302,23 @@ export default async function DashboardPage(
         </div>
       </header>
 
+      <section className="card" aria-labelledby="mobile-app-downloads">
+        <h2 id="mobile-app-downloads">FieldTrack mobile app</h2>
+        {process.env.FIELDTRACK_ANDROID_DOWNLOAD_ENABLED === "true" ? (
+          <>
+            <p className="card-meta">
+              Install the Android test build on a supported Android phone.
+            </p>
+            <a href="/dashboard/mobile-app/android" className="btn btn-secondary">
+              <Download size={16} aria-hidden="true" /> Download Android APK
+            </a>
+          </>
+        ) : (
+          <p className="card-meta">Android dashboard download is pending upload.</p>
+        )}
+        <p className="card-meta">iPhone download is pending App Store signing.</p>
+      </section>
+
       {!dashboardError && (
         <section className="dashboard-summary-grid" aria-label="Fieldwork overview">
           <article className="dashboard-visit-summary">

@@ -104,3 +104,8 @@ Use an approved test workspace and an employee-owned trip with store coordinates
 4. Disconnect during a visit, save a checklist answer and note, force-stop, reopen, and finish checkout. Confirm the recovered answer and note reach the server on a single visit after reconnecting.
 
 The Android test APK and iOS simulator archive for the reconnection fix were built from commit `842ff5d`. Distribution to pilot iPhones requires an Apple-signed device build. Play distribution requires a store-signed Android App Bundle. [Android and web CI](https://github.com/rahbarrr/SAAS-startup/actions/runs/46375041287) · [iOS simulator build](https://github.com/rahbarrr/SAAS-startup/actions/runs/46375041366)
+
+
+## Dashboard Android download
+
+Upload the verified `FieldTrack-Android-842ff5d.apk` to the private Supabase Storage bucket `mobile-builds` in the FieldTrack production project. Use the exact filename and the MIME type `application/vnd.android.package-archive`. Set `FIELDTRACK_ANDROID_DOWNLOAD_ENABLED=true` in Vercel Production and deploy after verifying the object exists. The signed-in dashboard link issues a 60-second signed download URL. Keep the bucket private.
