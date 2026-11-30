@@ -50,3 +50,19 @@ it("reports temporary unavailability when storage cannot sign the APK", async ()
   mocks.sign.mockResolvedValueOnce({ error: new Error("Storage unavailable") });
   expect((await GET()).status).toBe(503);
 });
+
+it("signs the configured release APK", async () => {
+  vi.stubEnv("FIELDTRACK_ANDROID_DOWNLOAD_ENABLED", "true");
+  const filename = "FieldTrack-Android-e800356-release.apk";
+  vi.stubEnv("FIELDTRACK_ANDROID_APK_FILENAME", filename);
+  mocks.sign.mockResolvedValueOnce({ data: { signedUrl: "https://example.test/android" } });
+  expect((await GET()).status).toBe(303);
+  expect(mocks.sign).toHaveBeenCalledWith(filename, 60, { download: filename });
+});
+
+it("refuses to sign a configured path outside the release filename format", async () => {
+  vi.stubEnv("FIELDTRACK_ANDROID_DOWNLOAD_ENABLED", "true");
+  vi.stubEnv("FIELDTRACK_ANDROID_APK_FILENAME", "../private-file.apk");
+  expect((await GET()).status).toBe(503);
+  expect(mocks.from).not.toHaveBeenCalled();
+});

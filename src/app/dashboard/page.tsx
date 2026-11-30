@@ -308,7 +308,7 @@ export default async function DashboardPage(
         {process.env.FIELDTRACK_ANDROID_DOWNLOAD_ENABLED === "true" ? (
           <>
             <p className="card-meta">
-              Install the Android test build on a supported Android phone.
+              Install FieldTrack on a supported Android phone.
             </p>
             <a href="/dashboard/mobile-app/android" className="btn btn-secondary">
               <Download size={16} aria-hidden="true" /> Download Android APK

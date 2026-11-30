@@ -71,3 +71,11 @@ The verified APK was subsequently uploaded using a temporary Supabase release
 function, which was retired after verification. The downloaded SHA-256 matched
 the local build, and direct public storage access was denied. The dashboard
 flag is now enabled in the production Vercel environment.
+
+To switch Android builds, upload the signed APK under its versioned filename in
+the private `mobile-builds` bucket. Verify the downloaded bytes and Android
+signature, then set `FIELDTRACK_ANDROID_APK_FILENAME` in production and redeploy.
+Remove the override and redeploy to restore the original test APK. Before
+switching from the test build to the release build, users should sync their
+pending work and uninstall the test build. Android requires a fresh install
+because the signing key changed.

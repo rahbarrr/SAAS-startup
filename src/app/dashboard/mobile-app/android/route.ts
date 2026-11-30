@@ -1,13 +1,20 @@
 import { requireActiveWorkspace } from "@/lib/auth/workspace-context";
 import { createAdminServerSupabaseClient } from "@/lib/supabase/server";
 
-const filename = "FieldTrack-Android-842ff5d.apk";
+const defaultFilename = "FieldTrack-Android-842ff5d.apk";
 
 export async function GET() {
   await requireActiveWorkspace();
   if (process.env.FIELDTRACK_ANDROID_DOWNLOAD_ENABLED !== "true") {
     return new Response("The Android download is not available yet.", {
       status: 404,
+      headers: { "Cache-Control": "no-store" },
+    });
+  }
+  const filename = process.env.FIELDTRACK_ANDROID_APK_FILENAME?.trim() || defaultFilename;
+  if (!/^FieldTrack-Android-[a-f0-9]{7,40}(?:-release)?\.apk$/.test(filename)) {
+    return new Response("The Android download is temporarily unavailable.", {
+      status: 503,
       headers: { "Cache-Control": "no-store" },
     });
   }
