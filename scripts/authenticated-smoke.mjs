@@ -343,7 +343,8 @@ try {
       await page.getByLabel("Role:", { exact: true }).selectOption("field_employee");
       await page.getByRole("button", { name: "Apply filters" }).click();
       await page
-        .getByRole("cell", { name: employee.email, exact: true })
+        .getByRole("table")
+        .getByText(employee.email, { exact: true })
         .first()
         .waitFor();
       assert.equal(
