@@ -221,6 +221,11 @@ const stopped = await request(
   "DELETE"
 );
 assert.equal(stopped.status, "stopped");
+const afterStop = await request(tracking + "/latest", 200, adminToken);
+assert.equal(
+  afterStop.find((item) => item.employeeId === employee.id)?.trackingStatus,
+  "stopped"
+);
 await request(tracking + "/events", 409, employeeToken, position);
 console.log(
   "Live GPS required consent, displayed authorized locations, and rejected updates after tracking stopped."

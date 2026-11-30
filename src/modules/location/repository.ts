@@ -421,10 +421,11 @@ export class SupabaseLocationRepository implements LocationRepository {
         `
         *,
         membership:organization_members!latest_loc_same_org_member_fk(profiles(full_name, email)),
-        trips!latest_loc_same_org_trip_fk(title)
+        trips!latest_loc_same_org_trip_fk(title,status,trip_tracking_sessions!trip_tracking_sessions_same_org_trip_fk(employee_id,status))
       `
       )
       .eq("org_id", orgId)
+      .eq("trips.trip_tracking_sessions.status", "active")
       .order("recorded_at", { ascending: false });
 
     if (error) {
@@ -434,7 +435,15 @@ export class SupabaseLocationRepository implements LocationRepository {
         500
       );
     }
-    return (data ?? []).map(mapLatestLocationRow);
+    return (data ?? []).map((row) => {
+      const location = mapLatestLocationRow(row);
+      const sharing =
+        row.trips?.status === "in_progress" &&
+        row.trips.trip_tracking_sessions.some(
+          (session: { employee_id: string }) => session.employee_id === row.employee_id
+        );
+      return sharing ? location : { ...location, trackingStatus: "stopped" };
+    });
   }
 
   async getLatestEmployeeLocation(

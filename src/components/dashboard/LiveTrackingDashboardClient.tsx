@@ -92,17 +92,22 @@ export function LiveTrackingDashboardClient({
   const filteredEmployees = useMemo(() => {
     if (filter === "all") return locations;
     return locations.filter((loc) => {
+      if (filter === "offline")
+        return loc.trackingStatus === "offline" || loc.trackingStatus === "stopped";
+      if (loc.trackingStatus === "stopped") return false;
       if (filter === "active") return loc.freshness.status === "fresh";
       if (filter === "delayed") return loc.freshness.status === "delayed";
       if (filter === "stale") return loc.freshness.status === "stale";
-      if (filter === "offline")
-        return loc.trackingStatus === "offline" || loc.trackingStatus === "stopped";
       return true;
     });
   }, [locations, filter]);
 
-  const freshCount = locations.filter((l) => l.freshness.status === "fresh").length;
-  const delayedCount = locations.filter((l) => l.freshness.status === "delayed").length;
+  const freshCount = locations.filter(
+    (l) => l.trackingStatus !== "stopped" && l.freshness.status === "fresh"
+  ).length;
+  const delayedCount = locations.filter(
+    (l) => l.trackingStatus !== "stopped" && l.freshness.status === "delayed"
+  ).length;
   const freshPct =
     locations.length > 0 ? Math.round((freshCount / locations.length) * 100) : 0;
 
@@ -408,11 +413,16 @@ export function LiveTrackingDashboardClient({
                   fontSize: "0.75rem",
                 }}
               >
-                Status: {selectedEmployee.freshness.status}
+                Status:{" "}
+                {selectedEmployee.trackingStatus === "stopped"
+                  ? "Sharing stopped"
+                  : selectedEmployee.freshness.status}
               </div>
               <div style={{ color: "#475569", fontSize: "0.75rem", marginTop: "2px" }}>
-                {selectedEmployee.freshness.warningNote ??
-                  "Fresh GPS fix reported within SLA"}
+                {selectedEmployee.trackingStatus === "stopped"
+                  ? "Last shared location"
+                  : (selectedEmployee.freshness.warningNote ??
+                    "Fresh GPS fix reported within SLA")}
               </div>
             </div>
 
