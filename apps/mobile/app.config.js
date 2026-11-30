@@ -25,6 +25,12 @@ function withWorkManagerConstructor(config) {
 module.exports = ({ config }) =>
   withWorkManagerConstructor({
     ...config,
+    android: {
+      ...config.android,
+      ...(process.env.GOOGLE_SERVICES_JSON && {
+        googleServicesFile: process.env.GOOGLE_SERVICES_JSON,
+      }),
+    },
     plugins: [
       ...config.plugins,
       [
