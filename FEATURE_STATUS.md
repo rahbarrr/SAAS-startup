@@ -153,3 +153,7 @@ The Android emulator saved visit notes while disconnected and restored the exact
 ## Offline recovery for a visit started online
 
 On the Android emulator, a field employee checked in and saved the first checklist answer online. After disconnecting and force-stopping the app, the confirmed visit and its previously synced checklist answer reopened from local storage. The employee saved another answer and queued checkout offline. Reconnection submitted the same visit with the new note, with one visit record on the server.
+
+## Returning from a downloaded itinerary to live controls
+
+On Android, an approved itinerary reopened from local storage while offline. Reconnecting restored the live itinerary controls without any queued changes, and the isolated server still showed zero visits. The cached screen also offers a retry action for a server outage.

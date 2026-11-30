@@ -2,6 +2,7 @@ import { showArrivalNotification } from "../services/arrivalNotifications";
 import { TripMap } from "../components/TripMap";
 import * as Location from "expo-location";
 import { VisitAction } from "../components/VisitAction";
+import NetInfo from "@react-native-community/netinfo";
 import React, { useEffect, useState } from "react";
 import {
   Alert,
@@ -23,6 +24,7 @@ import { VisitChecklist } from "../components/VisitChecklist";
 import { LiveTrackingBar } from "../components/LiveTrackingBar";
 import {
   MobileConnectionError,
+  MobileRequestError,
   type FieldTrackMobileApiClient,
   type MobileVisitSummary,
 } from "../services/api";
@@ -60,6 +62,7 @@ export interface ActiveTripScreenProps {
   usingCachedTrip?: boolean;
   onBackToTrips?: () => void;
   onSignOut?: () => void;
+  onTripUnavailable?: () => void;
   onTripUpdated?: (updatedTrip: MobileTrip) => void;
 }
 
@@ -70,6 +73,7 @@ export function ActiveTripScreen({
   usingCachedTrip = false,
   onBackToTrips,
   onSignOut,
+  onTripUnavailable,
   onTripUpdated,
 }: ActiveTripScreenProps): React.JSX.Element {
   const [consentState, setConsentState] = useState<GeofenceConsentState>({
@@ -168,24 +172,70 @@ export function ActiveTripScreen({
     };
   }, [scope, trip.id]);
 
+  const [tripRefreshError, setTripRefreshError] = useState<string | null>(null);
+  const [tripRefreshAttempt, setTripRefreshAttempt] = useState(0);
+
   useEffect(() => {
-    if (!syncRevision || !onTripUpdated) return;
+    if ((!syncRevision && !usingCachedTrip) || !onTripUpdated) return;
     let mounted = true;
-    void apiClient
-      .getExecutableTrip(trip.id)
-      .then(async (updated) => {
+    let refreshing = false;
+    async function refreshTrip() {
+      if (!mounted || refreshing || !onTripUpdated) return;
+      refreshing = true;
+      try {
+        const updated = await apiClient.getExecutableTrip(trip.id);
         if (!mounted) return;
+        setTripRefreshError(null);
         onTripUpdated(updated);
         if (updated.status === "completed") {
           await GeofenceManager.stopGeofencing();
           await LiveTrackingManager.stopTracking(apiClient, "Trip completed");
         }
-      })
-      .catch(() => {});
+      } catch (cause) {
+        if (!mounted) return;
+        if (
+          cause instanceof MobileRequestError &&
+          [403, 404, 409].includes(cause.status)
+        ) {
+          onTripUnavailable?.();
+          return;
+        }
+        if (usingCachedTrip) setTripRefreshError("Could not reconnect to this trip.");
+      } finally {
+        refreshing = false;
+      }
+    }
+
+    if (syncRevision || tripRefreshAttempt) void refreshTrip();
+    const removeNetworkListener = usingCachedTrip
+      ? NetInfo.addEventListener((state) => {
+          if (
+            state.isConnected &&
+            state.isInternetReachable !== false &&
+            AppState.currentState === "active"
+          )
+            void refreshTrip();
+        })
+      : undefined;
+    const appState = usingCachedTrip
+      ? AppState.addEventListener("change", (state) => {
+          if (state === "active") void refreshTrip();
+        })
+      : undefined;
     return () => {
       mounted = false;
+      removeNetworkListener?.();
+      appState?.remove();
     };
-  }, [apiClient, onTripUpdated, syncRevision, trip.id]);
+  }, [
+    apiClient,
+    onTripUnavailable,
+    onTripUpdated,
+    syncRevision,
+    trip.id,
+    tripRefreshAttempt,
+    usingCachedTrip,
+  ]);
 
   // GPS Check-in Modal state
   const [selectedStopForCheckIn, setSelectedStopForCheckIn] =
@@ -655,10 +705,17 @@ export function ActiveTripScreen({
             )}
 
             {usingCachedTrip && (
-              <Text accessibilityRole="alert">
-                Showing the last downloaded itinerary. Confirmed actions sync when the
-                server is reachable.
-              </Text>
+              <View accessibilityLiveRegion="polite">
+                <Text>
+                  Showing the last downloaded itinerary. Visit actions sync when the
+                  server is reachable.
+                </Text>
+                {tripRefreshError && <Text>{tripRefreshError}</Text>}
+                <VisitAction
+                  title="Retry connection"
+                  onPress={() => setTripRefreshAttempt((attempt) => attempt + 1)}
+                />
+              </View>
             )}
             {pending.length > 0 && (
               <View accessibilityLiveRegion="polite">

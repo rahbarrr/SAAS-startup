@@ -334,6 +334,18 @@ function WorkspaceApp({
     [baseUrl, userId]
   );
 
+  const handleTripUnavailable = React.useCallback(() => {
+    setUsingCachedTrip(false);
+    setSelectedTrip(null);
+    setSelectedApiClient(null);
+    setTab("Trips");
+    void MobileAuthService.updateActiveSelection({ activeTripId: null }).catch(() => {});
+    Alert.alert(
+      "Trip unavailable",
+      "This trip is no longer available to open. Check your trip list."
+    );
+  }, []);
+
   const handleBackToTrips = () => setTab("Trips");
 
   const handleSignOut = () =>
@@ -381,6 +393,7 @@ function WorkspaceApp({
           usingCachedTrip={usingCachedTrip}
           onBackToTrips={activeTrip && apiClient ? undefined : handleBackToTrips}
           onSignOut={activeTrip && apiClient ? undefined : handleSignOut}
+          onTripUnavailable={session ? handleTripUnavailable : undefined}
           onTripUpdated={handleTripUpdated}
         />
       ) : isRestoringSession ? (

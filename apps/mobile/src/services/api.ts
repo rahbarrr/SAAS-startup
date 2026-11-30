@@ -446,8 +446,9 @@ export class FieldTrackMobileApiClient {
       detail.trip.status !== "in_progress" &&
       detail.trip.status !== "completed"
     ) {
-      throw new Error(
-        `Trip '${detail.trip.title}' is in '${detail.trip.status}' status. Only approved or in-progress trips can be executed on mobile.`
+      throw new MobileRequestError(
+        `Trip '${detail.trip.title}' is in '${detail.trip.status}' status. Only approved or in-progress trips can be executed on mobile.`,
+        409
       );
     }
 
