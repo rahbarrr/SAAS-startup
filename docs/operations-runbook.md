@@ -42,3 +42,21 @@ SEV2 = auth/role bypass without confirmed exploitation. SEV3 = other security bu
 - No automated storage backup or restore drill yet.
 - No application access-log table for manager views of employee data.
 - Retention/deletion policy for visits, evidence and audit events undefined (legal input needed).
+
+### Publish the verified Android APK without exporting production credentials
+
+The manual `Private Android download release` workflow runs only on `main` in the
+`production` environment. It uses the existing `PRODUCTION_SUPABASE_ACCESS_TOKEN`
+secret and does not modify database records. Run `authorize-upload` with a temporary
+8192-bit RSA public key. Its one-day artifact contains only an RSA-OAEP-SHA256
+ encrypted upload token scoped to `mobile-builds/FieldTrack-Android-842ff5d.apk`.
+Keep the private key on the uploading machine. Decrypt the token locally and use
+Supabase Storage `uploadToSignedUrl` with `upsert: false`. Never print the token or
+commit the private key. The bucket remains private.
+
+After uploading, run the same workflow in `verify` mode. It checks the APK against
+SHA-256 `7f6b3a8f93754fdb8c076c1af567fa61ac5c84c89d54ff47df98ce3cc7dc6d46`,
+checks the signed download, and confirms public access is denied. Only after this
+passes, enable `FIELDTRACK_ANDROID_DOWNLOAD_ENABLED=true` in production and
+redeploy the dashboard. This is the existing Android test build, not an App Store
+or Google Play release. iOS device distribution still requires signing.

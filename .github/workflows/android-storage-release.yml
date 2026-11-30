@@ -1,0 +1,42 @@
+name: Private Android download release
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [authorize-upload, verify]
+        required: true
+      upload_public_key:
+        description: RSA public key for encrypting the single-file upload grant
+        required: false
+permissions:
+  contents: read
+concurrency:
+  group: android-storage-release
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Authorize upload or verify private APK
+        run: node scripts/android-storage-release.mjs
+        env:
+          RELEASE_MODE: ${{ inputs.mode }}
+          UPLOAD_PUBLIC_KEY: ${{ inputs.upload_public_key }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.PRODUCTION_SUPABASE_ACCESS_TOKEN }}
+      - uses: actions/upload-artifact@v4
+        if: inputs.mode == 'authorize-upload'
+        with:
+          name: encrypted-android-upload-grant
+          path: android-upload-grant.enc
+          retention-days: 1
+          if-no-files-found: error
