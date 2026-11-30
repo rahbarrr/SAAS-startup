@@ -1,10 +1,12 @@
-import type { NextRequest } from "next/server";
+import { after, type NextRequest } from "next/server";
 import { getAuthenticatedUser } from "@/lib/auth/session";
 import { AppError, jsonError, jsonSuccess } from "@/lib/http/envelope";
 import { createUserServerSupabaseClient } from "@/lib/supabase/server";
 import { SupabaseTenancyRepository } from "@/modules/tenancy/repository";
 import { SupabaseTripsRepository } from "@/modules/trips/repository";
 import { decideTripForOrg } from "@/modules/trips/service";
+
+import { notifyTripOwnerOfDecision } from "@/modules/notifications/mobile-push";
 
 interface RouteContext {
   params: Promise<{ orgId: string; tripId: string }>;
@@ -37,6 +39,9 @@ export async function POST(
       tripsRepository,
     });
 
+    if (process.env.EXPO_PUSH_ACCESS_TOKEN) {
+      after(() => notifyTripOwnerOfDecision(decided.trip.orgId, decided.trip.ownerUserId));
+    }
     return jsonSuccess(decided, 200);
   } catch (error) {
     return jsonError(error);
