@@ -45,7 +45,12 @@
     "production-apk": {
       "extends": "production",
       "distribution": "internal",
-      "android": { "buildType": "apk" }
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_BASE_URL": "https://saas-startup1.vercel.app"
+      }
     },
     "production": {
       "distribution": "store",
