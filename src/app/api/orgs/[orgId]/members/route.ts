@@ -27,6 +27,7 @@ export async function GET(
     const rawQuery = {
       cursor: searchParams.get("cursor") ?? undefined,
       limit: searchParams.get("limit") ?? undefined,
+      search: searchParams.get("search") ?? undefined,
       role: searchParams.get("role") ?? undefined,
       status: searchParams.get("status") ?? undefined,
     };

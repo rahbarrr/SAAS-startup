@@ -49,6 +49,7 @@ export const createOrganizationInputSchema = z.object({
 export type CreateOrganizationInput = z.infer<typeof createOrganizationInputSchema>;
 
 export const listOrgMembersQuerySchema = cursorPaginationQuerySchema.extend({
+  search: z.string().trim().max(200).optional(),
   role: z.enum(ORG_ROLES).optional(),
   status: z.enum(MEMBERSHIP_STATUSES).optional(),
 });

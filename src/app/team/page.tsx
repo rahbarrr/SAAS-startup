@@ -8,13 +8,17 @@ import { PermissionDeniedState } from "@/components/ui/PermissionDeniedState";
 import { ErrorState } from "@/components/ui/States";
 import { requireActiveWorkspace } from "@/lib/auth/workspace-context";
 import { hasAnyPermission, hasPermission } from "@/modules/tenancy/authorization";
-import type { OrganizationMembership } from "@/modules/tenancy/domain";
+import { ORG_ROLES, type OrganizationMembership } from "@/modules/tenancy/domain";
 import { listMembersForOrg } from "@/modules/tenancy/service";
 
 export default async function TeamPage({
   searchParams,
 }: {
-  searchParams: Promise<{ cursor?: string | string[] }>;
+  searchParams: Promise<{
+    cursor?: string | string[];
+    search?: string | string[];
+    role?: string | string[];
+  }>;
 }): Promise<ReactNode> {
   const context = await requireActiveWorkspace();
   const { user, activeOrgId, activeOrg, role, tenancyRepository } = context;
@@ -31,32 +35,68 @@ export default async function TeamPage({
   }
 
   const isAdmin = hasPermission(role, "team.view.organization");
-  const requestedCursor = (await searchParams).cursor;
-  const cursor = typeof requestedCursor === "string" ? requestedCursor : undefined;
+  const params = await searchParams;
+  const cursor = typeof params.cursor === "string" ? params.cursor : undefined;
+  const search =
+    typeof params.search === "string" ? params.search.trim().slice(0, 200) : "";
+  const roleFilter = ORG_ROLES.find((value) => value === params.role);
+  const directoryParams = new URLSearchParams();
+  if (search) directoryParams.set("search", search);
+  if (roleFilter) directoryParams.set("role", roleFilter);
+  const directoryUrl = (after?: string) => {
+    const query = new URLSearchParams(directoryParams);
+    if (after) query.set("cursor", after);
+    return query.size ? `/team?${query}` : "/team";
+  };
   let nextCursor: string | null = null;
   let members: TeamMemberDisplay[] = [];
+  let assignmentCandidates: Pick<TeamMemberDisplay, "userId" | "name" | "role">[] = [];
   let errorMessage: string | null = null;
 
   try {
-    const membersResult = await listMembersForOrg({
+    const membersRequest = listMembersForOrg({
       user,
       candidateOrgId: activeOrgId,
-      rawQuery: { limit: 100, cursor },
+      rawQuery: { limit: 100, cursor, search, role: roleFilter },
       repository: tenancyRepository,
       scopeToAssignedTeam: !isAdmin,
     });
 
+    const candidateRequests = isAdmin
+      ? (["admin", "manager"] as const).map((candidateRole) =>
+          listMembersForOrg({
+            user,
+            candidateOrgId: activeOrgId,
+            rawQuery: { limit: 100, role: candidateRole, status: "active" },
+            repository: tenancyRepository,
+          })
+        )
+      : [];
+    const [membersResult, ...candidatePages] = await Promise.all([
+      membersRequest,
+      ...candidateRequests,
+    ]);
+    const candidates = candidatePages.flatMap((page) => page.items);
+    const candidateIds = candidates.map((member) => member.userId);
+
     nextCursor = membersResult.pagination.nextCursor;
     const userIds = [
-      ...new Set(
-        membersResult.items.flatMap((member) =>
+      ...new Set([
+        ...candidateIds,
+        ...membersResult.items.flatMap((member) =>
           member.managerUserId ? [member.userId, member.managerUserId] : [member.userId]
-        )
-      ),
+        ),
+      ]),
     ];
     const profiles = tenancyRepository.getProfilesByUserIds
       ? await tenancyRepository.getProfilesByUserIds(userIds)
       : {};
+
+    assignmentCandidates = candidates.map(({ userId, role: candidateRole }) => ({
+      userId,
+      role: candidateRole,
+      name: profiles[userId]?.fullName || `User (${userId.slice(0, 8)})`,
+    }));
 
     members = membersResult.items.map((m: OrganizationMembership) => {
       const prof = profiles[m.userId];
@@ -101,7 +141,7 @@ export default async function TeamPage({
         </section>
         <ErrorState title="Failed to load team directory" message={errorMessage} />
         {cursor && (
-          <Link href="/team" className="btn btn-secondary">
+          <Link href={directoryUrl()} className="btn btn-secondary">
             Return to first page
           </Link>
         )}
@@ -112,7 +152,10 @@ export default async function TeamPage({
   return (
     <>
       <TeamDirectoryClient
-        key={JSON.stringify([activeOrgId, cursor])}
+        key={JSON.stringify([activeOrgId, cursor, search, roleFilter])}
+        search={search}
+        roleFilter={roleFilter}
+        assignmentCandidates={assignmentCandidates}
         activeOrgId={activeOrgId}
         activeOrgName={activeOrg.name}
         isAdmin={isAdmin}
@@ -122,15 +165,12 @@ export default async function TeamPage({
       {(cursor || nextCursor) && (
         <nav aria-label="Team directory pages" className="quick-actions">
           {cursor && (
-            <Link href="/team" className="btn btn-secondary">
+            <Link href={directoryUrl()} className="btn btn-secondary">
               First page
             </Link>
           )}
           {nextCursor && (
-            <Link
-              href={`/team?${new URLSearchParams({ cursor: nextCursor })}`}
-              className="btn btn-secondary"
-            >
+            <Link href={directoryUrl(nextCursor)} className="btn btn-secondary">
               Next page
             </Link>
           )}

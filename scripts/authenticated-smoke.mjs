@@ -127,6 +127,25 @@ assert.equal(membership.orgId, org.id);
 assert.equal(membership.role, "field_employee");
 await request(invitationPath, 400, employeeToken, invite);
 console.log("The signed-in employee accepted the manual invitation link exactly once.");
+const membersPath = "/api/orgs/" + org.id + "/members";
+const firstMember = await request(membersPath + "?limit=1", 200, adminToken);
+assert.deepEqual(
+  firstMember.map((member) => member.userId),
+  [employee.id]
+);
+const memberFilters = new URLSearchParams({
+  limit: "1",
+  search: admin.email,
+  role: "admin",
+});
+const matching = await request(membersPath + "?" + memberFilters, 200, adminToken);
+assert.deepEqual(
+  matching.map((member) => member.userId),
+  [admin.id]
+);
+memberFilters.set("role", "field_employee");
+assert.deepEqual(await request(membersPath + "?" + memberFilters, 200, adminToken), []);
+await request(membersPath + "?" + memberFilters, 403, outsideToken);
 const stores = await request("/api/orgs/" + org.id + "/stores", 200, employeeToken);
 assert.ok(Array.isArray(stores));
 await request("/api/orgs/" + org.id + "/audit", 403, employeeToken);
@@ -317,6 +336,26 @@ try {
       true
     );
     if (user === admin) {
+      await page.goto(app + "/team");
+      await page
+        .getByRole("searchbox", { name: "Filter team members" })
+        .fill(employee.email);
+      await page.getByLabel("Role:").selectOption("field_employee");
+      await page.getByRole("button", { name: "Apply filters" }).click();
+      await page
+        .getByRole("cell", { name: employee.email, exact: true })
+        .first()
+        .waitFor();
+      assert.equal(
+        await page.getByRole("table").getByText(admin.email, { exact: true }).count(),
+        0
+      );
+      await page.getByRole("link", { name: "Clear filters" }).click();
+      await page
+        .getByRole("table")
+        .getByText(admin.email, { exact: true })
+        .first()
+        .waitFor();
       await page.goto(app + "/reports");
       const [download] = await Promise.all([
         page.waitForEvent("download"),

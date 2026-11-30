@@ -30,6 +30,9 @@ export interface TeamMemberDisplay {
 
 export interface TeamDirectoryClientProps {
   initialMembers: readonly TeamMemberDisplay[];
+  search: string;
+  roleFilter?: OrgRole;
+  assignmentCandidates: Pick<TeamMemberDisplay, "userId" | "name" | "role">[];
   activeOrgId: string;
   activeOrgName: string;
   isAdmin: boolean;
@@ -48,6 +51,9 @@ export interface CreatedInviteInfo {
 
 export function TeamDirectoryClient({
   initialMembers = [],
+  search,
+  roleFilter,
+  assignmentCandidates,
   activeOrgId,
   activeOrgName,
   isAdmin,
@@ -59,8 +65,6 @@ export function TeamDirectoryClient({
   const canInvite = canManage;
 
   const [members, setMembers] = useState<readonly TeamMemberDisplay[]>(initialMembers);
-  const [roleFilter, setRoleFilter] = useState<string>("all");
-  const [search, setSearch] = useState("");
   const [selectedMember, setSelectedMember] = useState<TeamMemberDisplay | null>(null);
   const [editRole, setEditRole] = useState<OrgRole>("field_employee");
   const [editStatus, setEditStatus] = useState<"active" | "deactivated">("active");
@@ -76,20 +80,6 @@ export function TeamDirectoryClient({
   const [createdInvite, setCreatedInvite] = useState<CreatedInviteInfo | null>(null);
   const [inviteError, setInviteError] = useState<string | null>(null);
   const inviteActionGuard = useRef(createInFlightActionGuard()).current;
-
-  const filteredMembers = members.filter((m) => {
-    if (roleFilter !== "all" && m.role !== roleFilter) return false;
-    if (search.trim()) {
-      const q = search.trim().toLowerCase();
-      return (
-        m.name.toLowerCase().includes(q) ||
-        m.email.toLowerCase().includes(q) ||
-        m.title.toLowerCase().includes(q) ||
-        m.userId.toLowerCase().includes(q)
-      );
-    }
-    return true;
-  });
 
   const roleCounts = {
     all: members.length,
@@ -231,7 +221,9 @@ export function TeamDirectoryClient({
       }
 
       const updatedData = payload.data;
-      const managerObj = members.find((m) => m.userId === updatedData.managerUserId);
+      const managerObj = assignmentCandidates.find(
+        (m) => m.userId === updatedData.managerUserId
+      );
       const nextTitle =
         updatedData.role === "admin"
           ? "Workspace Administrator"
@@ -262,11 +254,8 @@ export function TeamDirectoryClient({
     }
   }
 
-  const availableManagers = members.filter(
-    (m) =>
-      (m.role === "admin" || m.role === "manager") &&
-      m.status === "active" &&
-      m.userId !== selectedMember?.userId
+  const availableManagers = assignmentCandidates.filter(
+    (member) => member.userId !== selectedMember?.userId
   );
 
   return (
@@ -314,8 +303,8 @@ export function TeamDirectoryClient({
       {/* Role Counts Summary Bar */}
       <div className="kpi-grid">
         <GoalRingCard
-          title="Total Members"
-          subtitle="Active team members"
+          title="Members on this page"
+          subtitle="Current directory results"
           value={roleCounts.all}
           targetText={`in ${activeOrgName}`}
           percentage={100}
@@ -336,7 +325,6 @@ export function TeamDirectoryClient({
           }
           variant="dark"
           primarySegment={{ label: "Admins", value: `${roleCounts.admin}` }}
-          secondarySegment={{ label: "Full RLS", value: "Enabled" }}
         />
         <GoalRingCard
           title="Field Managers"
@@ -350,7 +338,6 @@ export function TeamDirectoryClient({
           }
           variant="warning"
           primarySegment={{ label: "Managers", value: `${roleCounts.manager}` }}
-          secondarySegment={{ label: "Approvers", value: "Verified" }}
         />
         <GoalRingCard
           title="Field Reps"
@@ -364,12 +351,13 @@ export function TeamDirectoryClient({
           }
           variant="success"
           primarySegment={{ label: "Field Reps", value: `${roleCounts.field_employee}` }}
-          secondarySegment={{ label: "GPS Ready", value: "60s sync" }}
         />
       </div>
 
       {/* Filter and Search Bar */}
-      <section
+      <form
+        action="/team"
+        method="get"
         className="filter-bar"
         aria-label="Filter team members by role and keyword"
       >
@@ -379,9 +367,10 @@ export function TeamDirectoryClient({
           </span>
           <input
             type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by name, email, user ID…"
+            name="search"
+            defaultValue={search}
+            maxLength={200}
+            placeholder="Search by name, email, or full user ID…"
             className="form-input"
             aria-label="Filter team members"
           />
@@ -393,31 +382,37 @@ export function TeamDirectoryClient({
           </label>
           <select
             id="team-role-filter"
-            value={roleFilter}
-            onChange={(e) => setRoleFilter(e.target.value)}
+            name="role"
+            defaultValue={roleFilter ?? ""}
             className="form-select"
             style={{ minWidth: "10rem" }}
           >
-            <option value="all">All Roles ({roleCounts.all})</option>
-            <option value="admin">Administrators ({roleCounts.admin})</option>
-            <option value="manager">Managers ({roleCounts.manager})</option>
-            <option value="field_employee">
-              Field Reps ({roleCounts.field_employee})
-            </option>
+            <option value="">All roles</option>
+            <option value="admin">Administrators</option>
+            <option value="manager">Managers</option>
+            <option value="field_employee">Field reps</option>
           </select>
         </div>
-      </section>
+        <button type="submit" className="btn btn-secondary">
+          Apply filters
+        </button>
+        {(search || roleFilter) && (
+          <a href="/team" className="btn btn-ghost">
+            Clear filters
+          </a>
+        )}
+      </form>
 
       {/* Directory Table / Cards */}
-      {filteredMembers.length === 0 ? (
+      {members.length === 0 ? (
         <EmptyState
           title={
-            members.length === 0 ? "No team members yet" : "No matching team members"
+            search || roleFilter ? "No matching team members" : "No team members yet"
           }
           description={
-            members.length === 0
-              ? "Invite managers and field representatives to collaborate in this workspace."
-              : "Try adjusting your search criteria or role filter."
+            search || roleFilter
+              ? "Try adjusting your search criteria or role filter."
+              : "Invite managers and field representatives to collaborate in this workspace."
           }
           actionLabel={canInvite ? "+ Invite Member" : undefined}
           onAction={canInvite ? () => setIsInviteOpen(true) : undefined}
@@ -436,7 +431,7 @@ export function TeamDirectoryClient({
               </tr>
             </thead>
             <tbody>
-              {filteredMembers.map((m) => (
+              {members.map((m) => (
                 <tr key={m.id}>
                   <td data-label="Member">
                     <div

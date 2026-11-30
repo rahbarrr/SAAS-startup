@@ -440,11 +440,15 @@ export class SupabaseTenancyRepository implements TenancyRepository {
     assignedToUserId?: string
   ): Promise<PaginatedMembersResult> {
     const pageSize = query.limit;
+    const search = query.search;
+    const isUserId =
+      search && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(search);
+    const searchProfile = search && !isUserId;
+    const columns =
+      "id, organization_id, user_id, role, status, manager_user_id, created_at, updated_at";
     let builder = this.supabase
       .from("organization_members")
-      .select(
-        "id, organization_id, user_id, role, status, manager_user_id, created_at, updated_at"
-      )
+      .select(searchProfile ? `${columns},member_profile:profiles!inner(id)` : columns)
       .eq("organization_id", orgId)
       .order("created_at", { ascending: false })
       .order("id", { ascending: false })
@@ -460,6 +464,15 @@ export class SupabaseTenancyRepository implements TenancyRepository {
     }
     if (query.status) {
       builder = builder.eq("status", query.status);
+    }
+    if (isUserId) {
+      builder = builder.eq("user_id", search);
+    } else if (searchProfile) {
+      // Quote PostgREST delimiters and escape LIKE wildcards. PostgREST aliases * to %.
+      const pattern = JSON.stringify("%" + search.replace(/[\\%_*]/g, "\\$&") + "%");
+      builder = builder.or(`full_name.ilike.${pattern},email.ilike.${pattern}`, {
+        referencedTable: "member_profile",
+      });
     }
     if (query.cursor) {
       const decoded = decodeCursor(query.cursor);
