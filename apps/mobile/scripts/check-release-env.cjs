@@ -1,5 +1,5 @@
 const profile = process.env.EAS_BUILD_PROFILE;
-if (profile === "preview" || profile === "production") {
+if (["preview", "production", "production-apk"].includes(profile)) {
   let url;
   try {
     url = new URL(process.env.EXPO_PUBLIC_API_BASE_URL);
