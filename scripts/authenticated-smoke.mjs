@@ -95,6 +95,7 @@ if (process.argv[2] === "verify-restore") {
 
 const admin = await account("admin");
 const employee = await account("employee");
+const outsideAdmin = await account("outside-admin");
 const adminToken = await login(admin);
 const org = await request("/api/orgs", 201, adminToken, {
   name: "Retail field test",
@@ -209,11 +210,25 @@ assert.deepEqual(
   replayedCheckout.evidence.map((item) => item.id),
   [evidence.id]
 );
-const link = await request(
-  visitPath + "/evidence?evidenceId=" + evidence.id,
-  200,
-  adminToken
+const outsideToken = await login(outsideAdmin);
+const outsideOrg = await request("/api/orgs", 201, outsideToken, {
+  name: "Separate retail workspace",
+  slug: "outside-" + randomUUID(),
+  industry: "Retail",
+  companySize: "1-10",
+  country: "India",
+});
+assert.notEqual(outsideOrg.id, org.id);
+const evidencePath = visitPath + "/evidence?evidenceId=" + evidence.id;
+await request(workspace + "/stores", 403, outsideToken);
+await request(visitPath, 403, outsideToken);
+await request(evidencePath, 403, outsideToken);
+await request(evidencePath, 401, null);
+console.log(
+  "Separate workspace administrator and anonymous visitor could not access private evidence."
 );
+
+const link = await request(evidencePath, 200, adminToken);
 assert.equal(new URL(link.signedDownloadUrl).origin, backend);
 const download = await fetch(link.signedDownloadUrl, { redirect: "error" });
 assert.ok(download.ok);
