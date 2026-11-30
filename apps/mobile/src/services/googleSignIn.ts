@@ -27,7 +27,12 @@ export async function googleSignIn(baseUrl: string) {
   if (result.type !== "success") return null;
   const callback = new URL(result.url);
   const code = callback.searchParams.get("code");
-  if (callback.protocol !== "fieldtrack:" || callback.host !== "auth" || callback.pathname !== "/callback" || !code)
+  if (callback.protocol !== "fieldtrack:" ||
+      callback.host !== "auth" || callback.pathname !== "/callback" || callback.username || callback.password)
+    throw new Error("Google sign-in returned an unexpected callback.");
+  const error = callback.searchParams.get("error");
+  if (error === "access_denied") return null;
+  if (error || !code)
     throw new Error("Google sign-in did not return an authorization code.");
   const response = await fetch(provider + "/auth/v1/token?grant_type=pkce", {method: "POST", headers: {apikey: publicKey, "Content-Type": "application/json"}, body: JSON.stringify({auth_code: code, code_verifier: verifier})});
   const tokens = await response.json();
