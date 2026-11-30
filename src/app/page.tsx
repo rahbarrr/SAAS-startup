@@ -60,7 +60,9 @@ export default function RootLandingPage(): ReactNode {
       {/* Main Content Landmark */}
       <main id="main-content" tabIndex={-1}>
         {/* Section 2: Hero Section */}
-        <LandingHero />
+        <LandingHero
+          androidDownloadEnabled={process.env.FIELDTRACK_ANDROID_DOWNLOAD_ENABLED === "true"}
+        />
 
         {/* Section 3: Product Overview */}
         <ProductOverviewSection />

@@ -6,7 +6,7 @@ import { motion, useReducedMotion } from "motion/react";
 import { ProductDashboardPreview } from "./ProductDashboardPreview";
 import { ShieldCheck, MapPin, CheckCircle2 } from "lucide-react";
 
-export function LandingHero(): ReactNode {
+export function LandingHero({ androidDownloadEnabled }: { androidDownloadEnabled: boolean }): ReactNode {
   const shouldReduceMotion = useReducedMotion();
 
   const containerVariants = {
@@ -72,6 +72,11 @@ export function LandingHero(): ReactNode {
               <span>Get Started</span>
               <span aria-hidden="true">→</span>
             </Link>
+            {androidDownloadEnabled && (
+              <a href="/dashboard/mobile-app/android" className="btn btn-secondary hero-secondary-btn">
+                Download Android APK
+              </a>
+            )}
             <a href="#showcase" className="btn btn-secondary hero-secondary-btn">
               <span>Explore Platform</span>
             </a>
