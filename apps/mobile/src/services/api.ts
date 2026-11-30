@@ -286,6 +286,12 @@ export class FieldTrackMobileApiClient {
     return result.metrics;
   }
 
+  updatePushDevice(token: string, enabled: boolean) {
+    return this.request<{ registered: boolean }>(
+      "notifications/device", { token }, enabled ? "PUT" : "DELETE"
+    );
+  }
+
   listNotifications({ onlyUnread = true, limit = 5 } = {}) {
     const query = new URLSearchParams({
       onlyUnread: String(onlyUnread),

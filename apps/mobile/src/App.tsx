@@ -1,3 +1,4 @@
+import { setWorkspacePush } from "./services/workspacePush";
 import { DeviceLock } from "./components/DeviceLock";
 import {
   clearLastNotificationResponse,
@@ -370,6 +371,8 @@ function WorkspaceApp({
     );
 
   const signOut = async () => {
+    // Offline sign-out must still clear local account data. Push banners contain no workspace details.
+    if (session) await setWorkspacePush(session, false).catch(() => undefined);
     await pauseCurrentWorkspace();
     await GeofenceManager.stopGeofencing();
     await LiveTrackingManager.stopTracking(selectedApiClient ?? undefined, "Signed out");

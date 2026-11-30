@@ -1,3 +1,4 @@
+import { setWorkspacePush, supportsWorkspacePush } from "../services/workspacePush";
 import { arrivalsEnabled, setArrivalsEnabled } from "../services/arrivalNotifications";
 import { useDeviceLock } from "../components/DeviceLock";
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -48,6 +49,7 @@ export function WorkspaceOverview({
   onResumeTrip: () => void;
 }) {
   const lock = useDeviceLock();
+  const [pushStatus, setPushStatus] = useState("");
   const [arrivals, setArrivals] = useState<boolean | null>(null);
   const [preferenceAttempt, setPreferenceAttempt] = useState(0);
   const [loadingPreferences, setLoadingPreferences] = useState(true);
@@ -456,6 +458,22 @@ export function WorkspaceOverview({
               })
             }
           />
+          {supportsWorkspacePush(session) && (
+            <>
+              {([true, false] as const).map((enable) => (
+                <Action key={String(enable)}
+                  text={enable ? "Enable workspace notifications" : "Disable workspace notifications"}
+                  disabled={savingPreference}
+                  onPress={() => void updatePreference(async () => {
+                    setPushStatus("");
+                    await setWorkspacePush(session, enable);
+                    setPushStatus(enable ? "Workspace notifications enabled." : "Workspace notifications disabled.");
+                  })}
+                />
+              ))}
+              {pushStatus ? <Text accessibilityLiveRegion="polite">{pushStatus}</Text> : null}
+            </>
+          )}
           <Action text="Sign out" onPress={onSignOut} />
         </View>
       ) : (
