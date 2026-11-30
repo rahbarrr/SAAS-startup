@@ -7,9 +7,11 @@ import { ProductDashboardPreview } from "./ProductDashboardPreview";
 import { ShieldCheck, MapPin, CheckCircle2 } from "lucide-react";
 
 export function LandingHero({
+  iosInstallUrl,
   androidDownloadEnabled,
   showAndroidUpgradeNotice,
 }: {
+  iosInstallUrl?: string;
   androidDownloadEnabled: boolean;
   showAndroidUpgradeNotice: boolean;
 }): ReactNode {
@@ -85,6 +87,11 @@ export function LandingHero({
                 aria-describedby={showAndroidUpgradeNotice ? "android-upgrade-help" : undefined}
               >
                 Download Android APK
+              </a>
+            )}
+            {iosInstallUrl && (
+              <a href={iosInstallUrl} className="btn btn-secondary hero-secondary-btn">
+                Install on iPhone with TestFlight
               </a>
             )}
             <a href="#showcase" className="btn btn-secondary hero-secondary-btn">

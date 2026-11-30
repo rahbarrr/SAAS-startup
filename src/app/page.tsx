@@ -1,3 +1,4 @@
+import { getIosInstallUrl } from "@/lib/env/mobile-downloads";
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import {
@@ -61,6 +62,7 @@ export default function RootLandingPage(): ReactNode {
       <main id="main-content" tabIndex={-1}>
         {/* Section 2: Hero Section */}
         <LandingHero
+          iosInstallUrl={getIosInstallUrl()}
           androidDownloadEnabled={process.env.FIELDTRACK_ANDROID_DOWNLOAD_ENABLED === "true"}
           showAndroidUpgradeNotice={process.env.FIELDTRACK_ANDROID_APK_STORAGE === "vercel"}
         />
