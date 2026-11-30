@@ -50,8 +50,8 @@ active workspace before streaming the signed ARM64 APK from the private
 `fieldtrack-mobile-releases` Vercel Blob store. The store is connected to the
 production project through Vercel's short-lived project identity.
 
-The current build is `FieldTrack-Android-259c1ae-release.apk`. Its SHA-256 is
-`abd445e73c224cf2091e50feff138ee27f35ebe6e6dba8e8eb2961fb928656d4`.
+The current build is `FieldTrack-Android-9180380-release.apk`. Its SHA-256 is
+`6abbf772b7b107a81365584db3c1aecab3bbf6a40d794e5debef9ebad8cdf4c6`.
 
 1. Build with the existing FieldTrack Android release key. Verify the APK
    signature and start the app on a clean Android device or emulator.
@@ -66,7 +66,8 @@ The current build is `FieldTrack-Android-259c1ae-release.apk`. Its SHA-256 is
    download, and compare its SHA-256 with the release file.
 
 To roll back, set `FIELDTRACK_ANDROID_APK_FILENAME` to a verified previous build
-in the same store and redeploy. To pause the download, set
+in the same store and redeploy. The previous signed build is
+`FieldTrack-Android-259c1ae-release.apk`. To pause the download, set
 `FIELDTRACK_ANDROID_DOWNLOAD_ENABLED=false` and redeploy. The original test
 APK remains in Supabase Storage. Users moving from that APK to the release
 must sync pending work before uninstalling the test app because the signing
