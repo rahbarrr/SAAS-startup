@@ -121,3 +121,58 @@ it("keeps saved notes through a restart and visit ID change, scoped to the signe
     rmSync(folder, { recursive: true });
   }
 });
+
+it("recovers an already-confirmed visit and its server checklist after an offline restart", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "fieldtrack-active-visit-"));
+  const path = join(folder, "visits.db");
+  sqlite = new DatabaseSync(path);
+  const visit = {
+    id: "confirmed",
+    tripStopId: "stop",
+    checkedInAt: "2026-11-30T06:30:00.000Z",
+    checkedOutAt: null,
+    notes: "Server note",
+    status: "in_progress" as const,
+  };
+  const question: MobileChecklistItem = {
+    id: "q1",
+    questionKey: "stock",
+    label: "Stock",
+    answerType: "number",
+    answerValue: 0,
+    completedAt: visit.checkedInAt,
+    required: true,
+    flagged: false,
+    answerText: null,
+  };
+  try {
+    vi.resetModules();
+    const before = await import("../services/visitDrafts");
+    await before.saveActiveVisitSnapshot("employee", "route", visit);
+    await before.saveVisitChecklistSnapshot("employee", {
+      visit,
+      checklistItems: [question],
+      evidence: [],
+    });
+    sqlite.close();
+    vi.resetModules();
+    sqlite = new DatabaseSync(path);
+    const after = await import("../services/visitDrafts");
+    expect(await after.loadActiveVisitSnapshot("employee", "route")).toEqual(visit);
+    expect(await after.loadActiveVisitSnapshot("employee", "other-route")).toBeNull();
+    expect(await after.loadActiveVisitSnapshot("other", "route")).toBeNull();
+    expect(await after.loadVisitChecklistSnapshot("employee", visit.id)).toEqual({
+      tripStopId: "stop",
+      checklistItems: [question],
+    });
+    expect(await after.loadVisitChecklistSnapshot("other", visit.id)).toBeNull();
+    await after.clearCompletedVisitSnapshots("employee", "route", "older-visit");
+    expect(await after.loadActiveVisitSnapshot("employee", "route")).toEqual(visit);
+    await after.clearCompletedVisitSnapshots("employee", "route", visit.id);
+    expect(await after.loadActiveVisitSnapshot("employee", "route")).toBeNull();
+    expect(await after.loadVisitChecklistSnapshot("employee", visit.id)).toBeNull();
+  } finally {
+    sqlite.close();
+    rmSync(folder, { recursive: true });
+  }
+});

@@ -552,7 +552,7 @@ export class FieldTrackMobileApiClient {
     idempotencyKey?: string;
     deviceRecordedAt?: string;
     geofenceRadiusMeters?: number;
-  }): Promise<{ visitId: string }> {
+  }): Promise<{ visitId: string; detail?: MobileVisitDetail }> {
     const url = `${this.config.baseUrl}/api/orgs/${this.config.orgId}/visits`;
 
     const response = await fetch(url, {
@@ -587,7 +587,8 @@ export class FieldTrackMobileApiClient {
     const visitId = body?.data?.visit?.id;
     if (typeof visitId !== "string")
       throw new Error("Check-in response is missing the visit ID.");
-    return { visitId };
+    const detail = body.data as MobileVisitDetail;
+    return { visitId, detail: Array.isArray(detail.checklistItems) ? detail : undefined };
   }
 
   /**

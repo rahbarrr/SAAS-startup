@@ -1,3 +1,8 @@
+import { MobileConnectionError } from "../services/api";
+import {
+  loadVisitChecklistSnapshot,
+  saveVisitChecklistSnapshot,
+} from "../services/visitDrafts";
 import React, { useEffect, useState } from "react";
 import { ActivityIndicator, StyleSheet, Text, TextInput, View } from "react-native";
 import type {
@@ -26,11 +31,13 @@ export function VisitChecklist({
   visitId,
   userId,
   tripId,
+  usingCachedTrip = false,
 }: {
   client: FieldTrackMobileApiClient;
   visitId: string;
   userId?: string;
   tripId: string;
+  usingCachedTrip?: boolean;
 }) {
   const [detail, setDetail] = useState<Pick<MobileVisitDetail, "checklistItems"> | null>(
     null
@@ -81,9 +88,27 @@ export function VisitChecklist({
           answerText: null,
         }));
       } else {
-        const result = await client.getVisit(visitId);
-        localVisitId = "local:" + result.visit.tripStopId;
-        items = result.checklistItems;
+        const cached =
+          usingCachedTrip && scope
+            ? await loadVisitChecklistSnapshot(scope, visitId)
+            : null;
+        if (cached) {
+          localVisitId = "local:" + cached.tripStopId;
+          items = cached.checklistItems;
+        } else
+          try {
+            const result = await client.getVisit(visitId);
+            if (current && scope)
+              await saveVisitChecklistSnapshot(scope, result).catch(() => {});
+            localVisitId = "local:" + result.visit.tripStopId;
+            items = result.checklistItems;
+          } catch (cause) {
+            if (!scope || !(cause instanceof MobileConnectionError)) throw cause;
+            const snapshot = await loadVisitChecklistSnapshot(scope, visitId);
+            if (!snapshot) throw cause;
+            localVisitId = "local:" + snapshot.tripStopId;
+            items = snapshot.checklistItems;
+          }
       }
       if (current)
         setDetail({
@@ -102,7 +127,7 @@ export function VisitChecklist({
     return () => {
       current = false;
     };
-  }, [attempt, client, scope, tripId, visitId]);
+  }, [attempt, client, scope, tripId, usingCachedTrip, visitId]);
 
   const items = detail?.checklistItems ?? [];
   const item = items[index];

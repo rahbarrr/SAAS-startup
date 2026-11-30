@@ -149,3 +149,7 @@ The mobile client now distinguishes a native connection failure from a server ac
 ## Android visit note drafts
 
 The Android emulator saved visit notes while disconnected and restored the exact text after a force-stop and relaunch. The server held no visit until reconnection. After checkout and reconnecting, the isolated Supabase workspace recorded one submitted visit with the original note. The SQLite regression also verifies workspace scope, visit ID mapping and draft cleanup. Physical-device verification remains open.
+
+## Offline recovery for a visit started online
+
+On the Android emulator, a field employee checked in and saved the first checklist answer online. After disconnecting and force-stopping the app, the confirmed visit and its previously synced checklist answer reopened from local storage. The employee saved another answer and queued checkout offline. Reconnection submitted the same visit with the new note, with one visit record on the server.

@@ -1,6 +1,6 @@
 import { openDatabaseAsync } from "expo-sqlite";
 import type { MobileTrip } from "../types";
-import type { MobileChecklistItem } from "./api";
+import type { MobileChecklistItem, MobileVisitDetail, MobileVisitSummary } from "./api";
 
 let database: ReturnType<typeof openDatabaseAsync> | undefined;
 
@@ -24,6 +24,14 @@ export function getDatabase() {
       CREATE TABLE IF NOT EXISTS visit_ids (
         scope TEXT NOT NULL, local_id TEXT NOT NULL, server_id TEXT NOT NULL,
         PRIMARY KEY (scope, local_id)
+      );
+      CREATE TABLE IF NOT EXISTS active_visit_snapshots (
+        scope TEXT NOT NULL, trip_id TEXT NOT NULL, visit_id TEXT NOT NULL, visit TEXT NOT NULL,
+        PRIMARY KEY (scope, trip_id)
+      );
+      CREATE TABLE IF NOT EXISTS visit_checklist_snapshots (
+        scope TEXT NOT NULL, visit_id TEXT NOT NULL, checklist TEXT NOT NULL,
+        PRIMARY KEY (scope, visit_id)
       );
       CREATE TABLE IF NOT EXISTS visit_note_drafts (
         scope TEXT NOT NULL, visit_id TEXT NOT NULL, notes TEXT NOT NULL,
@@ -97,7 +105,91 @@ export async function clearVisitDrafts() {
   await (
     await getDatabase()
   ).execAsync(
-    "DELETE FROM trip_form_drafts; DELETE FROM visit_ids; DELETE FROM checklist_drafts; DELETE FROM visit_note_drafts; DELETE FROM trip_snapshots; DELETE FROM visit_outbox;"
+    "DELETE FROM trip_form_drafts; DELETE FROM visit_ids; DELETE FROM checklist_drafts; DELETE FROM visit_note_drafts; DELETE FROM active_visit_snapshots; DELETE FROM visit_checklist_snapshots; DELETE FROM trip_snapshots; DELETE FROM visit_outbox;"
+  );
+}
+
+export async function loadActiveVisitSnapshot(scope: string, tripId: string) {
+  const db = await getDatabase();
+  const row = await db.getFirstAsync<{ visit: string }>(
+    "SELECT visit FROM active_visit_snapshots WHERE scope = ? AND trip_id = ?",
+    scope,
+    tripId
+  );
+  return row ? (JSON.parse(row.visit) as MobileVisitSummary) : null;
+}
+
+export async function saveActiveVisitSnapshot(
+  scope: string,
+  tripId: string,
+  visit: MobileVisitSummary | null
+) {
+  const db = await getDatabase();
+  if (visit) {
+    await db.runAsync(
+      "INSERT OR REPLACE INTO active_visit_snapshots (scope, trip_id, visit_id, visit) VALUES (?, ?, ?, ?)",
+      scope,
+      tripId,
+      visit.id,
+      JSON.stringify(visit)
+    );
+  } else {
+    await db.runAsync(
+      "DELETE FROM active_visit_snapshots WHERE scope = ? AND trip_id = ?",
+      scope,
+      tripId
+    );
+  }
+}
+
+type ChecklistSnapshot = {
+  tripStopId: string;
+  checklistItems: MobileVisitDetail["checklistItems"];
+};
+
+export async function loadVisitChecklistSnapshot(scope: string, visitId: string) {
+  const db = await getDatabase();
+  const row = await db.getFirstAsync<{ checklist: string }>(
+    "SELECT checklist FROM visit_checklist_snapshots WHERE scope = ? AND visit_id = ?",
+    scope,
+    visitId
+  );
+  return row ? (JSON.parse(row.checklist) as ChecklistSnapshot) : null;
+}
+
+export async function saveVisitChecklistSnapshot(
+  scope: string,
+  detail: MobileVisitDetail
+) {
+  const db = await getDatabase();
+  const snapshot: ChecklistSnapshot = {
+    tripStopId: detail.visit.tripStopId,
+    checklistItems: detail.checklistItems,
+  };
+  await db.runAsync(
+    "INSERT OR REPLACE INTO visit_checklist_snapshots (scope, visit_id, checklist) VALUES (?, ?, ?)",
+    scope,
+    detail.visit.id,
+    JSON.stringify(snapshot)
+  );
+}
+
+export async function clearCompletedVisitSnapshots(
+  scope: string,
+  tripId: string,
+  visitId: string
+) {
+  const db = await getDatabase();
+  await db.runAsync(
+    "DELETE FROM active_visit_snapshots WHERE scope = ? AND trip_id = ? AND visit_id = ?",
+    scope,
+    tripId,
+    visitId
+  );
+  await db.runAsync(
+    "DELETE FROM visit_checklist_snapshots WHERE scope = ? AND visit_id = ?",
+    scope,
+    visitId
   );
 }
 

@@ -21,7 +21,11 @@ import { GeofenceStatusBanner } from "../components/GeofenceStatusBanner";
 import { CheckInModal } from "../components/CheckInModal";
 import { VisitChecklist } from "../components/VisitChecklist";
 import { LiveTrackingBar } from "../components/LiveTrackingBar";
-import type { FieldTrackMobileApiClient } from "../services/api";
+import {
+  MobileConnectionError,
+  type FieldTrackMobileApiClient,
+  type MobileVisitSummary,
+} from "../services/api";
 import { ConsentManager } from "../services/consent";
 import { calculateDistanceMeters, GeofenceManager } from "../services/geofencing";
 import { LiveTrackingManager } from "../services/liveTracking";
@@ -35,7 +39,12 @@ import {
   syncVisitOperations,
   type VisitOutboxRow,
 } from "../services/visitOutbox";
-import { loadVisitNoteDraft, saveVisitNoteDraft } from "../services/visitDrafts";
+import {
+  loadActiveVisitSnapshot,
+  loadVisitNoteDraft,
+  saveActiveVisitSnapshot,
+  saveVisitNoteDraft,
+} from "../services/visitDrafts";
 import { MOBILE_THEME } from "../theme";
 import type {
   GeofenceConsentState,
@@ -239,26 +248,49 @@ export function ActiveTripScreen({
   }, [trip, usingCachedTrip, currentUserId]);
 
   useEffect(() => {
-    if (!currentUserId || (usingCachedTrip && !syncRevision)) return;
+    if (!currentUserId || !scope) return;
     let current = true;
+    const applyVisit = (visit: MobileVisitSummary | null) => {
+      if (!current) return;
+      if ((visit?.id ?? null) !== confirmedVisitId) {
+        setActiveVisitId(visit?.id ?? null);
+        setVisitNotes(visit?.notes ?? "");
+      }
+    };
     async function restoreVisit() {
-      if (!currentUserId) return;
+      if (!currentUserId || !scope) return;
       try {
+        if (usingCachedTrip && !syncRevision) {
+          const saved = await loadActiveVisitSnapshot(scope, trip.id);
+          if (saved && trip.stops.some((stop) => stop.id === saved.tripStopId)) {
+            applyVisit(saved);
+            return;
+          }
+        }
         const visits = await apiClient.listVisits(currentUserId, "in_progress");
         if (!current) return;
-        const visit = visits.find((item) =>
-          trip.stops.some((stop) => stop.id === item.tripStopId)
-        );
-        if ((visit?.id ?? null) !== confirmedVisitId) {
-          setActiveVisitId(visit?.id ?? null);
-          setVisitNotes(visit?.notes ?? "");
-        }
+        const visit =
+          visits.find((item) => trip.stops.some((stop) => stop.id === item.tripStopId)) ??
+          null;
+        await saveActiveVisitSnapshot(scope, trip.id, visit).catch(() => {});
+        if (!current) return;
+        applyVisit(visit);
         setVisitLookupError(null);
       } catch (error) {
-        if (current)
+        const saved =
+          error instanceof MobileConnectionError
+            ? await loadActiveVisitSnapshot(scope, trip.id).catch(() => null)
+            : null;
+        if (!current) return;
+        if (saved && trip.stops.some((stop) => stop.id === saved.tripStopId)) {
+          applyVisit(saved);
+          setVisitLookupError(null);
+        } else {
+          if (!(error instanceof MobileConnectionError)) applyVisit(null);
           setVisitLookupError(
             error instanceof Error ? error.message : "Could not restore visit."
           );
+        }
       } finally {
         if (current) setIsLoadingVisit(false);
       }
@@ -272,13 +304,14 @@ export function ActiveTripScreen({
       subscription.remove();
     };
   }, [
-    activeVisitId,
     apiClient,
+    confirmedVisitId,
     currentUserId,
+    scope,
     trip.id,
     trip.stops,
-    usingCachedTrip,
     syncRevision,
+    usingCachedTrip,
   ]);
 
   const handleConsentUpdated = async (newState: GeofenceConsentState) => {
@@ -799,9 +832,7 @@ export function ActiveTripScreen({
                     <TouchableOpacity
                       style={styles.manualCheckInBtn}
                       onPress={() => handleOpenCheckInModal(item)}
-                      disabled={
-                        isProcessingManual || (!usingCachedTrip && isLoadingVisit)
-                      }
+                      disabled={isProcessingManual || isLoadingVisit}
                     >
                       <Text style={styles.manualBtnText}>Check-in (GPS)</Text>
                     </TouchableOpacity>

@@ -6,7 +6,13 @@ import {
   type FieldTrackMobileApiClient,
   type MobileChecklistItem,
 } from "./api";
-import { clearVisitNoteDraft, getDatabase } from "./visitDrafts";
+import {
+  clearCompletedVisitSnapshots,
+  clearVisitNoteDraft,
+  getDatabase,
+  saveActiveVisitSnapshot,
+  saveVisitChecklistSnapshot,
+} from "./visitDrafts";
 
 export type VisitOperation =
   | {
@@ -212,17 +218,24 @@ async function drainVisitOperations(scope: string, client: FieldTrackMobileApiCl
     try {
       switch (operation.kind) {
         case "check-in": {
-          const { visitId } = await client.manualCheckIn(operation.params);
+          const { visitId, detail } = await client.manualCheckIn(operation.params);
           await db.runAsync(
             "INSERT OR REPLACE INTO visit_ids (scope, local_id, server_id) VALUES (?, ?, ?)",
             scope, `local:${operation.params.tripStopId}`, visitId
           );
+          if (detail?.visit.status === "in_progress") {
+            await saveVisitChecklistSnapshot(scope, detail);
+            await saveActiveVisitSnapshot(scope, row.trip_id, detail.visit);
+          }
           break;
         }
-        case "check-out":
-          await client.manualCheckOut({...operation.params, visitId: await resolveVisitId(scope, operation.params.visitId)});
+        case "check-out": {
+          const visitId = await resolveVisitId(scope, operation.params.visitId);
+          await client.manualCheckOut({ ...operation.params, visitId });
+          await clearCompletedVisitSnapshots(scope, row.trip_id, visitId);
           await clearVisitNoteDraft(scope, operation.params.visitId);
           break;
+        }
         case "checklist": {
           const [id, question, answer] = operation.params;
           const visitId = await resolveVisitId(scope, id);
@@ -234,7 +247,8 @@ async function drainVisitOperations(scope: string, client: FieldTrackMobileApiCl
               throw new MobileRequestError("Checklist has changed. Review this visit online.", 409);
             item = actual;
           }
-          await client.saveChecklistAnswer(visitId, item, answer);
+          const detail = await client.saveChecklistAnswer(visitId, item, answer);
+          await saveVisitChecklistSnapshot(scope, detail);
           break;
         }
         case "pdf":

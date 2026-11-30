@@ -6,7 +6,7 @@ const { db, clearVisitNoteDraft } = vi.hoisted(() => ({
   clearVisitNoteDraft: vi.fn(),
   db: { getAllAsync: vi.fn(), getFirstAsync: vi.fn(), runAsync: vi.fn() },
 }));
-vi.mock("../services/visitDrafts", () => ({ getDatabase: async () => db, clearVisitNoteDraft }));
+vi.mock("../services/visitDrafts", () => ({ getDatabase: async () => db, clearVisitNoteDraft, clearCompletedVisitSnapshots: vi.fn() }));
 vi.mock("@react-native-community/netinfo", () => ({default: {fetch: async () => ({isConnected: true})}}));
 vi.mock("expo/fetch", () => ({ fetch: vi.fn() }));
 vi.mock("../services/pendingEvidence", () => ({}));
