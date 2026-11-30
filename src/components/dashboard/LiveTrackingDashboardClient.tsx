@@ -81,33 +81,42 @@ export function LiveTrackingDashboardClient({
       )
       .subscribe();
 
+    const refreshOnFocus = () => {
+      if (document.visibilityState === "visible") void refreshLocations();
+    };
+    document.addEventListener("visibilitychange", refreshOnFocus);
+
     const interval = setInterval(refreshLocations, 30_000); // 30s fallback poll
 
     return () => {
       supabase.removeChannel(channel);
       clearInterval(interval);
+      document.removeEventListener("visibilitychange", refreshOnFocus);
     };
   }, [orgId]);
 
-  const filteredEmployees = useMemo(() => {
-    if (filter === "all") return locations;
-    return locations.filter((loc) => {
-      if (filter === "offline")
-        return loc.trackingStatus === "offline" || loc.trackingStatus === "stopped";
-      if (loc.trackingStatus === "stopped") return false;
-      if (filter === "active") return loc.freshness.status === "fresh";
-      if (filter === "delayed") return loc.freshness.status === "delayed";
-      if (filter === "stale") return loc.freshness.status === "stale";
-      return true;
-    });
-  }, [locations, filter]);
-
-  const freshCount = locations.filter(
-    (l) => l.trackingStatus !== "stopped" && l.freshness.status === "fresh"
-  ).length;
-  const delayedCount = locations.filter(
-    (l) => l.trackingStatus !== "stopped" && l.freshness.status === "delayed"
-  ).length;
+  const groups = useMemo(() => {
+    const grouped = {
+      all: locations,
+      active: [],
+      delayed: [],
+      stale: [],
+      offline: [],
+    } as Record<FilterStatus, typeof locations>;
+    for (const location of locations) {
+      const status =
+        location.trackingStatus === "stopped" || location.trackingStatus === "offline"
+          ? "offline"
+          : location.freshness.status === "fresh"
+            ? "active"
+            : location.freshness.status;
+      grouped[status === "unavailable" ? "offline" : status].push(location);
+    }
+    return grouped;
+  }, [locations]);
+  const filteredEmployees = groups[filter];
+  const freshCount = groups.active.length;
+  const delayedCount = groups.delayed.length;
   const freshPct =
     locations.length > 0 ? Math.round((freshCount / locations.length) * 100) : 0;
 
@@ -239,7 +248,12 @@ export function LiveTrackingDashboardClient({
                       {emp.accuracyM ? `±${Math.round(emp.accuracyM)}m` : "GPS"}
                     </span>
                   </div>
-                  <span className="activity-bento-delta">• {emp.freshness.status}</span>
+                  <span className="activity-bento-delta">
+                    •{" "}
+                    {emp.trackingStatus === "stopped"
+                      ? "Sharing stopped"
+                      : emp.freshness.status}
+                  </span>
                 </button>
               ))
             )}
@@ -281,20 +295,7 @@ export function LiveTrackingDashboardClient({
                   fontFamily: "inherit",
                 }}
               >
-                {st} (
-                {st === "all"
-                  ? locations.length
-                  : locations.filter((l) =>
-                      st === "active"
-                        ? l.freshness.status === "fresh"
-                        : st === "delayed"
-                          ? l.freshness.status === "delayed"
-                          : st === "stale"
-                            ? l.freshness.status === "stale"
-                            : l.trackingStatus === "offline" ||
-                              l.trackingStatus === "stopped"
-                    ).length}
-                )
+                {st} ({groups[st].length})
               </button>
             )
           )}
