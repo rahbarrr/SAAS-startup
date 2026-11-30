@@ -60,3 +60,9 @@ checks the signed download, and confirms public access is denied. Only after thi
 passes, enable `FIELDTRACK_ANDROID_DOWNLOAD_ENABLED=true` in production and
 redeploy the dashboard. This is the existing Android test build, not an App Store
 or Google Play release. iOS device distribution still requires signing.
+
+Release attempt on 2026-11-30: GitHub Actions run `46400234458` reached the
+production authorization check but Supabase returned HTTP 401 for the stored
+`PRODUCTION_SUPABASE_ACCESS_TOKEN`. No bucket or upload token was created. Replace
+that expired or invalid repository secret before retrying the workflow. The
+Android dashboard flag remains disabled until the uploaded APK passes verification.
