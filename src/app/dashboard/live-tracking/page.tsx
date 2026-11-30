@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Radio } from "lucide-react";
 import { LiveTrackingDashboardClient } from "@/components/dashboard/LiveTrackingDashboardClient";
 import { PermissionDeniedState } from "@/components/ui/PermissionDeniedState";
+import { logger } from "@/lib/observability/logger";
 import { requireActiveWorkspace } from "@/lib/auth/workspace-context";
 import { SupabaseLocationRepository } from "@/modules/location/repository";
 import { listManagerLiveTracking } from "@/modules/location/service";
@@ -44,10 +45,13 @@ export default async function LiveTrackingPage(): Promise<ReactNode> {
       tenancyRepository,
       locationRepository,
     }),
-    storesRepository.listStores(activeOrgId, { limit: 100 }),
+    storesRepository.listStores(activeOrgId, { limit: 100 }).catch(() => {
+      logger.error("Live tracking store overlay could not load", { orgId: activeOrgId });
+      return null;
+    }),
   ]);
 
-  const validStores = storesResult.items
+  const validStores = (storesResult?.items ?? [])
     .filter((s) => s.latitude !== null && s.longitude !== null)
     .map((s) => ({
       id: s.id,
@@ -89,6 +93,12 @@ export default async function LiveTrackingPage(): Promise<ReactNode> {
             : "Assigned team real-time GPS tracking of your direct reports on authorized active work trips."}
         </p>
       </div>
+
+      {!storesResult && (
+        <p role="alert">
+          Store markers could not load. Live employee locations remain available.
+        </p>
+      )}
 
       <LiveTrackingDashboardClient
         initialLocations={liveLocations}
