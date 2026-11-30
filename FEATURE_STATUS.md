@@ -145,3 +145,7 @@ The [iOS simulator build](https://github.com/rahbarrr/SAAS-startup/actions/runs/
 A signed-in employee opened an approved trip on an ARM64 Android emulator connected to a disposable Supabase workspace. With Wi-Fi, mobile data and the connection to the test server disabled, the employee checked in and saved all three checklist responses. After a force-stop and relaunch, the app reopened the cached itinerary with the pending check-in and all three answers. The administrator API showed zero visits before reconnection. The employee added notes and queued checkout offline. Reconnection completed the trip and submitted exactly one visit. An administrator read back the saved note and the checklist values `false`, `true` and `0`.
 
 The mobile client now distinguishes a native connection failure from a server access denial when restoring an itinerary. It also follows store-directory pages until it has the assigned stop details. Both cases have automated regressions. This walkthrough used an emulator with location unavailable. Physical-device background location and signed store releases remain open.
+
+## Android visit note drafts
+
+The Android emulator saved visit notes while disconnected and restored the exact text after a force-stop and relaunch. The server held no visit until reconnection. After checkout and reconnecting, the isolated Supabase workspace recorded one submitted visit with the original note. The SQLite regression also verifies workspace scope, visit ID mapping and draft cleanup. Physical-device verification remains open.
