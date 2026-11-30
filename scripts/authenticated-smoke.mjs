@@ -358,6 +358,20 @@ await writeFile(
   { flag: "wx", mode: 0o600 }
 );
 
+const androidDownloadPath = "/dashboard/mobile-app/android";
+const apkFixture = Buffer.from("FieldTrack private download test fixture");
+const apkFilename = "FieldTrack-Android-842ff5d.apk";
+const downloadBucket = "mobile-builds";
+const createdBucket = await fixture.storage.createBucket(downloadBucket, { public: false });
+if (createdBucket.error) throw createdBucket.error;
+const uploadedApk = await fixture.storage.from(downloadBucket).upload(apkFilename, apkFixture, {
+  contentType: "application/vnd.android.package-archive",
+});
+if (uploadedApk.error) throw uploadedApk.error;
+const signedOutDownload = await fetch(app + androidDownloadPath, { redirect: "manual" });
+assert.equal(signedOutDownload.status, 307);
+assert.equal(new URL(signedOutDownload.headers.get("location"), app).pathname, "/login");
+
 const browser = await chromium.launch({ channel: "chrome" });
 try {
   for (const [user, heading, width] of [
@@ -378,6 +392,15 @@ try {
       await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
       true
     );
+    const androidLink = page.getByRole("link", { name: "Download Android APK" });
+    await androidLink.waitFor({ state: "visible" });
+    assert.equal(await androidLink.getAttribute("href"), androidDownloadPath);
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      androidLink.click(),
+    ]);
+    assert.equal(download.suggestedFilename(), apkFilename);
+    assert.deepEqual(await readFile(await download.path()), apkFixture);
     if (user === admin) {
       await page.goto(app + "/team");
       await page

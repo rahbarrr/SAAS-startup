@@ -22,6 +22,7 @@ jobs:
       NEXT_PUBLIC_APP_URL: http://127.0.0.1:3000
       NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
       APP_ENV: development
+      FIELDTRACK_ANDROID_DOWNLOAD_ENABLED: "true"
       INVITATION_EMAIL_PROVIDER: disabled
       NEXT_TELEMETRY_DISABLED: "1"
     steps:
@@ -46,6 +47,7 @@ jobs:
       - name: Exercise signed-in journeys
         run: |
           npm install --prefix "$RUNNER_TEMP/browser" --no-audit --no-fund playwright-core@1.56.1
+          export SUPABASE_SERVICE_ROLE_KEY="$(jq -er '.SERVICE_ROLE_KEY' "$RUNNER_TEMP/local-supabase.json")"
           node node_modules/next/dist/bin/next start --hostname 127.0.0.1 > "$RUNNER_TEMP/fieldtrack-next.log" 2>&1 &
           app_pid=$!
           trap 'kill "$app_pid" || true' EXIT
