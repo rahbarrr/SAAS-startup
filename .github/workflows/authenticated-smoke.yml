@@ -55,7 +55,7 @@ jobs:
           set -euo pipefail
           umask 077
           export PGDATABASE="$(jq -er .DB_URL "$RUNNER_TEMP/local-supabase.json")"
-          docker run --rm --network host -e PGDATABASE postgres:17 pg_dump --format=custom --data-only --table='public.*' --table=auth.users --table=auth.identities > "$RUNNER_TEMP/workspace.dump"
+          docker run --rm --network host -e PGDATABASE postgres:17 sh -c 'exec pg_dump --dbname="$PGDATABASE" "$@"' dump --format=custom --data-only --table='public.*' --table=auth.users --table=auth.identities > "$RUNNER_TEMP/workspace.dump"
           supabase stop
           recovery="$RUNNER_TEMP/recovered-fieldtrack"
           mkdir -p "$recovery/supabase"
