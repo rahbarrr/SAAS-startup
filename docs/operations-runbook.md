@@ -46,12 +46,12 @@ SEV2 = auth/role bypass without confirmed exploitation. SEV3 = other security bu
 ## 4. Publish an Android release
 
 The homepage and dashboard use the same download route. The route checks for an
-active workspace before streaming the signed ARM64 APK from the private
+active workspace before streaming the signed Android APK from the private
 `fieldtrack-mobile-releases` Vercel Blob store. The store is connected to the
 production project through Vercel's short-lived project identity.
 
-The current build is `FieldTrack-Android-9180380-release.apk`. Its SHA-256 is
-`6abbf772b7b107a81365584db3c1aecab3bbf6a40d794e5debef9ebad8cdf4c6`.
+The current build is `FieldTrack-Android-bca691e-release.apk`. Its SHA-256 is
+`88a7093d43a2a8ecce415f46e6304f7c56bda7ec1ab56594135fff9179199a51`.
 
 1. Build with the existing FieldTrack Android release key. Verify the APK
    signature and start the app on a clean Android device or emulator.
@@ -67,7 +67,7 @@ The current build is `FieldTrack-Android-9180380-release.apk`. Its SHA-256 is
 
 To roll back, set `FIELDTRACK_ANDROID_APK_FILENAME` to a verified previous build
 in the same store and redeploy. The previous signed build is
-`FieldTrack-Android-259c1ae-release.apk`. To pause the download, set
+`FieldTrack-Android-9180380-release.apk`. To pause the download, set
 `FIELDTRACK_ANDROID_DOWNLOAD_ENABLED=false` and redeploy. The original test
 APK remains in Supabase Storage. Users moving from that APK to the release
 must sync pending work before uninstalling the test app because the signing
