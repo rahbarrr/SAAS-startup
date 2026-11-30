@@ -13,6 +13,16 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   const { searchParams } = request.nextUrl;
   const code = searchParams.get("code");
   const providerError = searchParams.get("error");
+  // Mobile owns the PKCE verifier and exchanges the code after the browser returns.
+  if (searchParams.get("next") === "/mobile-google-return") {
+    const appUrl = new URL("fieldtrack://auth/callback");
+    if (providerError) appUrl.searchParams.set("error", providerError === "access_denied" ? "access_denied" : "provider_error");
+    else if (code) appUrl.searchParams.set("code", code);
+    return new NextResponse(null, {
+      status: 302,
+      headers: { Location: appUrl.href, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" },
+    });
+  }
   const nextPath = sanitizeRedirectPath(searchParams.get("next"), "/onboarding");
 
   const originResolution = resolveAuthAppOrigin();

@@ -20,7 +20,9 @@ export async function googleSignIn(baseUrl: string) {
   const challenge = digest.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   const url = new URL(provider + "/auth/v1/authorize");
   url.searchParams.set("provider", "google");
-  url.searchParams.set("redirect_to", redirect);
+  const browserCallback = new URL("/auth/callback", backend);
+  browserCallback.searchParams.set("next", "/mobile-google-return");
+  url.searchParams.set("redirect_to", browserCallback.href);
   url.searchParams.set("code_challenge", challenge);
   url.searchParams.set("code_challenge_method", "s256");
   const result = await Browser.openAuthSessionAsync(url.href, redirect);
