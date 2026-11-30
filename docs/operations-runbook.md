@@ -43,39 +43,36 @@ SEV2 = auth/role bypass without confirmed exploitation. SEV3 = other security bu
 - No application access-log table for manager views of employee data.
 - Retention/deletion policy for visits, evidence and audit events undefined (legal input needed).
 
-### Publish the verified Android APK without exporting production credentials
+## 4. Publish an Android release
 
-The manual `Private Android download release` workflow runs only on `main` in the
-`production` environment. It uses the existing `PRODUCTION_SUPABASE_ACCESS_TOKEN`
-secret and does not modify database records. Run `authorize-upload` with a temporary
-8192-bit RSA public key. Its one-day artifact contains only an RSA-OAEP-SHA256
- encrypted upload token scoped to `mobile-builds/FieldTrack-Android-842ff5d.apk`.
-Keep the private key on the uploading machine. Decrypt the token locally and use
-Supabase Storage `uploadToSignedUrl` with `upsert: false`. Never print the token or
-commit the private key. The bucket remains private.
+The homepage and dashboard use the same download route. The route checks for an
+active workspace before streaming the signed ARM64 APK from the private
+`fieldtrack-mobile-releases` Vercel Blob store. The store is connected to the
+production project through Vercel's short-lived project identity.
 
-After uploading, run the same workflow in `verify` mode. It checks the APK against
-SHA-256 `7f6b3a8f93754fdb8c076c1af567fa61ac5c84c89d54ff47df98ce3cc7dc6d46`,
-checks the signed download, and confirms public access is denied. Only after this
-passes, enable `FIELDTRACK_ANDROID_DOWNLOAD_ENABLED=true` in production and
-redeploy the dashboard. This is the existing Android test build, not an App Store
-or Google Play release. iOS device distribution still requires signing.
+The current build is `FieldTrack-Android-259c1ae-release.apk`. Its SHA-256 is
+`abd445e73c224cf2091e50feff138ee27f35ebe6e6dba8e8eb2961fb928656d4`.
 
-Release attempt on 2026-11-30: GitHub Actions run `46400234458` reached the
-production authorization check but Supabase returned HTTP 401 for the stored
-`PRODUCTION_SUPABASE_ACCESS_TOKEN`. No bucket or upload token was created. Replace
-that expired or invalid repository secret before retrying the workflow. The
-Android dashboard flag remains disabled until the uploaded APK passes verification.
+1. Build with the existing FieldTrack Android release key. Verify the APK
+   signature and start the app on a clean Android device or emulator.
+2. Upload under a new versioned filename in the private release store. Read the
+   file back with authorized store access, compare its SHA-256, and confirm
+   the direct Blob URL rejects an anonymous request.
+3. Set `FIELDTRACK_ANDROID_APK_STORAGE=vercel` and
+   `FIELDTRACK_ANDROID_APK_FILENAME` to the uploaded filename in production.
+   Keep `FIELDTRACK_ANDROID_DOWNLOAD_ENABLED=true` and redeploy `main`.
+4. Open the homepage signed out, select **Download Android APK**, and check the
+   sign-in redirect. Sign in with an authorized test member, complete the
+   download, and compare its SHA-256 with the release file.
 
-The verified APK was subsequently uploaded using a temporary Supabase release
-function, which was retired after verification. The downloaded SHA-256 matched
-the local build, and direct public storage access was denied. The dashboard
-flag is now enabled in the production Vercel environment.
+To roll back, set `FIELDTRACK_ANDROID_APK_FILENAME` to a verified previous build
+in the same store and redeploy. To pause the download, set
+`FIELDTRACK_ANDROID_DOWNLOAD_ENABLED=false` and redeploy. The original test
+APK remains in Supabase Storage. Users moving from that APK to the release
+must sync pending work before uninstalling the test app because the signing
+key changed.
 
-To switch Android builds, upload the signed APK under its versioned filename in
-the private `mobile-builds` bucket. Verify the downloaded bytes and Android
-signature, then set `FIELDTRACK_ANDROID_APK_FILENAME` in production and redeploy.
-Remove the override and redeploy to restore the original test APK. Before
-switching from the test build to the release build, users should sync their
-pending work and uninstall the test build. Android requires a fresh install
-because the signing key changed.
+For iPhone distribution, first configure Apple Developer signing for
+`com.fieldtrack.mobile`. Build and publish through TestFlight, then set
+`FIELDTRACK_IOS_TESTFLIGHT_URL` to the verified Apple invitation link and
+redeploy `main`.

@@ -157,3 +157,15 @@ On the Android emulator, a field employee checked in and saved the first checkli
 ## Returning from a downloaded itinerary to live controls
 
 On Android, an approved itinerary reopened from local storage while offline. Reconnecting restored the live itinerary controls without any queued changes, and the isolated server still showed zero visits. The cached screen also offers a retry action for a server outage.
+
+
+## Website Android release and iPhone distribution
+
+The production homepage and dashboard offer the release-signed ARM64 Android
+APK to signed-in workspace members. The private store returned the same bytes
+as the emulator-tested release and rejected an anonymous request. Production
+verification covered the live homepage and its signed-out redirect. The
+signed-in production download and a physical-device smoke test remain open.
+
+The iPhone release is pending Apple Developer signing and a verified TestFlight
+invitation. The dashboard already supports the Apple invitation link.
