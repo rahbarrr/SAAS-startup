@@ -35,6 +35,7 @@ import {
   syncVisitOperations,
   type VisitOutboxRow,
 } from "../services/visitOutbox";
+import { loadVisitNoteDraft, saveVisitNoteDraft } from "../services/visitDrafts";
 import { MOBILE_THEME } from "../theme";
 import type {
   GeofenceConsentState,
@@ -86,6 +87,48 @@ export function ActiveTripScreen({
   const activeVisitId =
     confirmedVisitId ?? (localCheckIn ? "local:" + localCheckIn.id.slice(8) : null);
   const failedOperation = pending[0]?.failure ? pending[0] : null;
+  const [readyNotesVisitId, setReadyNotesVisitId] = useState<string | null>(null);
+  const [noteSaveStatus, setNoteSaveStatus] = useState("");
+  const [savingNotes, setSavingNotes] = useState(false);
+  const checkoutQueued = pending.some(
+    (row) => row.trip_id === trip.id && row.id.startsWith("checkout:")
+  );
+  const notesReady = !scope || readyNotesVisitId === activeVisitId;
+
+  useEffect(() => {
+    setReadyNotesVisitId(null);
+    setNoteSaveStatus("");
+    if (!scope || !activeVisitId) return;
+    let current = true;
+    void loadVisitNoteDraft(scope, activeVisitId)
+      .then((saved) => {
+        if (!current) return;
+        if (saved !== null) setVisitNotes(saved);
+      })
+      .catch(() => {
+        if (current) setNoteSaveStatus("Could not restore notes saved on this device.");
+      })
+      .finally(() => {
+        if (current) setReadyNotesVisitId(activeVisitId);
+      });
+    return () => {
+      current = false;
+    };
+  }, [scope, activeVisitId]);
+
+  async function saveNotes() {
+    if (!scope || !activeVisitId || savingNotes) return;
+    setSavingNotes(true);
+    try {
+      await saveVisitNoteDraft(scope, activeVisitId, visitNotes);
+      setNoteSaveStatus("Notes saved on this device.");
+    } catch {
+      setNoteSaveStatus("Could not save notes on this device. Try again.");
+    } finally {
+      setSavingNotes(false);
+    }
+  }
+
   const [syncRevision, setSyncRevision] = useState(0);
 
   useEffect(() => {
@@ -380,6 +423,7 @@ export function ActiveTripScreen({
           kind: "check-in",
           params,
         });
+        setVisitNotes("");
         setSelectedStopForCheckIn(null);
         void syncVisitOperations(scope, apiClient).catch(() => {});
         return;
@@ -452,7 +496,14 @@ export function ActiveTripScreen({
   );
 
   const handleManualCheckOut = async () => {
-    if (!activeVisitId || isProcessingManual) return;
+    if (
+      !activeVisitId ||
+      !notesReady ||
+      savingNotes ||
+      checkoutQueued ||
+      isProcessingManual
+    )
+      return;
     setIsProcessingManual(true);
     try {
       const coords = await getCurrentDeviceCoords();
@@ -644,20 +695,35 @@ export function ActiveTripScreen({
                 <TextInput
                   accessibilityLabel="Visit notes"
                   placeholder="Visit notes"
-                  value={visitNotes}
-                  onChangeText={setVisitNotes}
+                  value={notesReady ? visitNotes : ""}
+                  editable={
+                    notesReady && !savingNotes && !isProcessingManual && !checkoutQueued
+                  }
+                  onChangeText={(text) => {
+                    setVisitNotes(text);
+                    setNoteSaveStatus("");
+                  }}
                   maxLength={2000}
                   multiline
                   style={styles.notesInput}
                 />
+                {scope && (
+                  <VisitAction
+                    title={savingNotes ? "Saving notes…" : "Save notes on device"}
+                    onPress={() => void saveNotes()}
+                    disabled={
+                      !notesReady || savingNotes || isProcessingManual || checkoutQueued
+                    }
+                  />
+                )}
+                {noteSaveStatus ? (
+                  <Text accessibilityLiveRegion="polite">{noteSaveStatus}</Text>
+                ) : null}
                 <TouchableOpacity
                   style={styles.manualCheckoutBtn}
                   onPress={handleManualCheckOut}
                   disabled={
-                    isProcessingManual ||
-                    pending.some(
-                      (row) => row.trip_id === trip.id && row.id.startsWith("checkout:")
-                    )
+                    !notesReady || savingNotes || isProcessingManual || checkoutQueued
                   }
                 >
                   <Text style={styles.manualBtnText}>

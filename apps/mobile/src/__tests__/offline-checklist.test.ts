@@ -12,6 +12,8 @@ vi.mock("expo-sqlite", () => ({
     execAsync: async (sql: string) => sqlite.exec(sql),
     runAsync: async (sql: string, ...args: SQLInputValue[]) =>
       sqlite.prepare(sql).run(...args),
+    getFirstAsync: async (sql: string, ...args: SQLInputValue[]) =>
+      sqlite.prepare(sql).get(...args),
     getAllAsync: async (sql: string, ...args: SQLInputValue[]) =>
       sqlite.prepare(sql).all(...args),
   }),
@@ -82,6 +84,38 @@ it("restores the latest queued answers from disk after restart and local-to-serv
     expect(
       restoreQueuedChecklistAnswers([newQuestion], pending, "server-visit", "local:stop")
     ).toEqual([newQuestion]);
+  } finally {
+    sqlite.close();
+    rmSync(folder, { recursive: true });
+  }
+});
+
+it("keeps saved notes through a restart and visit ID change, scoped to the signed-in employee", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "fieldtrack-notes-"));
+  const path = join(folder, "visits.db");
+  sqlite = new DatabaseSync(path);
+  try {
+    vi.resetModules();
+    const { saveVisitNoteDraft } = await import("../services/visitDrafts");
+    await saveVisitNoteDraft("employee", "local:stop", "Shelf needs restocking");
+    sqlite
+      .prepare("INSERT INTO visit_ids VALUES (?, ?, ?)")
+      .run("employee", "local:stop", "server-visit");
+    sqlite.close();
+    vi.resetModules();
+    sqlite = new DatabaseSync(path);
+    const drafts = await import("../services/visitDrafts");
+    expect(await drafts.loadVisitNoteDraft("employee", "server-visit")).toBe(
+      "Shelf needs restocking"
+    );
+    expect(await drafts.loadVisitNoteDraft("other", "server-visit")).toBeNull();
+    await drafts.saveVisitNoteDraft("employee", "server-visit", "");
+    expect(await drafts.loadVisitNoteDraft("employee", "local:stop")).toBe("");
+    await drafts.clearVisitNoteDraft("employee", "server-visit");
+    expect(await drafts.loadVisitNoteDraft("employee", "local:stop")).toBeNull();
+    await drafts.saveVisitNoteDraft("employee", "server-visit", "Unsynced note");
+    await drafts.clearVisitDrafts();
+    expect(await drafts.loadVisitNoteDraft("employee", "server-visit")).toBeNull();
   } finally {
     sqlite.close();
     rmSync(folder, { recursive: true });

@@ -2,10 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 import { FieldTrackMobileApiClient, MobileRequestError } from "../services/api";
 import { syncVisitOperations, visitRetryDelay } from "../services/visitOutbox";
 
-const { db } = vi.hoisted(() => ({
+const { db, clearVisitNoteDraft } = vi.hoisted(() => ({
+  clearVisitNoteDraft: vi.fn(),
   db: { getAllAsync: vi.fn(), getFirstAsync: vi.fn(), runAsync: vi.fn() },
 }));
-vi.mock("../services/visitDrafts", () => ({ getDatabase: async () => db }));
+vi.mock("../services/visitDrafts", () => ({ getDatabase: async () => db, clearVisitNoteDraft }));
 vi.mock("@react-native-community/netinfo", () => ({default: {fetch: async () => ({isConnected: true})}}));
 vi.mock("expo/fetch", () => ({ fetch: vi.fn() }));
 vi.mock("../services/pendingEvidence", () => ({}));
@@ -74,6 +75,7 @@ describe("visit outbox", () => {
       visitId: "visit",
       idempotencyKey: "checkout:visit",
     });
+    expect(clearVisitNoteDraft).toHaveBeenCalledExactlyOnceWith("test-scope", "local:stop");
     expect(db.runAsync).toHaveBeenCalledWith(
       expect.stringContaining("DELETE FROM visit_outbox"),
       "test-scope",

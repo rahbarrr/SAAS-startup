@@ -6,7 +6,7 @@ import {
   type FieldTrackMobileApiClient,
   type MobileChecklistItem,
 } from "./api";
-import { getDatabase } from "./visitDrafts";
+import { clearVisitNoteDraft, getDatabase } from "./visitDrafts";
 
 export type VisitOperation =
   | {
@@ -221,6 +221,7 @@ async function drainVisitOperations(scope: string, client: FieldTrackMobileApiCl
         }
         case "check-out":
           await client.manualCheckOut({...operation.params, visitId: await resolveVisitId(scope, operation.params.visitId)});
+          await clearVisitNoteDraft(scope, operation.params.visitId);
           break;
         case "checklist": {
           const [id, question, answer] = operation.params;

@@ -25,6 +25,10 @@ export function getDatabase() {
         scope TEXT NOT NULL, local_id TEXT NOT NULL, server_id TEXT NOT NULL,
         PRIMARY KEY (scope, local_id)
       );
+      CREATE TABLE IF NOT EXISTS visit_note_drafts (
+        scope TEXT NOT NULL, visit_id TEXT NOT NULL, notes TEXT NOT NULL,
+        PRIMARY KEY (scope, visit_id)
+      );
       CREATE TABLE IF NOT EXISTS trip_snapshots (
         scope TEXT NOT NULL, trip_id TEXT NOT NULL, trip TEXT NOT NULL,
         PRIMARY KEY (scope, trip_id)
@@ -93,7 +97,46 @@ export async function clearVisitDrafts() {
   await (
     await getDatabase()
   ).execAsync(
-    "DELETE FROM trip_form_drafts; DELETE FROM visit_ids; DELETE FROM checklist_drafts; DELETE FROM trip_snapshots; DELETE FROM visit_outbox;"
+    "DELETE FROM trip_form_drafts; DELETE FROM visit_ids; DELETE FROM checklist_drafts; DELETE FROM visit_note_drafts; DELETE FROM trip_snapshots; DELETE FROM visit_outbox;"
+  );
+}
+
+async function noteDraftVisitId(scope: string, visitId: string) {
+  const db = await getDatabase();
+  const link = await db.getFirstAsync<{ local_id: string }>(
+    "SELECT local_id FROM visit_ids WHERE scope = ? AND server_id = ? LIMIT 1",
+    scope,
+    visitId
+  );
+  return link?.local_id ?? visitId;
+}
+
+export async function loadVisitNoteDraft(scope: string, visitId: string) {
+  const db = await getDatabase();
+  const row = await db.getFirstAsync<{ notes: string }>(
+    "SELECT notes FROM visit_note_drafts WHERE scope = ? AND visit_id = ?",
+    scope,
+    await noteDraftVisitId(scope, visitId)
+  );
+  return row?.notes ?? null;
+}
+
+export async function saveVisitNoteDraft(scope: string, visitId: string, notes: string) {
+  const db = await getDatabase();
+  await db.runAsync(
+    "INSERT OR REPLACE INTO visit_note_drafts (scope, visit_id, notes) VALUES (?, ?, ?)",
+    scope,
+    await noteDraftVisitId(scope, visitId),
+    notes
+  );
+}
+
+export async function clearVisitNoteDraft(scope: string, visitId: string) {
+  const db = await getDatabase();
+  await db.runAsync(
+    "DELETE FROM visit_note_drafts WHERE scope = ? AND visit_id = ?",
+    scope,
+    await noteDraftVisitId(scope, visitId)
   );
 }
 
