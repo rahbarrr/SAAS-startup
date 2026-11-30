@@ -132,6 +132,10 @@ export async function sendOrganizationInvitationEmail(
       const transporter = nodemailer.createTransport({
         host: "sandbox.smtp.mailtrap.io",
         port: 2525,
+        connectionTimeout: 5_000,
+        greetingTimeout: 5_000,
+        socketTimeout: 10_000,
+        dnsTimeout: 5_000,
         auth: { user: mailtrapUser, pass: mailtrapPass },
       });
       const result = await transporter.sendMail({
@@ -155,6 +159,7 @@ export async function sendOrganizationInvitationEmail(
     }
 
     const response = await fetchImpl("https://api.resend.com/emails", {
+      signal: AbortSignal.timeout(15_000),
       method: "POST",
       headers: {
         Authorization: `Bearer ${apiKey}`,

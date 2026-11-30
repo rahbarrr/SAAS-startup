@@ -122,6 +122,10 @@ describe("Organization invitation email delivery", () => {
     expect(createTransportMock).toHaveBeenCalledWith({
       host: "sandbox.smtp.mailtrap.io",
       port: 2525,
+      connectionTimeout: 5_000,
+      greetingTimeout: 5_000,
+      socketTimeout: 10_000,
+      dnsTimeout: 5_000,
       auth: { user: "sandbox-user", pass: "sandbox-password" },
     });
     expect(sendMailMock).toHaveBeenCalledWith(
