@@ -340,7 +340,7 @@ try {
       await page
         .getByRole("searchbox", { name: "Filter team members" })
         .fill(employee.email);
-      await page.getByLabel("Role:").selectOption("field_employee");
+      await page.getByLabel("Role:", { exact: true }).selectOption("field_employee");
       await page.getByRole("button", { name: "Apply filters" }).click();
       await page
         .getByRole("cell", { name: employee.email, exact: true })
