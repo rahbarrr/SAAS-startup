@@ -6,7 +6,13 @@ import { motion, useReducedMotion } from "motion/react";
 import { ProductDashboardPreview } from "./ProductDashboardPreview";
 import { ShieldCheck, MapPin, CheckCircle2 } from "lucide-react";
 
-export function LandingHero({ androidDownloadEnabled }: { androidDownloadEnabled: boolean }): ReactNode {
+export function LandingHero({
+  androidDownloadEnabled,
+  showAndroidUpgradeNotice,
+}: {
+  androidDownloadEnabled: boolean;
+  showAndroidUpgradeNotice: boolean;
+}): ReactNode {
   const shouldReduceMotion = useReducedMotion();
 
   const containerVariants = {
@@ -73,7 +79,11 @@ export function LandingHero({ androidDownloadEnabled }: { androidDownloadEnabled
               <span aria-hidden="true">→</span>
             </Link>
             {androidDownloadEnabled && (
-              <a href="/dashboard/mobile-app/android" className="btn btn-secondary hero-secondary-btn">
+              <a
+                href="/dashboard/mobile-app/android"
+                className="btn btn-secondary hero-secondary-btn"
+                aria-describedby={showAndroidUpgradeNotice ? "android-upgrade-help" : undefined}
+              >
                 Download Android APK
               </a>
             )}
@@ -81,6 +91,12 @@ export function LandingHero({ androidDownloadEnabled }: { androidDownloadEnabled
               <span>Explore Platform</span>
             </a>
           </motion.div>
+
+          {androidDownloadEnabled && showAndroidUpgradeNotice && (
+            <motion.p id="android-upgrade-help" variants={itemVariants} className="card-meta">
+              Upgrading from the test APK? Sync any pending work, then uninstall the test build before installing this release.
+            </motion.p>
+          )}
 
           {/* Enterprise trust & capability tags */}
           <motion.div variants={itemVariants} className="hero-trust-badges">

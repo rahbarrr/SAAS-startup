@@ -74,6 +74,7 @@ export default async function DashboardPage(
   props: DashboardPageProps
 ): Promise<ReactNode> {
   const context = await requireActiveWorkspace();
+  const showAndroidUpgradeNotice = process.env.FIELDTRACK_ANDROID_APK_STORAGE === "vercel";
   const iosInstallUrl = process.env.FIELDTRACK_IOS_TESTFLIGHT_URL?.trim();
   const { user, activeOrgId, activeOrg, role, tenancyRepository, supabase } = context;
 
@@ -310,9 +311,18 @@ export default async function DashboardPage(
             <p className="card-meta">
               Install FieldTrack on a supported Android phone.
             </p>
-            <a href="/dashboard/mobile-app/android" className="btn btn-secondary">
+            <a
+              href="/dashboard/mobile-app/android"
+              className="btn btn-secondary"
+              aria-describedby={showAndroidUpgradeNotice ? "android-upgrade-help" : undefined}
+            >
               <Download size={16} aria-hidden="true" /> Download Android APK
             </a>
+            {showAndroidUpgradeNotice && (
+              <p id="android-upgrade-help" className="card-meta">
+                Upgrading from the test APK? Sync any pending work, then uninstall the test build before installing this release.
+              </p>
+            )}
           </>
         ) : (
           <p className="card-meta">Android dashboard download is pending upload.</p>

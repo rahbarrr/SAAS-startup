@@ -62,6 +62,7 @@ export default function RootLandingPage(): ReactNode {
         {/* Section 2: Hero Section */}
         <LandingHero
           androidDownloadEnabled={process.env.FIELDTRACK_ANDROID_DOWNLOAD_ENABLED === "true"}
+          showAndroidUpgradeNotice={process.env.FIELDTRACK_ANDROID_APK_STORAGE === "vercel"}
         />
 
         {/* Section 3: Product Overview */}
