@@ -63,7 +63,7 @@ jobs:
           sed 's/^project_id = "fieldtrack"$/project_id = "fieldtrack-recovered"/' supabase/config.toml > "$recovery/supabase/config.toml"
           supabase start --workdir "$recovery" -x studio,imgproxy,logflare,vector,edge-runtime,supavisor
           supabase status --workdir "$recovery" -o json > "$RUNNER_TEMP/local-supabase.json"
-          export PGDATABASE="$(jq -er .DB_URL "$RUNNER_TEMP/local-supabase.json")"
+          export PGDATABASE="$(jq -er '.DB_URL | sub("://postgres:"; "://supabase_admin:")' "$RUNNER_TEMP/local-supabase.json")"
           docker run --rm -i --network host -e PGDATABASE postgres:17 sh -c 'exec pg_restore --dbname="$PGDATABASE" "$@"' restore --data-only --disable-triggers --single-transaction --exit-on-error < "$RUNNER_TEMP/workspace.dump"
           export NEXT_PUBLIC_SUPABASE_ANON_KEY="$(jq -er .ANON_KEY "$RUNNER_TEMP/local-supabase.json")"
           node node_modules/next/dist/bin/next start --hostname 127.0.0.1 > "$RUNNER_TEMP/fieldtrack-recovered-next.log" 2>&1 &
