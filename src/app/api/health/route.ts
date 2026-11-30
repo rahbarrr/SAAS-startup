@@ -30,6 +30,7 @@ export interface HealthCheckResponse {
     };
     emailDelivery: {
       configured: boolean;
+      mode: "disabled" | "sandbox" | "external";
     };
     digestEmail: {
       configured: boolean;
@@ -119,6 +120,11 @@ export async function GET(request?: Request): Promise<NextResponse<HealthCheckRe
       },
       emailDelivery: {
         configured: isEmailConfigured,
+        mode: !isEmailConfigured
+          ? "disabled"
+          : emailProvider === "mailtrap"
+            ? "sandbox"
+            : "external",
       },
       digestEmail: {
         configured: !(

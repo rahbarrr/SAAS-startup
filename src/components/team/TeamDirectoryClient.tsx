@@ -42,6 +42,7 @@ export interface CreatedInviteInfo {
   token: string;
   link: string;
   emailDelivered: boolean;
+  emailCaptured: boolean;
   emailStatusMessage: string;
 }
 
@@ -147,10 +148,14 @@ export function TeamDirectoryClient({
       const origin = typeof window !== "undefined" ? window.location.origin : "";
       const link = `${origin}/signup?invite_token=${encodeURIComponent(token)}`;
       const emailDelivered = payload.data.emailDelivery?.delivered === true;
-      const emailStatusMessage = emailDelivered
-        ? "The email provider accepted the invitation for delivery."
-        : (payload.data.emailDelivery?.error ??
-          "Automatic email delivery is not configured. Copy the fallback link and send it to the invitee.");
+      const emailCaptured =
+        emailDelivered && payload.data.emailDelivery?.provider === "smtp";
+      const emailStatusMessage = emailCaptured
+        ? "The invitation was captured in the Mailtrap test inbox. Copy the link to share it with the invitee."
+        : emailDelivered
+          ? "The email provider accepted the invitation for delivery."
+          : (payload.data.emailDelivery?.error ??
+            "Automatic email delivery is not configured. Copy the fallback link and send it to the invitee.");
 
       setCreatedInvite({
         email: inviteEmail.trim(),
@@ -158,13 +163,16 @@ export function TeamDirectoryClient({
         token,
         link,
         emailDelivered,
+        emailCaptured,
         emailStatusMessage,
       });
 
       showToast(
-        emailDelivered
-          ? `Invitation email accepted for ${inviteEmail.trim()}`
-          : `Invitation created, but email was not sent to ${inviteEmail.trim()}`,
+        emailCaptured
+          ? "Invitation captured in the Mailtrap test inbox"
+          : emailDelivered
+            ? `Invitation email accepted for ${inviteEmail.trim()}`
+            : `Invitation created, but email was not sent to ${inviteEmail.trim()}`,
         emailDelivered ? "success" : "error"
       );
     } catch (err) {
@@ -336,7 +344,9 @@ export function TeamDirectoryClient({
           value={roleCounts.manager}
           targetText={`of ${roleCounts.all} members`}
           percentage={
-            roleCounts.all > 0 ? Math.round((roleCounts.manager / roleCounts.all) * 100) : 0
+            roleCounts.all > 0
+              ? Math.round((roleCounts.manager / roleCounts.all) * 100)
+              : 0
           }
           variant="warning"
           primarySegment={{ label: "Managers", value: `${roleCounts.manager}` }}
@@ -760,9 +770,11 @@ export function TeamDirectoryClient({
                 }}
               >
                 <strong>
-                  {createdInvite.emailDelivered
-                    ? "Invitation email accepted for delivery"
-                    : "Invitation created, but email was not sent"}
+                  {createdInvite.emailCaptured
+                    ? "Invitation captured in the test inbox"
+                    : createdInvite.emailDelivered
+                      ? "Invitation email accepted for delivery"
+                      : "Invitation created, but email was not sent"}
                 </strong>
                 <p style={{ margin: "0.5rem 0 0" }}>{createdInvite.emailStatusMessage}</p>
                 <p style={{ margin: "0.5rem 0 0" }}>
@@ -771,7 +783,7 @@ export function TeamDirectoryClient({
                 </p>
               </div>
 
-              {!createdInvite.emailDelivered ? (
+              {!createdInvite.emailDelivered || createdInvite.emailCaptured ? (
                 <div>
                   <label className="form-label" style={{ fontWeight: 600 }}>
                     Fallback invitation link (valid for 72 hours):

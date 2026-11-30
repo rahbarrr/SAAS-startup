@@ -51,7 +51,18 @@ describe("Phase 6: Production Security, Cron Authentication, and Health Probes",
       vi.stubEnv("NOTIFICATION_EMAIL_PROVIDER", "");
       vi.stubEnv("INVITATION_EMAIL_PROVIDER", " Resend ");
       const updated = await (await healthGet()).json();
-      expect(updated.services.emailDelivery.configured).toBe(true);
+      expect(updated.services.emailDelivery).toEqual({
+        configured: true,
+        mode: "external",
+      });
+      vi.stubEnv("INVITATION_EMAIL_PROVIDER", "mailtrap");
+      vi.stubEnv("MAILTRAP_USER", "test-user");
+      vi.stubEnv("MAILTRAP_PASS", "test-pass");
+      const sandbox = await (await healthGet()).json();
+      expect(sandbox.services.emailDelivery).toEqual({
+        configured: true,
+        mode: "sandbox",
+      });
       expect(updated.services.digestEmail.configured).toBe(false);
     } finally {
       vi.unstubAllEnvs();

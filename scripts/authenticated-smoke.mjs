@@ -104,14 +104,29 @@ const org = await request("/api/orgs", 201, adminToken, {
   companySize: "1-10",
   country: "India",
 });
-const membership = await fixture.from("organization_members").insert({
-  organization_id: org.id,
-  user_id: employee.id,
-  role: "field_employee",
-  status: "active",
-});
-if (membership.error) throw new Error(membership.error.message);
+const invitation = await request(
+  "/api/orgs/" + org.id + "/invitations",
+  201,
+  adminToken,
+  {
+    email: employee.email,
+    role: "field_employee",
+    expiresInHours: 72,
+  }
+);
+assert.equal(invitation.emailDelivery.delivered, false);
+assert.ok(typeof invitation.inviteToken === "string");
 const employeeToken = await login(employee);
+const invitationPath = "/api/invitations/accept";
+const invite = { token: invitation.inviteToken };
+await request(invitationPath, 401, null, invite);
+const outsideToken = await login(outsideAdmin);
+await request(invitationPath, 403, outsideToken, invite);
+const membership = await request(invitationPath, 200, employeeToken, invite);
+assert.equal(membership.orgId, org.id);
+assert.equal(membership.role, "field_employee");
+await request(invitationPath, 400, employeeToken, invite);
+console.log("The signed-in employee accepted the manual invitation link exactly once.");
 const stores = await request("/api/orgs/" + org.id + "/stores", 200, employeeToken);
 assert.ok(Array.isArray(stores));
 await request("/api/orgs/" + org.id + "/audit", 403, employeeToken);
@@ -210,7 +225,6 @@ assert.deepEqual(
   replayedCheckout.evidence.map((item) => item.id),
   [evidence.id]
 );
-const outsideToken = await login(outsideAdmin);
 const outsideOrg = await request("/api/orgs", 201, outsideToken, {
   name: "Separate retail workspace",
   slug: "outside-" + randomUUID(),

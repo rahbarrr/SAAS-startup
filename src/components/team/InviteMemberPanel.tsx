@@ -21,6 +21,7 @@ export function InviteMemberPanel({ orgId }: InviteMemberPanelProps): ReactNode 
     inviteToken: string;
     expiresAt: string;
     emailDelivered: boolean;
+    emailCaptured: boolean;
     emailStatusMessage: string;
   } | null>(null);
   const [copied, setCopied] = useState(false);
@@ -59,7 +60,11 @@ export function InviteMemberPanel({ orgId }: InviteMemberPanelProps): ReactNode 
             expiresAt: string;
           };
           inviteToken: string;
-          emailDelivery?: { delivered: boolean; error?: string | null };
+          emailDelivery?: {
+            delivered: boolean;
+            provider?: string;
+            error?: string | null;
+          };
         };
         error?: { message: string } | string;
         message?: string;
@@ -77,6 +82,8 @@ export function InviteMemberPanel({ orgId }: InviteMemberPanelProps): ReactNode 
       }
 
       const emailDelivered = payload.data.emailDelivery?.delivered === true;
+      const emailCaptured =
+        emailDelivered && payload.data.emailDelivery?.provider === "smtp";
       setCreatedInvite({
         invitationId: payload.data.invitation.id,
         email: payload.data.invitation.invitedEmail,
@@ -84,10 +91,13 @@ export function InviteMemberPanel({ orgId }: InviteMemberPanelProps): ReactNode 
         inviteToken: payload.data.inviteToken,
         expiresAt: payload.data.invitation.expiresAt,
         emailDelivered,
-        emailStatusMessage: emailDelivered
-          ? "The email provider accepted the invitation for delivery."
-          : (payload.data.emailDelivery?.error ??
-            "Automatic email delivery is not configured. Copy and share the fallback link."),
+        emailCaptured,
+        emailStatusMessage: emailCaptured
+          ? "The invitation was captured in the Mailtrap test inbox. Copy the link to share it with the invitee."
+          : emailDelivered
+            ? "The email provider accepted the invitation for delivery."
+            : (payload.data.emailDelivery?.error ??
+              "Automatic email delivery is not configured. Copy and share the fallback link."),
       });
       setEmail("");
     } catch (err) {
@@ -112,7 +122,13 @@ export function InviteMemberPanel({ orgId }: InviteMemberPanelProps): ReactNode 
         { method: "POST" }
       );
       const payload = (await response.json().catch(() => null)) as {
-        data?: { emailDelivery?: { delivered: boolean; error?: string | null } };
+        data?: {
+          emailDelivery?: {
+            delivered: boolean;
+            provider?: string;
+            error?: string | null;
+          };
+        };
         error?: { message?: string };
       } | null;
       if (!response.ok || !payload?.data?.emailDelivery?.delivered) {
@@ -122,13 +138,16 @@ export function InviteMemberPanel({ orgId }: InviteMemberPanelProps): ReactNode 
             "Invitation email retry was not accepted."
         );
       }
+      const emailCaptured = payload.data.emailDelivery.provider === "smtp";
       setCreatedInvite((current) =>
         current
           ? {
               ...current,
               emailDelivered: true,
-              emailStatusMessage:
-                "The email provider accepted the invitation for delivery.",
+              emailCaptured,
+              emailStatusMessage: emailCaptured
+                ? "The invitation was captured in the Mailtrap test inbox. Copy the link to share it with the invitee."
+                : "The email provider accepted the invitation for delivery.",
             }
           : current
       );
@@ -203,9 +222,11 @@ export function InviteMemberPanel({ orgId }: InviteMemberPanelProps): ReactNode 
                 : "var(--color-warning-text, #92400e)",
             }}
           >
-            {createdInvite.emailDelivered
-              ? "Invitation email accepted for delivery"
-              : "Invitation created, but email was not sent"}
+            {createdInvite.emailCaptured
+              ? "Invitation captured in the test inbox"
+              : createdInvite.emailDelivered
+                ? "Invitation email accepted for delivery"
+                : "Invitation created, but email was not sent"}
             : {createdInvite.email} ({createdInvite.role})
           </strong>
           <p style={{ margin: "0.5rem 0" }}>{createdInvite.emailStatusMessage}</p>
