@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("expo-notifications", () => ({}));
-vi.mock("expo-secure-store", () => ({}));
+const mocks = vi.hoisted(() => ({ preference: vi.fn(), permissions: vi.fn() }));
+vi.mock("expo-notifications", () => ({ getPermissionsAsync: mocks.permissions }));
+vi.mock("expo-secure-store", () => ({ getItemAsync: mocks.preference }));
 vi.mock("react-native", () => ({ Platform: { OS: "ios" } }));
 
-import { matchesArrivalReminder } from "../services/arrivalNotifications";
+import { arrivalsEnabled, matchesArrivalReminder } from "../services/arrivalNotifications";
 
 describe("arrival reminder routing", () => {
   const expected = { scope: "workspace-user-a", tripId: "trip-a" };
@@ -19,4 +20,12 @@ describe("arrival reminder routing", () => {
     expect(matchesArrivalReminder({ ...data, kind: "other" }, expected)).toBe(false);
     expect(matchesArrivalReminder({ kind: "fieldtrack-arrival" }, expected)).toBe(false);
   });
+});
+
+it("reports reminders as disabled when device permission was revoked", async () => {
+  mocks.preference.mockResolvedValue("1");
+  mocks.permissions.mockResolvedValueOnce({ granted: false });
+  expect(await arrivalsEnabled()).toBe(false);
+  mocks.permissions.mockResolvedValueOnce({ granted: true });
+  expect(await arrivalsEnabled()).toBe(true);
 });

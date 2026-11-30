@@ -4,7 +4,8 @@ import { Platform } from "react-native";
 
 const key = "fieldtrack_arrival_notifications";
 export async function arrivalsEnabled() {
-  return (await SecureStore.getItemAsync(key)) === "1";
+  if ((await SecureStore.getItemAsync(key)) !== "1") return false;
+  return (await Notifications.getPermissionsAsync()).granted;
 }
 export async function setArrivalsEnabled(enabled: boolean) {
   if (enabled) {
