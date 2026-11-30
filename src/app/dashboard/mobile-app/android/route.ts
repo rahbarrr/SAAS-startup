@@ -1,7 +1,15 @@
+import { get } from "@vercel/blob";
 import { requireActiveWorkspace } from "@/lib/auth/workspace-context";
 import { createAdminServerSupabaseClient } from "@/lib/supabase/server";
 
 const defaultFilename = "FieldTrack-Android-842ff5d.apk";
+
+function unavailable() {
+  return new Response("The Android download is temporarily unavailable.", {
+    status: 503,
+    headers: { "Cache-Control": "no-store" },
+  });
+}
 
 export async function GET() {
   await requireActiveWorkspace();
@@ -13,19 +21,30 @@ export async function GET() {
   }
   const filename = process.env.FIELDTRACK_ANDROID_APK_FILENAME?.trim() || defaultFilename;
   if (!/^FieldTrack-Android-[a-f0-9]{7,40}(?:-release)?\.apk$/.test(filename)) {
-    return new Response("The Android download is temporarily unavailable.", {
-      status: 503,
-      headers: { "Cache-Control": "no-store" },
-    });
+    return unavailable();
   }
+  if (process.env.FIELDTRACK_ANDROID_APK_STORAGE === "vercel") {
+    try {
+      const file = await get(filename, { access: "private" });
+      if (file?.statusCode !== 200) return unavailable();
+      return new Response(file.stream, {
+        headers: {
+          "Cache-Control": "private, no-store",
+          "Content-Disposition": `attachment; filename="${filename}"`,
+          "Content-Type": "application/vnd.android.package-archive",
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
+    } catch {
+      return unavailable();
+    }
+  }
+
   const { data, error } = await createAdminServerSupabaseClient()
     .storage.from("mobile-builds")
     .createSignedUrl(filename, 60, { download: filename });
   if (error || !data?.signedUrl) {
-    return new Response("The Android download is temporarily unavailable.", {
-      status: 503,
-      headers: { "Cache-Control": "no-store" },
-    });
+    return unavailable();
   }
   return new Response(null, {
     status: 303,
