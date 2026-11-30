@@ -1,6 +1,8 @@
 # FieldTrack Operations Runbook: Backup, Restore & Incident Response
 
-The isolated release check recovered one private visit photo from a disk backup into a fresh private bucket. A signed download matched the original SHA-256 digest and content type. A full project restore and recovery-time measurement remain pending. [Recovery drill](https://github.com/rahbarrr/SAAS-startup/actions/runs/46288836299)
+The isolated release check recovered one private visit photo from a disk backup into a fresh private bucket. A signed download matched the original SHA-256 digest and content type. [Recovery drill](https://github.com/rahbarrr/SAAS-startup/actions/runs/46288836299)
+
+The fresh-project drill restored application tables, user accounts and sign-in identities into a second migrated local Supabase project. The employee signed in, retrieved the submitted visit and its private photo, and remained restricted from the administrator audit API. The recovered photo matched the original SHA-256 digest. Hosted backup recovery, external service settings and recovery time at production volume remain unverified. [Fresh-project restore](https://github.com/rahbarrr/SAAS-startup/actions/runs/46366457359)
 
 ## 1. Backup & restore
 
