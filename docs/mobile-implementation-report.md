@@ -20,12 +20,12 @@ The mobile app runs as an Expo SDK 58 and React Native 0.88 workspace. It uses t
 | Check-in and checkout | PARTIALLY IMPLEMENTED | Explicit check-in, server-side visit rules, stable per-action idempotency keys, active visit recovery, notes and checkout are wired through existing APIs. Full GPS permission UX, strict location policy configuration and device validation remain. Offline check-in and checkout replay through the scoped outbox. |
 | Checklist | PARTIALLY IMPLEMENTED | Loads server visit items, edits one question at a time, saves with required validation, and preserves item metadata. On a failed sync, the explicitly saved answer persists locally for retry. Conditional templates, options-driven selection, dedicated rating controls and automatic background sync remain. |
 | Offline | PARTIALLY IMPLEMENTED | SQLite holds the last opened trip's itinerary and checklist answers, scoped to backend, organization, and user. SQLite also stores ordered visit mutations and upload metadata. Local visit IDs resolve after server check-in. NetInfo gates replay and reconnects trigger sync. Logout clears local drafts, snapshots and pending uploads. Legacy automatic geofence queue records are no longer replayed by the native app. |
-| Evidence | PARTIALLY IMPLEMENTED | Native PDF picker, size validation, signed upload, confirmation and retry during the visit, and temporary-file cleanup. Camera and gallery selections are resized to a maximum of 1920 pixels and compressed as JPEG. PDFs and photos can queue durably. Byte-level progress remains. No live bucket verification. |
+| Evidence | PARTIALLY IMPLEMENTED | Native PDF picker, size validation, signed upload, confirmation and retry during the visit, and temporary-file cleanup. Camera and gallery selections are resized to a maximum of 1920 pixels and compressed as JPEG. PDFs and photos can queue durably. Byte-level progress remains. The isolated release workflow verified private upload, signed download and recovery against Supabase Storage. |
 | Maps | PARTIALLY IMPLEMENTED | Directions links use assigned store coordinates and open Google Maps or a browser. An embedded map draws numbered stops and connects them in itinerary order. Android maps require a configured key. |
 | Notifications | PARTIALLY IMPLEMENTED | Device-local arrival reminder preference and the in-app notification inbox are available. Remote push registration, dispatch and deep links remain. |
 | Privacy and GPS retention | PARTIALLY IMPLEMENTED | Existing SecureStore, bearer endpoints, RLS and private evidence contracts are reused. Scope and consent checks gate mobile location submission. SQLite uses the OS app sandbox. An unapplied SQL migration adds expiry for raw GPS samples and schedules daily cleanup when pg_cron is installed. Hosted migration and privacy verification remain. |
 | Security and performance | PARTIALLY IMPLEMENTED | No new client service credentials. Trip and activity lists use FlatList. Native benchmark, pagination, local encryption beyond app sandboxing, and production authorization checks remain. |
-| EAS and device validation | BLOCKED | Existing development profiles and new internal preview and production profiles are present. Local production JS exports pass. Signing, native builds, platform privacy review, simulators and physical devices remain unverified. |
+| Native builds and device validation | PARTIALLY VERIFIED | Android release-mode APK installed and launched on an emulator. iOS release-mode simulator build installed and launched in GitHub Actions. Store signing and physical-device checks remain open. |
 
 ## Verification
 
@@ -92,3 +92,15 @@ npx eas-cli build --platform ios --profile development-ios-simulator
 npx eas-cli build --platform all --profile preview
 npx eas-cli build --platform all --profile production
 ```
+
+
+## Physical-device release acceptance
+
+Use an approved test workspace and an employee-owned trip with store coordinates. For each physical platform, record the device model, OS, app build and workspace used.
+
+1. Sign in, open the approved trip and check in. Deny location permission once and confirm the app explains how to recover.
+2. Grant location permission, turn on sharing, and confirm the operations dashboard receives the employee location.
+3. Background the app and move between test points. Confirm the dashboard receives a newer position, then stop sharing and verify the dashboard marks the last position accordingly.
+4. Disconnect during a visit, save a checklist answer and note, force-stop, reopen, and finish checkout. Confirm the recovered answer and note reach the server on a single visit after reconnecting.
+
+The Android test APK and iOS simulator archive for the reconnection fix were built from commit `842ff5d`. Distribution to pilot iPhones requires an Apple-signed device build. Play distribution requires a store-signed Android App Bundle. [Android and web CI](https://github.com/rahbarrr/SAAS-startup/actions/runs/46375041287) · [iOS simulator build](https://github.com/rahbarrr/SAAS-startup/actions/runs/46375041366)
