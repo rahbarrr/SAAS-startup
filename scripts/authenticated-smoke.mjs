@@ -61,6 +61,38 @@ async function login(user) {
   return data.accessToken;
 }
 
+const recoveryManifest = join(temp, "fieldtrack-restore-fixture.json");
+if (process.argv[2] === "verify-restore") {
+  const snapshot = JSON.parse(await readFile(recoveryManifest, "utf8"));
+  const employeeToken = await login(snapshot.employee);
+  const workspace = "/api/orgs/" + snapshot.orgId;
+  await request(workspace + "/audit", 403, employeeToken);
+  const visitPath = workspace + "/visits/" + snapshot.visitId;
+  const detail = await request(visitPath, 200, employeeToken);
+  assert.equal(detail.visit.status, "submitted");
+  assert.equal(detail.evidence[0].id, snapshot.evidenceId);
+  const storage = fixture.storage.from("visit-evidence");
+  const bytes = await readFile(snapshot.backupFile);
+  const upload = await storage.upload(snapshot.storagePath, bytes, {
+    contentType: "image/png",
+  });
+  if (upload.error) throw upload.error;
+  const { signedDownloadUrl } = await request(
+    visitPath + "/evidence?evidenceId=" + snapshot.evidenceId,
+    200,
+    employeeToken
+  );
+  assert.equal(new URL(signedDownloadUrl).origin, backend);
+  const response = await fetch(signedDownloadUrl, { redirect: "error" });
+  assert.ok(response.ok);
+  const restored = Buffer.from(await response.arrayBuffer());
+  assert.equal(createHash("sha256").update(restored).digest("hex"), snapshot.sha256);
+  console.log(
+    "Recovered employee sign-in, visit, role restrictions and evidence in a fresh project."
+  );
+  process.exit(0);
+}
+
 const admin = await account("admin");
 const employee = await account("employee");
 const adminToken = await login(admin);
@@ -219,6 +251,20 @@ assert.equal(digest(restoredBytes), digest(photo));
 assert.equal(restoredResponse.headers.get("content-type")?.split(";")[0], file.fileType);
 console.log(
   "Private evidence recovered from disk into a new bucket with matching SHA-256 and MIME type."
+);
+
+await writeFile(
+  recoveryManifest,
+  JSON.stringify({
+    employee,
+    orgId: org.id,
+    visitId: checkin.visit.id,
+    evidenceId: evidence.id,
+    backupFile,
+    storagePath: ticket.storagePath,
+    sha256: digest(photo),
+  }),
+  { flag: "wx", mode: 0o600 }
 );
 
 const browser = await chromium.launch({ channel: "chrome" });
