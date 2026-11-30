@@ -18,7 +18,8 @@ beforeEach(() => {
   mocks.encrypt.mockReturnValue(Buffer.from("encrypted-grant"));
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
-const run = () => import("./android-storage-release.mjs");
+const scriptPath = "./android-storage-release.mjs";
+const run = () => import(scriptPath);
 it("exports only an encrypted fixed-object upload grant", async () => {
   await run();
   expect(mocks.upload).toHaveBeenCalledWith("FieldTrack-Android-842ff5d.apk", { upsert: false });
