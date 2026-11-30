@@ -25,4 +25,22 @@ if (profile === "preview" || profile === "production") {
     );
     process.exitCode = 1;
   }
+
+  const provider = process.env.EXPO_PUBLIC_SUPABASE_URL;
+  const key = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
+  if (provider || key) {
+    let publicKey = /^sb_publishable_[A-Za-z0-9_-]+$/.test(key ?? "");
+    if (!publicKey && key?.split(".").length === 3) {
+      try {
+        const claims = JSON.parse(Buffer.from(key.split(".")[1], "base64url").toString());
+        publicKey = claims.role === "anon";
+      } catch {
+        // The release error below never prints key material.
+      }
+    }
+    if (!publicKey || !/^https:\/\/[a-z0-9.-]+\/?$/i.test(provider ?? "")) {
+      console.error("Mobile Google sign-in requires an HTTPS Supabase origin and a publishable or legacy anon key.");
+      process.exitCode = 1;
+    }
+  }
 }
