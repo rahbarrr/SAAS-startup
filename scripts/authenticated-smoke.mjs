@@ -379,10 +379,25 @@ try {
     [employee, "My field dashboard", 390],
   ]) {
     const page = await browser.newPage({ viewport: { width, height: 900 } });
-    await page.goto(app + "/login");
+    if (user === employee) {
+      await page.goto(app);
+      await page.getByRole("link", { name: "Download Android APK", exact: true }).click();
+      await page.waitForURL((url) => url.pathname === "/login" &&
+        url.searchParams.get("next") === androidDownloadPath);
+    } else {
+      await page.goto(app + "/login");
+    }
     await page.locator('input[type="email"]').fill(user.email);
     await page.locator('input[type="password"]').fill(user.password);
-    await page.locator('form button[type="submit"]').click();
+    const submit = page.locator('form button[type="submit"]');
+    if (user === employee) {
+      const [apk] = await Promise.all([page.waitForEvent("download"), submit.click()]);
+      assert.equal(apk.suggestedFilename(), apkFilename);
+      assert.deepEqual(await readFile(await apk.path()), apkFixture);
+      await page.goto(app + "/dashboard");
+    } else {
+      await submit.click();
+    }
     await page.getByRole("heading", { name: heading, exact: true }).waitFor();
     assert.equal(
       await page.getByText("Dashboard data unavailable", { exact: true }).count(),
