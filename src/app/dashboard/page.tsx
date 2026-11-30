@@ -74,6 +74,7 @@ export default async function DashboardPage(
   props: DashboardPageProps
 ): Promise<ReactNode> {
   const context = await requireActiveWorkspace();
+  const iosInstallUrl = process.env.FIELDTRACK_IOS_TESTFLIGHT_URL?.trim();
   const { user, activeOrgId, activeOrg, role, tenancyRepository, supabase } = context;
 
   const resolvedParams = (await props.searchParams) ?? {};
@@ -316,7 +317,15 @@ export default async function DashboardPage(
         ) : (
           <p className="card-meta">Android dashboard download is pending upload.</p>
         )}
-        <p className="card-meta">iPhone download is pending App Store signing.</p>
+        {iosInstallUrl && /^https:\/\/testflight\.apple\.com\/join\/[a-z0-9]+$/i.test(iosInstallUrl) ? (
+          <p>
+            <a href={iosInstallUrl} className="btn btn-secondary">
+              <Download size={16} aria-hidden="true" /> Install on iPhone with TestFlight
+            </a>
+          </p>
+        ) : (
+          <p className="card-meta">iPhone installation is not available yet.</p>
+        )}
       </section>
 
       {!dashboardError && (
