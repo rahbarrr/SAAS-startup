@@ -66,3 +66,8 @@ production authorization check but Supabase returned HTTP 401 for the stored
 `PRODUCTION_SUPABASE_ACCESS_TOKEN`. No bucket or upload token was created. Replace
 that expired or invalid repository secret before retrying the workflow. The
 Android dashboard flag remains disabled until the uploaded APK passes verification.
+
+The verified APK was subsequently uploaded using a temporary Supabase release
+function, which was retired after verification. The downloaded SHA-256 matched
+the local build, and direct public storage access was denied. The dashboard
+flag is now enabled in the production Vercel environment.
