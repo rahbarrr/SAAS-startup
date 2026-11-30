@@ -158,7 +158,7 @@ export function mapLocationEventRow(row: DbLocationEventRow): LocationEvent {
 
 export function mapLatestLocationRow(
   row: DbLatestEmployeeLocationRow & {
-    profiles?: { full_name: string | null; email: string } | null;
+    membership?: { profiles?: { full_name: string | null; email: string } | null } | null;
     trips?: { title: string } | null;
   }
 ): LatestEmployeeLocation {
@@ -172,8 +172,8 @@ export function mapLatestLocationRow(
     recordedAt: row.recorded_at,
     receivedAt: row.received_at,
     trackingStatus: row.tracking_status,
-    employeeName: row.profiles?.full_name ?? undefined,
-    employeeEmail: row.profiles?.email ?? undefined,
+    employeeName: row.membership?.profiles?.full_name ?? undefined,
+    employeeEmail: row.membership?.profiles?.email ?? undefined,
     tripTitle: row.trips?.title ?? undefined,
   };
 }
@@ -420,8 +420,8 @@ export class SupabaseLocationRepository implements LocationRepository {
       .select(
         `
         *,
-        profiles:employee_id(full_name, email),
-        trips:trip_id(title)
+        membership:organization_members!latest_loc_same_org_member_fk(profiles(full_name, email)),
+        trips!latest_loc_same_org_trip_fk(title)
       `
       )
       .eq("org_id", orgId)
@@ -446,8 +446,8 @@ export class SupabaseLocationRepository implements LocationRepository {
       .select(
         `
         *,
-        profiles:employee_id(full_name, email),
-        trips:trip_id(title)
+        membership:organization_members!latest_loc_same_org_member_fk(profiles(full_name, email)),
+        trips!latest_loc_same_org_trip_fk(title)
       `
       )
       .eq("org_id", orgId)

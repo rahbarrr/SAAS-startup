@@ -188,6 +188,44 @@ const checkin = await request(visitsPath, 201, employeeToken, checkInRequest);
 const replayedCheckIn = await request(visitsPath, 201, employeeToken, checkInRequest);
 assert.equal(replayedCheckIn.visit.id, checkin.visit.id);
 const visitPath = workspace + "/visits/" + checkin.visit.id;
+const tracking = workspace + "/location";
+const position = {
+  tripId: draft.trip.id,
+  latitude: 28.6,
+  longitude: 77.2,
+  accuracyM: 12,
+  recordedAt: new Date().toISOString(),
+};
+await request(tracking + "/events", 409, employeeToken, position);
+const consent = { tripId: draft.trip.id, consentRecordedAt: new Date().toISOString() };
+const session = await request(tracking + "/sessions", 201, employeeToken, consent);
+assert.equal(session.status, "active");
+const sent = await request(tracking + "/events", 201, employeeToken, position);
+assert.equal(sent.employeeId, employee.id);
+const newest = await request(tracking + "/latest", 200, adminToken);
+const location = newest.find((item) => item.employeeId === employee.id);
+assert.equal(location?.tripTitle, draft.trip.title);
+assert.equal(location?.employeeEmail, employee.email);
+assert.equal(location?.latitude, position.latitude);
+assert.equal(location?.longitude, position.longitude);
+await request(tracking + "/latest", 403, employeeToken);
+await request(tracking + "/latest", 403, outsideToken);
+const stopped = await request(
+  tracking + "/sessions",
+  200,
+  employeeToken,
+  {
+    tripId: draft.trip.id,
+    reason: "End of test tracking",
+  },
+  "DELETE"
+);
+assert.equal(stopped.status, "stopped");
+await request(tracking + "/events", 409, employeeToken, position);
+console.log(
+  "Live GPS required consent, displayed authorized locations, and rejected updates after tracking stopped."
+);
+
 if (checkin.checklistItems.length) {
   const checklistItems = checkin.checklistItems.map(({ questionKey, answerType }) => ({
     questionKey,
@@ -357,6 +395,11 @@ try {
         .getByText(admin.email, { exact: true })
         .first()
         .waitFor();
+      await page.goto(app + "/dashboard/live-tracking");
+      await page
+        .getByRole("heading", { name: "Live Location Tracking — Organization Overview" })
+        .waitFor();
+      await page.getByText(draft.trip.title, { exact: false }).first().waitFor();
       await page.goto(app + "/reports");
       const [download] = await Promise.all([
         page.waitForEvent("download"),

@@ -44,21 +44,30 @@ export function mapAuditEventRow(
 export class SupabaseAuditRepository implements AuditRepository {
   constructor(private readonly supabase: SupabaseClient) {}
 
+  private auditInsert(input: InsertAuditEventInput) {
+    return this.supabase.from("organization_audit_events").insert({
+      organization_id: input.orgId,
+      actor_user_id: input.actorUserId ?? null,
+      actor_role: input.actorRole ?? null,
+      action_type: input.actionType,
+      entity_type: input.entityType,
+      entity_id: input.entityId,
+      correlation_id: input.correlationId ?? null,
+      reason: input.reason ?? null,
+      changes: input.changes ?? {},
+      metadata: input.metadata ?? {},
+    });
+  }
+
+  async appendAuditEvent(input: InsertAuditEventInput): Promise<void> {
+    const { error } = await this.auditInsert(input);
+    if (error) {
+      throw new AppError("INTERNAL_ERROR", "Failed to append audit event", 500);
+    }
+  }
+
   async insertAuditEvent(input: InsertAuditEventInput): Promise<OrganizationAuditEvent> {
-    const { data, error } = await this.supabase
-      .from("organization_audit_events")
-      .insert({
-        organization_id: input.orgId,
-        actor_user_id: input.actorUserId ?? null,
-        actor_role: input.actorRole ?? null,
-        action_type: input.actionType,
-        entity_type: input.entityType,
-        entity_id: input.entityId,
-        correlation_id: input.correlationId ?? null,
-        reason: input.reason ?? null,
-        changes: input.changes ?? {},
-        metadata: input.metadata ?? {},
-      })
+    const { data, error } = await this.auditInsert(input)
       .select("*")
       .single<DbOrganizationAuditEventRow>();
 

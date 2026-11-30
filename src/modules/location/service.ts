@@ -1,6 +1,9 @@
 import "server-only";
 import { AppError } from "@/lib/http/envelope";
-import type { AuditRepository } from "@/modules/audit/repository";
+import type {
+  AuditRepository,
+  SupabaseAuditRepository,
+} from "@/modules/audit/repository";
 import {
   assertManagerTeamAccess,
   assertTenantResourceOwnership,
@@ -185,7 +188,7 @@ export async function startTripTrackingSession(params: {
   tenancyRepository: TenancyRepository;
   tripsRepository: Pick<TripsRepository, "getTripDetail">;
   locationRepository: LocationRepository;
-  auditRepository?: AuditRepository;
+  auditRepository?: Pick<SupabaseAuditRepository, "appendAuditEvent">;
 }) {
   const context = await resolveTenantContext({
     user: params.user,
@@ -235,7 +238,7 @@ export async function startTripTrackingSession(params: {
   });
 
   if (params.auditRepository) {
-    await params.auditRepository.insertAuditEvent({
+    await params.auditRepository.appendAuditEvent({
       orgId: context.orgId,
       actorUserId: context.user.id,
       actorRole: context.role,
@@ -257,7 +260,7 @@ export async function stopTripTrackingSession(params: {
   tenancyRepository: TenancyRepository;
   tripsRepository: Pick<TripsRepository, "getTripDetail">;
   locationRepository: LocationRepository;
-  auditRepository?: AuditRepository;
+  auditRepository?: Pick<SupabaseAuditRepository, "appendAuditEvent">;
 }) {
   const context = await resolveTenantContext({
     user: params.user,
@@ -297,7 +300,7 @@ export async function stopTripTrackingSession(params: {
   );
 
   if (params.auditRepository) {
-    await params.auditRepository.insertAuditEvent({
+    await params.auditRepository.appendAuditEvent({
       orgId: context.orgId,
       actorUserId: context.user.id,
       actorRole: context.role,
@@ -356,7 +359,11 @@ export async function submitLiveLocationUpdate(params: {
     context.user.id
   );
   if (!session?.consentRecordedAt) {
-    throw new AppError("CONFLICT", "An active, consented tracking session is required.", 409);
+    throw new AppError(
+      "CONFLICT",
+      "An active, consented tracking session is required.",
+      409
+    );
   }
 
   return params.locationRepository.recordLocationEvent({
