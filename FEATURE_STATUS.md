@@ -164,8 +164,10 @@ On Android, an approved itinerary reopened from local storage while offline. Rec
 The production homepage and dashboard offer the release-signed ARM64 Android
 APK to signed-in workspace members. The private store returned the same bytes
 as the emulator-tested release and rejected an anonymous request. Production
-verification covered the live homepage and its signed-out redirect. The
-signed-in production download and a physical-device smoke test remain open.
+verification covered the live homepage and its signed-out redirect. Vercel
+request logs also recorded two authenticated HTTP 200 responses on the release
+deployment. Client-side download completion and installation on a physical
+device remain unverified.
 
 The iPhone release is pending Apple Developer signing and a verified TestFlight
 invitation. The dashboard already supports the Apple invitation link.
