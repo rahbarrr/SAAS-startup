@@ -62,6 +62,7 @@ function WorkspaceApp({
     scope: string;
     tripId: string;
   } | null>(null);
+  const [inboxRequest, setInboxRequest] = useState<string | null>(null);
   const [tab, setTab] = useState<WorkspaceTab>("Home");
   const [session, setSession] = useState<MobileAuthSession | null>(null);
   const [selectedTrip, setSelectedTrip] = useState<MobileTrip | null>(activeTrip);
@@ -171,6 +172,14 @@ function WorkspaceApp({
   useEffect(() => {
     if (isRestoringSession || !notificationResponse) return;
     const data = notificationResponse.notification.request.content.data;
+    if (data?.kind === "fieldtrack-workspace") {
+      clearLastNotificationResponse();
+      if (notificationResponse.actionIdentifier === DEFAULT_ACTION_IDENTIFIER && orgId && userId) {
+        setInboxRequest(notificationResponse.notification.request.identifier);
+        setTab("Home");
+      }
+      return;
+    }
     if (data?.kind !== "fieldtrack-arrival") return;
     clearLastNotificationResponse();
     if (
@@ -382,6 +391,7 @@ function WorkspaceApp({
     await MobileAuthService.clearSession();
     setSelectedTrip(null);
     setSelectedApiClient(null);
+    setInboxRequest(null);
     setSession(null);
   };
 
@@ -422,8 +432,10 @@ function WorkspaceApp({
             session.activeOrgId,
             session.user.id,
             tab,
+            inboxRequest,
           ])}
           tab={tab}
+          inboxFirst={tab === "Home" && inboxRequest !== null}
           session={session}
           trip={selectedTrip}
           onSelectTrip={handleSelectTrip}
@@ -443,6 +455,7 @@ function WorkspaceApp({
           selected={tab}
           onSelect={(next) => {
             if (next !== "Trips") setNotificationTrip(null);
+            setInboxRequest(null);
             setTab(next);
           }}
         />

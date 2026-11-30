@@ -31,6 +31,7 @@ import type { MobileAuthSession, MobileTrip, MobileTripSummary } from "../types"
 
 export function WorkspaceOverview({
   tab,
+  inboxFirst,
   session,
   trip,
   onSelectTrip,
@@ -40,6 +41,7 @@ export function WorkspaceOverview({
   onResumeTrip,
 }: {
   tab: Exclude<WorkspaceTab, "Trips">;
+  inboxFirst: boolean;
   session: MobileAuthSession;
   trip: MobileTrip | null;
   onSelectTrip: (trip: MobileTrip, client: FieldTrackMobileApiClient) => void;
@@ -399,6 +401,93 @@ export function WorkspaceOverview({
     );
   }
 
+  const inbox = tab === "Home" && (
+    <View style={styles.section}>
+      <Text accessibilityRole="header" style={styles.title}>
+        {onlyUnread ? "Unread notifications" : "Notification history"}
+      </Text>
+      <Action
+        text={onlyUnread ? "Show notification history" : "Show unread only"}
+        disabled={markingRead}
+        onPress={() => {
+          setNotifications(null);
+          setInboxTotal(0);
+          setInboxLimit(5);
+          setOnlyUnread(!onlyUnread);
+        }}
+      />
+      {notificationsError ? (
+        <Text style={styles.error} accessibilityRole="alert">
+          {notificationsError}
+        </Text>
+      ) : null}
+      {notificationsError && (
+        <Action
+          text="Retry inbox"
+          disabled={loadingInbox}
+          onPress={() => setInboxRevision((value) => value + 1)}
+        />
+      )}
+      {loadingInbox && (
+        <ActivityIndicator
+          accessibilityLabel="Loading notifications"
+          color={theme.colors.forest800}
+        />
+      )}
+      {!loadingInbox && !notificationsError && notifications?.length === 0 && (
+        <Text style={styles.text}>
+          {onlyUnread ? "You’re caught up." : "No notifications yet."}
+        </Text>
+      )}
+      {notifications?.map((item) => (
+        <View key={item.auditEventId} style={styles.card}>
+          <Text style={styles.title}>{item.title}</Text>
+          <Text style={styles.text}>{item.message}</Text>
+          {item.tripId && (
+            <Action
+              text="View trip"
+              onPress={() => onNotificationTrip(item.tripId)}
+            />
+          )}
+          {item.isRead ? (
+            <Text style={styles.text}>Read</Text>
+          ) : (
+            <Action
+              text="Mark as read"
+              disabled={markingRead || loadingInbox}
+              onPress={() => {
+                setMarkingRead(true);
+                void createClient()
+                  .markNotificationRead(item.auditEventId)
+                  .then(() => setInboxRevision((value) => value + 1))
+                  .catch(() =>
+                    setNotificationsError(
+                      "Could not mark notification as read. Try again."
+                    )
+                  )
+                  .finally(() => setMarkingRead(false));
+              }}
+            />
+          )}
+        </View>
+      ))}
+      {!notificationsError &&
+        notifications &&
+        notifications.length < inboxTotal &&
+        (inboxLimit < 100 ? (
+          <Action
+            text="Show more notifications"
+            disabled={loadingInbox || markingRead}
+            onPress={() => setInboxLimit((value) => Math.min(100, value + 15))}
+          />
+        ) : (
+          <Text style={styles.text}>
+            Showing the latest {notifications.length} notifications.
+          </Text>
+        ))}
+    </View>
+  );
+
   return (
     <ScrollView
       style={styles.page}
@@ -410,6 +499,7 @@ export function WorkspaceOverview({
       }
     >
       {heading}
+      {inboxFirst && inbox}
       {tab === "Profile" ? (
         <View style={styles.card}>
           <Text style={styles.title}>{session.user.email}</Text>
@@ -540,92 +630,7 @@ export function WorkspaceOverview({
             </View>
           )}
 
-          {tab === "Home" && (
-            <View style={styles.section}>
-              <Text accessibilityRole="header" style={styles.title}>
-                {onlyUnread ? "Unread notifications" : "Notification history"}
-              </Text>
-              <Action
-                text={onlyUnread ? "Show notification history" : "Show unread only"}
-                disabled={markingRead}
-                onPress={() => {
-                  setNotifications(null);
-                  setInboxTotal(0);
-                  setInboxLimit(5);
-                  setOnlyUnread(!onlyUnread);
-                }}
-              />
-              {notificationsError ? (
-                <Text style={styles.error} accessibilityRole="alert">
-                  {notificationsError}
-                </Text>
-              ) : null}
-              {notificationsError && (
-                <Action
-                  text="Retry inbox"
-                  disabled={loadingInbox}
-                  onPress={() => setInboxRevision((value) => value + 1)}
-                />
-              )}
-              {loadingInbox && (
-                <ActivityIndicator
-                  accessibilityLabel="Loading notifications"
-                  color={theme.colors.forest800}
-                />
-              )}
-              {!loadingInbox && !notificationsError && notifications?.length === 0 && (
-                <Text style={styles.text}>
-                  {onlyUnread ? "You’re caught up." : "No notifications yet."}
-                </Text>
-              )}
-              {notifications?.map((item) => (
-                <View key={item.auditEventId} style={styles.card}>
-                  <Text style={styles.title}>{item.title}</Text>
-                  <Text style={styles.text}>{item.message}</Text>
-                  {item.tripId && (
-                    <Action
-                      text="View trip"
-                      onPress={() => onNotificationTrip(item.tripId)}
-                    />
-                  )}
-                  {item.isRead ? (
-                    <Text style={styles.text}>Read</Text>
-                  ) : (
-                    <Action
-                      text="Mark as read"
-                      disabled={markingRead || loadingInbox}
-                      onPress={() => {
-                        setMarkingRead(true);
-                        void createClient()
-                          .markNotificationRead(item.auditEventId)
-                          .then(() => setInboxRevision((value) => value + 1))
-                          .catch(() =>
-                            setNotificationsError(
-                              "Could not mark notification as read. Try again."
-                            )
-                          )
-                          .finally(() => setMarkingRead(false));
-                      }}
-                    />
-                  )}
-                </View>
-              ))}
-              {!notificationsError &&
-                notifications &&
-                notifications.length < inboxTotal &&
-                (inboxLimit < 100 ? (
-                  <Action
-                    text="Show more notifications"
-                    disabled={loadingInbox || markingRead}
-                    onPress={() => setInboxLimit((value) => Math.min(100, value + 15))}
-                  />
-                ) : (
-                  <Text style={styles.text}>
-                    Showing the latest {notifications.length} notifications.
-                  </Text>
-                ))}
-            </View>
-          )}
+          {!inboxFirst && inbox}
         </>
       )}
     </ScrollView>
