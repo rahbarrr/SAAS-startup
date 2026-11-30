@@ -405,6 +405,10 @@ try {
         .getByRole("heading", { name: "Live Location Tracking — Organization Overview" })
         .waitFor();
       await page.getByText(draft.trip.title, { exact: false }).first().waitFor();
+      await page.getByRole("button", { name: "active (0)", exact: true }).click();
+      await page.getByText("No active trip GPS fixes match", { exact: false }).waitFor();
+      await page.getByRole("button", { name: "offline (1)", exact: true }).click();
+      await page.getByText("Sharing stopped", { exact: false }).first().waitFor();
       await page.goto(app + "/reports");
       const [download] = await Promise.all([
         page.waitForEvent("download"),
