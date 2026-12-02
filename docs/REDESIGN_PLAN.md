@@ -131,3 +131,11 @@ Manual coordinates and either map update the same form values. The store API per
 Playwright against disposable Supabase verified late Google authorization failure, billing and Places denial, international autocomplete, live tile rendering, pin selection and drag, and manual create and edit with both map providers blocked. An employee visit assigned to the newly saved store rejected an outside reading and verified a reading at the saved center.
 
 The first production smoke test exposed a separate Google billing overlay that appeared after tiles loaded without calling the authentication handler. The follow-up recognizes this overlay by the provider’s diagnostic link. A browser regression fixture reproduced the late overlay and verified that Leaflet replaced it.
+
+## Geoapify store location search — December 3, 2026
+
+Store creation and editing use debounced, authorized Geoapify Places search by store name, city and optional locality. Leaflet plots matches, supports manual pin placement and drag, and previews the default 150 m radius. Geoapify resolves coordinates from a typed address and offers the nearest known address for a pin. Store address and coordinates remain editable. Google Places is an optional disclosure. The mobile manager/admin overview opens the existing web workspace to manage stores.
+
+The lookup uses a production-only server secret, a ten-minute in-memory cache for provider responses and a database-enforced budget of 2,700 credits/day, four calls per second and 18 calls per user per minute. The duplicate trigger serializes same-name registrations within each tenant and rejects matches by normalized address or near-identical coordinates. It does not rewrite existing stores, visit policies or geofence configuration. Roll back the web app independently if necessary. If the trigger needs correction, ship a reviewed forward migration that changes only the duplicate trigger or lookup budget.
+
+Local verification covered 668 web/database tests, 56 native tests, and Android/iOS bundle exports. Browser verification used disposable Supabase and labeled provider fixtures for role checks, map results, form autofill, pin drag, reverse lookup, 150 m preview, duplicate rejection and edit persistence.

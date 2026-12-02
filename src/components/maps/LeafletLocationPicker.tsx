@@ -2,10 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import * as leaflet from "leaflet";
-import type { LeafletMouseEvent, Map, Marker } from "leaflet";
+import type { Circle, LeafletMouseEvent, Map, Marker } from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { coordinatesFromMap, INDIA_CENTER, PINNED_ZOOM } from "./pickerCoordinates";
 import type { PickerMapProps } from "./LocationPickerMap";
+import { DEFAULT_STORE_GEOFENCE_METRES } from "@/modules/stores/location";
 import styles from "./LocationPickerMap.module.css";
 
 export default function LeafletLocationPicker({
@@ -14,10 +15,17 @@ export default function LeafletLocationPicker({
   height,
   zoom,
   readOnly,
+  results,
+  onSelect,
 }: PickerMapProps) {
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<Map>(null);
   const marker = useRef<Marker>(null);
+  const geofence = useRef<Circle>(null);
+  const select = useRef(onSelect);
+  useEffect(() => {
+    select.current = onSelect;
+  }, [onSelect]);
   const latest = useRef({ coords, onChange, readOnly });
   const [mapError, setMapError] = useState(false);
   const [tilesUnavailable, setTilesUnavailable] = useState(false);
@@ -71,6 +79,7 @@ export default function LeafletLocationPicker({
       map.current?.remove();
       map.current = null;
       marker.current = null;
+      geofence.current = null;
     };
   }, [zoom]);
 
@@ -80,10 +89,25 @@ export default function LeafletLocationPicker({
     if (!coords) {
       marker.current?.remove();
       marker.current = null;
+      geofence.current?.remove();
+      geofence.current = null;
       return;
     }
 
     const point = leaflet.latLng(coords.latitude, coords.longitude);
+    if (!geofence.current) {
+      geofence.current = leaflet
+        .circle(point, {
+          radius: DEFAULT_STORE_GEOFENCE_METRES,
+          color: "#216a85",
+          weight: 2,
+          fillOpacity: 0.15,
+          interactive: false,
+        })
+        .addTo(view);
+    } else {
+      geofence.current.setLatLng(point);
+    }
     if (!marker.current) {
       const pin = leaflet
         .marker(point, {
@@ -108,6 +132,38 @@ export default function LeafletLocationPicker({
       view.panInside(point, { padding: [24, 24], animate: false });
     }
   }, [coords, readOnly, zoom]);
+
+  useEffect(() => {
+    const view = map.current;
+    if (!view || results.length === 0 || readOnly) return;
+    const layer = leaflet.layerGroup().addTo(view);
+    for (const result of results) {
+      leaflet
+        .marker([result.latitude, result.longitude], {
+          title: result.name,
+          alt: result.name,
+          icon: leaflet.divIcon({ className: styles.resultMarker, iconSize: [18, 18] }),
+        })
+        .addTo(layer)
+        .on("click", () => {
+          select.current?.(result);
+          view.setView([result.latitude, result.longitude], PINNED_ZOOM, {
+            animate: false,
+          });
+        });
+    }
+    view.fitBounds(
+      results.map(({ latitude, longitude }) => [latitude, longitude]),
+      {
+        padding: [24, 24],
+        maxZoom: PINNED_ZOOM,
+        animate: false,
+      }
+    );
+    return () => {
+      layer.remove();
+    };
+  }, [results, readOnly, zoom]);
 
   return (
     <>

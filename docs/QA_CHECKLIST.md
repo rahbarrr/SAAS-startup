@@ -137,3 +137,11 @@ See the [release candidate report](redesign-evidence/rc/Release-Candidate.md).
 - [x] Create and edit a store with both map providers blocked at 320 px in dark mode.
 - [x] Verify an outside reading is rejected and a reading at the new store center is accepted by the server in disposable Supabase.
 - [x] Reproduce the late Google billing overlay without an authentication callback and verify that Leaflet replaces it.
+
+## Geoapify store location search — December 3, 2026
+
+- [x] Verify lookup permissions, cross-tenant denial, provider quota and duplicate protection in isolated tests.
+- [x] Verify debounced multiple matches, marker selection, address autofill, pin drag and reverse lookup with labeled provider fixtures.
+- [x] Verify the 150 m circle, store persistence and manual fallback when the provider key is absent.
+- [x] Verify Android and iOS bundle exports and native tests.
+- [ ] Record live Indian outlet coverage after verifying the production-only provider key.

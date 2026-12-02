@@ -799,6 +799,18 @@ export function WorkspaceOverview({
                 onPress={onTrips}
                 full
               />
+              <Action
+                text="Manage store locations on the web"
+                onPress={() => {
+                  void Linking.openURL(
+                    new URL("/stores", session.baseUrl).toString()
+                  ).catch(() =>
+                    setError("Could not open store management in your browser.")
+                  );
+                }}
+                light
+                full
+              />
             </View>
           )}
 
