@@ -58,7 +58,9 @@ it("signs the configured release APK", async () => {
   vi.stubEnv("FIELDTRACK_ANDROID_DOWNLOAD_ENABLED", "true");
   const filename = "FieldTrack-Android-e800356-release.apk";
   vi.stubEnv("FIELDTRACK_ANDROID_APK_FILENAME", filename);
-  mocks.sign.mockResolvedValueOnce({ data: { signedUrl: "https://example.test/android" } });
+  mocks.sign.mockResolvedValueOnce({
+    data: { signedUrl: "https://example.test/android" },
+  });
   expect((await GET()).status).toBe(303);
   expect(mocks.sign).toHaveBeenCalledWith(filename, 60, { download: filename });
 });
@@ -79,11 +81,25 @@ it("streams a private Blob APK as an uncached attachment after verifying workspa
   await expect(GET()).rejects.toThrow("Sign in required");
   expect(mocks.blob).not.toHaveBeenCalled();
 
-  mocks.blob.mockResolvedValueOnce({ statusCode: 200, stream: new Response("apk").body });
+  mocks.blob.mockResolvedValueOnce({
+    statusCode: 200,
+    stream: new Response("apk").body,
+    blob: { size: 3 },
+  });
   const result = await GET();
   expect(mocks.blob).toHaveBeenCalledWith(filename, { access: "private" });
   expect(result.status).toBe(200);
-  expect(result.headers.get("Content-Disposition")).toBe(`attachment; filename="${filename}"`);
-  expect(result.headers.get("Cache-Control")).toBe("private, no-store");
+  expect(result.headers.get("Content-Disposition")).toBe(
+    `attachment; filename="${filename}"`
+  );
+  expect(result.headers.get("Cache-Control")).toBe("private, no-store, no-transform");
+  expect(result.headers.get("Content-Length")).toBe("3");
   expect(await result.text()).toBe("apk");
+});
+
+it("rejects a private APK whose byte length cannot be verified", async () => {
+  vi.stubEnv("FIELDTRACK_ANDROID_DOWNLOAD_ENABLED", "true");
+  vi.stubEnv("FIELDTRACK_ANDROID_APK_STORAGE", "vercel");
+  mocks.blob.mockResolvedValueOnce({ statusCode: 200, blob: { size: 0 } });
+  expect((await GET()).status).toBe(503);
 });

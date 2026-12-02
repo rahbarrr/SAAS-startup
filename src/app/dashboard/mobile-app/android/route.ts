@@ -27,9 +27,12 @@ export async function GET() {
     try {
       const file = await get(filename, { access: "private" });
       if (file?.statusCode !== 200) return unavailable();
+      const size = file.blob.size;
+      if (!Number.isSafeInteger(size) || size <= 0) return unavailable();
       return new Response(file.stream, {
         headers: {
-          "Cache-Control": "private, no-store",
+          "Cache-Control": "private, no-store, no-transform",
+          "Content-Length": String(size),
           "Content-Disposition": `attachment; filename="${filename}"`,
           "Content-Type": "application/vnd.android.package-archive",
           "X-Content-Type-Options": "nosniff",
