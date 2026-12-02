@@ -69,6 +69,25 @@ describe("Phase 6: Production Security, Cron Authentication, and Health Probes",
     }
   });
 
+  it("reports mobile and web push configuration separately without returning credentials", async () => {
+    try {
+      vi.stubEnv("NEXT_PUBLIC_VAPID_PUBLIC_KEY", "");
+      vi.stubEnv("VAPID_PRIVATE_KEY", "");
+      vi.stubEnv("EXPO_PUSH_ACCESS_TOKEN", "  ");
+      let payload = await (await healthGet()).json();
+      expect(payload.services.pushNotifications.configured).toBe(false);
+      expect(payload.services.mobilePushNotifications.configured).toBe(false);
+
+      vi.stubEnv("EXPO_PUSH_ACCESS_TOKEN", "synthetic-expo-credential");
+      payload = await (await healthGet()).json();
+      expect(payload.services.pushNotifications.configured).toBe(false);
+      expect(payload.services.mobilePushNotifications.configured).toBe(true);
+      expect(JSON.stringify(payload)).not.toContain("synthetic-expo-credential");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("operational /api/health probe returns 200 with service status and zero leaked secrets", async () => {
     const response = await healthGet();
     expect(response.status).toBe(200);

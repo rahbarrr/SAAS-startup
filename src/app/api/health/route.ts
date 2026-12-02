@@ -28,6 +28,9 @@ export interface HealthCheckResponse {
     pushNotifications: {
       configured: boolean;
     };
+    mobilePushNotifications: {
+      configured: boolean;
+    };
     emailDelivery: {
       configured: boolean;
       mode: "disabled" | "sandbox" | "external";
@@ -78,7 +81,8 @@ export async function GET(request?: Request): Promise<NextResponse<HealthCheckRe
 
   const routingProvider = resolveRouteDistanceProvider().providerName;
   const isPushConfigured = Boolean(
-    process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY
+    process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim() &&
+    process.env.VAPID_PRIVATE_KEY?.trim()
   );
   const emailProvider =
     process.env.INVITATION_EMAIL_PROVIDER?.trim().toLowerCase() || "mailtrap";
@@ -117,6 +121,9 @@ export async function GET(request?: Request): Promise<NextResponse<HealthCheckRe
       },
       pushNotifications: {
         configured: isPushConfigured,
+      },
+      mobilePushNotifications: {
+        configured: Boolean(process.env.EXPO_PUSH_ACCESS_TOKEN?.trim()),
       },
       emailDelivery: {
         configured: isEmailConfigured,
