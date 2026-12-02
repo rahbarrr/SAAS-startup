@@ -1,0 +1,80 @@
+.map {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  background: var(--bg-subtle);
+}
+.notice {
+  padding: 0.5rem 0.75rem;
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+}
+.marker {
+  background: #216a85;
+  border: 2px solid white;
+  border-radius: 50% 50% 50% 0;
+  box-shadow: 0 1px 4px #0008;
+  transform-origin: center;
+}
+.marker::after {
+  content: "";
+  position: absolute;
+  inset: 6px;
+  border-radius: 50%;
+  background: white;
+}
+.picker {
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+}
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border-top: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+}
+.coordinates {
+  display: inline-flex;
+  gap: 0.35rem;
+  align-items: center;
+}
+.searchLabel {
+  display: block;
+  font-weight: 600;
+  margin-bottom: 0.25rem;
+}
+.searchInput {
+  width: 100%;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+}
+.suggestions {
+  list-style: none;
+  margin: 0.25rem 0 0;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+}
+.suggestions button {
+  width: 100%;
+  padding: 0.5rem 0.75rem;
+  text-align: left;
+}
+.suggestions button:hover,
+.suggestions button:focus-visible {
+  background: var(--bg-subtle);
+}
+
+.map:global(.leaflet-container) {
+  background: var(--bg-subtle);
+}

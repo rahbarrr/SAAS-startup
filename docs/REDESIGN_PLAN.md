@@ -121,3 +121,11 @@ See the [V3 acceptance report](redesign-evidence/v3/Acceptance-Report.md) for co
 The independent review conditionally approved the V3 design for staging. This pass retained that design direction, refined wide-screen use, row links, mobile navigation clearance, native notifications and operational formatting, and added attributable journey events. The disposable Supabase test verified owner reports and a separate destination arrival from strict check-in. The report now counts anomalous durations and leaves unsupported averages empty.
 
 The [release candidate report](redesign-evidence/rc/Release-Candidate.md) and [staging and physical-device runbook](redesign-evidence/rc/Staging-and-Android.md) record current verification, staging configuration, APK instructions and rollback. Hosted staging, Android callback delivery on a phone, exhaustive action and screen-reader coverage, iOS runtime and Stripe sandbox are open.
+
+## Store location picker reliability — December 2, 2026
+
+Store create and edit now use Leaflet with attributed OpenStreetMap tiles when Google Maps is unconfigured or fails to load, authenticate, authorize, or render. Known billing and API errors have specific messages. When Google reports only a generic authorization failure, the picker shows the possible causes without guessing. Google Places can still fill the address and coordinates when available. New stores default to India and accept international country codes and coordinates.
+
+Manual coordinates and either map update the same form values. The store API persists those values, and the existing server-side visit checks continue to use the stored coordinates and configured radius. This change adds no migration, tracking, or paid provider. OpenStreetMap tiles are best-effort, so manual coordinate entry remains available when imagery is blocked.
+
+Playwright against disposable Supabase verified late Google authorization failure, billing and Places denial, international autocomplete, live tile rendering, pin selection and drag, and manual create and edit with both map providers blocked. An employee visit assigned to the newly saved store rejected an outside reading and verified a reading at the saved center.

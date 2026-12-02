@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { DEFAULT_STORE_COUNTRY } from "@/modules/stores/domain";
 import { type FormEvent, type ReactNode, useMemo, useState } from "react";
 import { GoalRingCard } from "@/components/ui/GoalRingCard";
 import { EmptyState, ErrorState } from "@/components/ui/States";
@@ -58,7 +59,7 @@ export function StoresDirectoryClient({
   const [city, setCity] = useState("");
   const [stateProvince, setStateProvince] = useState("");
   const [postalCode, setPostalCode] = useState("");
-  const [countryCode, setCountryCode] = useState("US");
+  const [countryCode, setCountryCode] = useState(DEFAULT_STORE_COUNTRY);
   const [latitude, setLatitude] = useState("");
   const [longitude, setLongitude] = useState("");
   const [placesSearch, setPlacesSearch] = useState("");
@@ -92,9 +93,9 @@ export function StoresDirectoryClient({
       return;
     }
 
-    const cleanCountry = countryCode.trim().toUpperCase() || "US";
+    const cleanCountry = countryCode.trim().toUpperCase() || DEFAULT_STORE_COUNTRY;
     if (!/^[A-Z]{2}$/.test(cleanCountry)) {
-      setError("Country code must be a 2-letter ISO code (e.g. US, CA, GB).");
+      setError("Country code must be a 2-letter ISO code (e.g. IN, US, GB).");
       return;
     }
 
@@ -167,7 +168,7 @@ export function StoresDirectoryClient({
       setCity("");
       setStateProvince("");
       setPostalCode("");
-      setCountryCode("US");
+      setCountryCode(DEFAULT_STORE_COUNTRY);
       setLatitude("");
       setLongitude("");
       setPlacesSearch("");
@@ -334,12 +335,6 @@ export function StoresDirectoryClient({
             style={{ display: "flex", flexDirection: "column", gap: "1rem" }}
           >
             <div>
-              <label
-                htmlFor="places-search"
-                style={{ display: "block", fontWeight: 600, marginBottom: "0.25rem" }}
-              >
-                Search Address via Google Places
-              </label>
               <PlacesAutocompleteInput
                 id="places-search"
                 value={placesSearch}
@@ -418,7 +413,7 @@ export function StoresDirectoryClient({
                   required
                   value={addressLine1}
                   onChange={(e) => setAddressLine1(e.target.value)}
-                  placeholder="e.g. 100 Main St"
+                  placeholder="e.g. 12 MG Road"
                   style={{
                     width: "100%",
                     padding: "0.5rem 0.75rem",
@@ -514,7 +509,7 @@ export function StoresDirectoryClient({
                   maxLength={2}
                   value={countryCode}
                   onChange={(e) => setCountryCode(e.target.value.toUpperCase())}
-                  placeholder="US"
+                  placeholder={DEFAULT_STORE_COUNTRY}
                   style={{
                     width: "100%",
                     padding: "0.5rem 0.75rem",
@@ -526,11 +521,9 @@ export function StoresDirectoryClient({
             </div>
 
             <div>
-              <label
-                style={{ display: "block", fontWeight: 600, marginBottom: "0.25rem" }}
-              >
+              <p style={{ fontWeight: 600, margin: "0 0 0.25rem" }}>
                 Interactive Location Picker
-              </label>
+              </p>
               <LocationPickerMap
                 latitude={
                   latitude.trim() && !Number.isNaN(Number(latitude))
@@ -565,9 +558,10 @@ export function StoresDirectoryClient({
                 <input
                   id="store-lat"
                   type="text"
+                  inputMode="decimal"
                   value={latitude}
                   onChange={(e) => setLatitude(e.target.value)}
-                  placeholder="e.g. 41.8837"
+                  placeholder="e.g. 28.6139"
                   style={{
                     width: "100%",
                     padding: "0.5rem 0.75rem",
@@ -587,9 +581,10 @@ export function StoresDirectoryClient({
                 <input
                   id="store-lng"
                   type="text"
+                  inputMode="decimal"
                   value={longitude}
                   onChange={(e) => setLongitude(e.target.value)}
-                  placeholder="e.g. -87.6324"
+                  placeholder="e.g. 77.2090"
                   style={{
                     width: "100%",
                     padding: "0.5rem 0.75rem",

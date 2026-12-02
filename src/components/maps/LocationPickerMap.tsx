@@ -1,173 +1,215 @@
 "use client";
 
-import { type ReactNode, useEffect, useRef } from "react";
+import dynamic from "next/dynamic";
+import { useEffect, useRef, type ReactNode } from "react";
 import { MapPin } from "lucide-react";
-import { MapsUnavailableNotice } from "./MapsUnavailableNotice";
-import { useGoogleMaps } from "./useGoogleMaps";
+import {
+  coordinatesFromMap,
+  INDIA_CENTER,
+  PINNED_ZOOM,
+  validPickerCoordinates,
+  type PickerCoordinates,
+} from "./pickerCoordinates";
+import { reportGoogleMapsFailure, useGoogleMaps } from "./useGoogleMaps";
+import styles from "./LocationPickerMap.module.css";
+
+const LeafletLocationPicker = dynamic(() => import("./LeafletLocationPicker"), {
+  ssr: false,
+  loading: () => (
+    <p className={styles.notice} role="status">
+      Loading OpenStreetMap…
+    </p>
+  ),
+});
 
 export interface LocationPickerMapProps {
   latitude: number | null;
   longitude: number | null;
-  onChange: (coords: { latitude: number; longitude: number } | null) => void;
+  onChange: (coords: PickerCoordinates | null) => void;
   height?: string;
   zoom?: number;
+  readOnly?: boolean;
 }
 
-const DEFAULT_CENTER = { lat: 39.8283, lng: -98.5795 }; // Center of US
-const DEFAULT_ZOOM = 4;
-const PINNED_ZOOM = 15;
+export interface PickerMapProps {
+  coords: PickerCoordinates | null;
+  onChange: LocationPickerMapProps["onChange"];
+  height: string;
+  zoom: number;
+  readOnly: boolean;
+}
 
-/**
- * Interactive map component for selecting and fine-tuning store coordinates.
- * Supports map clicks and marker dragging. Gracefully degrades when unconfigured.
- */
+function GoogleLocationPicker({
+  coords,
+  onChange,
+  height,
+  zoom,
+  readOnly,
+  google,
+}: PickerMapProps & { google: typeof globalThis.google }) {
+  const container = useRef<HTMLDivElement>(null);
+  const map = useRef<google.maps.Map>(null);
+  const marker = useRef<google.maps.Marker>(null);
+  const latest = useRef({ coords, onChange, readOnly });
+
+  useEffect(() => {
+    latest.current = { coords, onChange, readOnly };
+  }, [coords, onChange, readOnly]);
+
+  useEffect(() => {
+    const element = container.current;
+    if (!element) return;
+    let observer: MutationObserver | undefined;
+    let timeout: number | undefined;
+    try {
+      const initial = latest.current.coords;
+      observer = new MutationObserver(() => {
+        if (element.querySelector(".gm-err-container")) reportGoogleMapsFailure();
+      });
+      observer.observe(element, { childList: true, subtree: true });
+
+      const view = new google.maps.Map(element, {
+        center: initial
+          ? { lat: initial.latitude, lng: initial.longitude }
+          : INDIA_CENTER,
+        zoom: initial ? PINNED_ZOOM : zoom,
+        mapTypeControl: false,
+        streetViewControl: false,
+        fullscreenControl: false,
+        gestureHandling: "cooperative",
+      });
+      map.current = view;
+      timeout = window.setTimeout(reportGoogleMapsFailure, 12000);
+      google.maps.event.addListenerOnce(view, "tilesloaded", () =>
+        window.clearTimeout(timeout)
+      );
+      view.addListener("click", ({ latLng }: google.maps.MapMouseEvent) => {
+        if (latLng && !latest.current.readOnly) {
+          latest.current.onChange(coordinatesFromMap(latLng.lat(), latLng.lng()));
+        }
+      });
+    } catch (error) {
+      reportGoogleMapsFailure(error);
+    }
+
+    return () => {
+      observer?.disconnect();
+      window.clearTimeout(timeout);
+      if (map.current) google.maps.event.clearInstanceListeners(map.current);
+      if (marker.current) {
+        google.maps.event.clearInstanceListeners(marker.current);
+        marker.current.setMap(null);
+      }
+      marker.current = null;
+      map.current = null;
+    };
+  }, [google, zoom]);
+
+  useEffect(() => {
+    const view = map.current;
+    if (!view) return;
+    try {
+      if (!coords) {
+        if (marker.current) {
+          google.maps.event.clearInstanceListeners(marker.current);
+          marker.current.setMap(null);
+          marker.current = null;
+        }
+        return;
+      }
+      const position = { lat: coords.latitude, lng: coords.longitude };
+      if (!marker.current) {
+        const pin = new google.maps.Marker({
+          position,
+          map: view,
+          draggable: !readOnly,
+          title: "Store location",
+        });
+        pin.addListener("dragend", () => {
+          const point = pin.getPosition();
+          if (point && !latest.current.readOnly) {
+            latest.current.onChange(coordinatesFromMap(point.lat(), point.lng()));
+          }
+        });
+        marker.current = pin;
+        view.setZoom(Math.max(PINNED_ZOOM, view.getZoom() ?? 0));
+      } else {
+        marker.current.setPosition(position);
+      }
+      view.setCenter(position);
+    } catch (error) {
+      reportGoogleMapsFailure(error);
+    }
+  }, [coords, google, readOnly]);
+
+  return (
+    <div
+      className={styles.map}
+      ref={container}
+      style={{ height }}
+      role="region"
+      aria-label="Google Maps location picker"
+    />
+  );
+}
+
 export function LocationPickerMap({
   latitude,
   longitude,
   onChange,
   height = "260px",
-  zoom = DEFAULT_ZOOM,
+  zoom = 5,
+  readOnly = false,
 }: LocationPickerMapProps): ReactNode {
   const { status, error, google } = useGoogleMaps();
-  const mapContainerRef = useRef<HTMLDivElement>(null);
-  const mapInstanceRef = useRef<google.maps.Map | null>(null);
-  const markerInstanceRef = useRef<google.maps.Marker | null>(null);
-
-  const hasCoords = latitude !== null && longitude !== null;
-
-  // Initialize or update map instance
-  useEffect(() => {
-    if (status !== "ready" || !google || !mapContainerRef.current) return;
-
-    const initialCenter = hasCoords ? { lat: latitude, lng: longitude } : DEFAULT_CENTER;
-    const initialZoom = hasCoords ? PINNED_ZOOM : zoom;
-
-    if (!mapInstanceRef.current) {
-      const map = new google.maps.Map(mapContainerRef.current, {
-        center: initialCenter,
-        zoom: initialZoom,
-        mapTypeControl: false,
-        streetViewControl: false,
-        fullscreenControl: false,
-      });
-
-      // Map click moves pin
-      map.addListener("click", (e: google.maps.MapMouseEvent) => {
-        if (!e.latLng) return;
-        const lat = Number(e.latLng.lat().toFixed(6));
-        const lng = Number(e.latLng.lng().toFixed(6));
-        onChange({ latitude: lat, longitude: lng });
-      });
-
-      mapInstanceRef.current = map;
-    }
-
-    const map = mapInstanceRef.current;
-
-    // Manage Marker
-    if (hasCoords) {
-      const pos = { lat: latitude, lng: longitude };
-      if (!markerInstanceRef.current) {
-        const marker = new google.maps.Marker({
-          position: pos,
-          map,
-          draggable: true,
-          title: "Store Location (Drag to adjust)",
-        });
-
-        marker.addListener("dragend", () => {
-          const markerPos = marker.getPosition();
-          if (markerPos) {
-            const lat = Number(markerPos.lat().toFixed(6));
-            const lng = Number(markerPos.lng().toFixed(6));
-            onChange({ latitude: lat, longitude: lng });
-          }
-        });
-
-        markerInstanceRef.current = marker;
-      } else {
-        markerInstanceRef.current.setPosition(pos);
-        markerInstanceRef.current.setMap(map);
-      }
-      map.panTo(pos);
-    } else {
-      if (markerInstanceRef.current) {
-        markerInstanceRef.current.setMap(null);
-        markerInstanceRef.current = null;
-      }
-    }
-  }, [status, google, hasCoords, latitude, longitude, onChange, zoom]);
-
-  if (status !== "ready") {
-    return (
-      <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-        <MapsUnavailableNotice
-          status={status}
-          errorMessage={error}
-          featureName="Interactive location picker map"
-        />
-      </div>
-    );
-  }
+  const coords = validPickerCoordinates(latitude, longitude);
+  const props = { coords, onChange, height, zoom, readOnly };
 
   return (
-    <div
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        gap: "0.5rem",
-        borderRadius: "var(--radius-md)",
-        border: "1px solid var(--border-strong)",
-        overflow: "hidden",
-        backgroundColor: "var(--bg-surface)",
-      }}
-    >
-      <div
-        ref={mapContainerRef}
-        style={{
-          width: "100%",
-          height,
-          backgroundColor: "#e5e7eb",
-        }}
-      />
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          padding: "0.5rem 0.75rem",
-          backgroundColor: "var(--bg-subtle, #f8fafc)",
-          borderTop: "1px solid var(--border-subtle, #e2e8f0)",
-          fontSize: "0.8125rem",
-        }}
-      >
-        <div>
-          {hasCoords ? (
-            <span style={{ color: "var(--color-success-text, #166534)", display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
-              <MapPin size={14} className="shrink-0" aria-hidden="true" />
-              <span>
-                <strong>Selected Coordinates:</strong> {latitude.toFixed(6)},{" "}
-                {longitude.toFixed(6)}
-              </span>
+    <div className={styles.picker}>
+      {status === "loading" ? (
+        <p className={styles.notice} role="status">
+          Loading location map…
+        </p>
+      ) : google ? (
+        <GoogleLocationPicker {...props} google={google} />
+      ) : (
+        <>
+          <p className={styles.notice} role="status">
+            {error ? `${error} Using OpenStreetMap.` : "Map provided by OpenStreetMap."}
+          </p>
+          <LeafletLocationPicker {...props} />
+        </>
+      )}
+      <div className={styles.footer}>
+        <span className={styles.coordinates}>
+          <MapPin size={14} className="shrink-0" aria-hidden="true" />
+          {coords ? (
+            <span>
+              <strong>Selected coordinates</strong> {coords.latitude.toFixed(6)},{" "}
+              {coords.longitude.toFixed(6)}
             </span>
           ) : (
-            <span style={{ color: "var(--text-muted, #64748b)", display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
-              <MapPin size={14} className="shrink-0" aria-hidden="true" />
-              <span><em>Click map or search place above to set pin location</em></span>
+            <span>
+              {readOnly
+                ? "No coordinates saved."
+                : "Tap the map or enter coordinates below."}
             </span>
           )}
-        </div>
-        {hasCoords ? (
+        </span>
+        {coords && !readOnly ? (
           <button
             type="button"
             onClick={() => onChange(null)}
             className="btn btn-secondary"
-            style={{ fontSize: "0.75rem", padding: "0.2rem 0.5rem" }}
           >
-            Clear Pin
+            Clear pin
           </button>
         ) : null}
       </div>
+      {!readOnly && coords ? (
+        <p className={styles.notice}>Drag the pin or edit the coordinates below.</p>
+      ) : null}
     </div>
   );
 }
