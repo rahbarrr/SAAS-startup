@@ -58,6 +58,19 @@ describe("PostgreSQL Schema, Migrations, RLS Policies, and Workflow Triggers", (
       $$;
 
       grant execute on function auth.uid() to public, authenticated;
+
+      -- Supply the Storage relations Supabase creates before application migrations.
+      create schema storage;
+      create table storage.buckets (
+        id text primary key, name text not null, public boolean not null default false,
+        file_size_limit bigint, allowed_mime_types text[]
+      );
+      create table storage.objects (bucket_id text, name text);
+      alter table storage.objects enable row level security;
+
+      -- Model platform defaults before migrations so their explicit revokes survive.
+      alter default privileges in schema public
+        grant select, insert, update, delete on tables to authenticated;
     `);
 
     // 2. Apply all versioned migrations in chronological order
@@ -74,11 +87,6 @@ describe("PostgreSQL Schema, Migrations, RLS Policies, and Workflow Triggers", (
       path.resolve(process.cwd(), "supabase/seed.sql"),
       "utf8"
     );
-
-    // Grant table-level privileges to `authenticated` so RLS policies govern row access
-    await db.exec(`
-      grant select, insert, update, delete on all tables in schema public to authenticated;
-    `);
 
     // 3. Load local development seed data
     await db.exec(seedSql);
