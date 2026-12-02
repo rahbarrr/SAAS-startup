@@ -136,3 +136,4 @@ See the [release candidate report](redesign-evidence/rc/Release-Candidate.md).
 - [x] Verify international address selection and coordinate handling.
 - [x] Create and edit a store with both map providers blocked at 320 px in dark mode.
 - [x] Verify an outside reading is rejected and a reading at the new store center is accepted by the server in disposable Supabase.
+- [x] Reproduce the late Google billing overlay without an authentication callback and verify that Leaflet replaces it.

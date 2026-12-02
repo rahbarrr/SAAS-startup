@@ -64,7 +64,14 @@ function GoogleLocationPicker({
     try {
       const initial = latest.current.coords;
       observer = new MutationObserver(() => {
-        if (element.querySelector(".gm-err-container")) reportGoogleMapsFailure();
+        // Google's billing dialog can appear after tiles load without gm_authFailure.
+        if (
+          element.querySelector(
+            '.gm-err-container, a[href="http://g.co/dev/maps-no-account"], a[href="https://g.co/dev/maps-no-account"]'
+          )
+        ) {
+          reportGoogleMapsFailure("AUTH_CALLBACK");
+        }
       });
       observer.observe(element, { childList: true, subtree: true });
 

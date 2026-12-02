@@ -129,3 +129,5 @@ Store create and edit now use Leaflet with attributed OpenStreetMap tiles when G
 Manual coordinates and either map update the same form values. The store API persists those values, and the existing server-side visit checks continue to use the stored coordinates and configured radius. This change adds no migration, tracking, or paid provider. OpenStreetMap tiles are best-effort, so manual coordinate entry remains available when imagery is blocked.
 
 Playwright against disposable Supabase verified late Google authorization failure, billing and Places denial, international autocomplete, live tile rendering, pin selection and drag, and manual create and edit with both map providers blocked. An employee visit assigned to the newly saved store rejected an outside reading and verified a reading at the saved center.
+
+The first production smoke test exposed a separate Google billing overlay that appeared after tiles loaded without calling the authentication handler. The follow-up recognizes this overlay by the provider’s diagnostic link. A browser regression fixture reproduced the late overlay and verified that Leaflet replaced it.
