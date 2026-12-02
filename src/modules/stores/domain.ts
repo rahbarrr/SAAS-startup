@@ -1,3 +1,5 @@
+export const DEFAULT_STORE_COUNTRY = "IN";
+
 export interface Store {
   id: string;
   orgId: string;

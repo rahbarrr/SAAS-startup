@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { DEFAULT_STORE_COUNTRY } from "@/modules/stores/domain";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { ErrorState } from "@/components/ui/States";
 import {
@@ -30,7 +31,9 @@ export function StoreDetailClient({
   const [city, setCity] = useState(store.city);
   const [stateProvince, setStateProvince] = useState(store.stateProvince ?? "");
   const [postalCode, setPostalCode] = useState(store.postalCode ?? "");
-  const [countryCode, setCountryCode] = useState(store.countryCode || "US");
+  const [countryCode, setCountryCode] = useState(
+    store.countryCode || DEFAULT_STORE_COUNTRY
+  );
   const [latitude, setLatitude] = useState(
     store.latitude !== null ? String(store.latitude) : ""
   );
@@ -68,9 +71,9 @@ export function StoreDetailClient({
       return;
     }
 
-    const cleanCountry = countryCode.trim().toUpperCase() || "US";
+    const cleanCountry = countryCode.trim().toUpperCase() || DEFAULT_STORE_COUNTRY;
     if (!/^[A-Z]{2}$/.test(cleanCountry)) {
-      setError("Country code must be a 2-letter ISO code (e.g. US, CA, GB).");
+      setError("Country code must be a 2-letter ISO code (e.g. IN, US, GB).");
       return;
     }
 
@@ -293,12 +296,6 @@ export function StoreDetailClient({
 
           {canWrite ? (
             <div>
-              <label
-                htmlFor="edit-places-search"
-                style={{ display: "block", fontWeight: 600, marginBottom: "0.25rem" }}
-              >
-                Search Address via Google Places
-              </label>
               <PlacesAutocompleteInput
                 id="edit-places-search"
                 value={placesSearch}
@@ -306,13 +303,6 @@ export function StoreDetailClient({
                 onPlaceSelect={handlePlaceSelect}
                 placeholder="Search and update address from Google Places…"
               />
-              <span
-                className="card-meta"
-                style={{ fontSize: "0.75rem", display: "block", marginTop: "0.25rem" }}
-              >
-                Selecting a place automatically updates name, address, country, and
-                coordinates.
-              </span>
             </div>
           ) : null}
 
@@ -473,7 +463,7 @@ export function StoreDetailClient({
                 disabled={!canWrite}
                 value={countryCode}
                 onChange={(e) => setCountryCode(e.target.value.toUpperCase())}
-                placeholder="US"
+                placeholder={DEFAULT_STORE_COUNTRY}
                 style={{
                   width: "100%",
                   padding: "0.5rem 0.75rem",
@@ -485,10 +475,11 @@ export function StoreDetailClient({
           </div>
 
           <div>
-            <label style={{ display: "block", fontWeight: 600, marginBottom: "0.25rem" }}>
+            <p style={{ fontWeight: 600, margin: "0 0 0.25rem" }}>
               Interactive Location Picker
-            </label>
+            </p>
             <LocationPickerMap
+              readOnly={!canWrite}
               latitude={
                 latitude.trim() && !Number.isNaN(Number(latitude))
                   ? Number(latitude)
@@ -523,6 +514,7 @@ export function StoreDetailClient({
               <input
                 id="edit-lat"
                 type="text"
+                inputMode="decimal"
                 disabled={!canWrite}
                 value={latitude}
                 onChange={(e) => setLatitude(e.target.value)}
@@ -545,6 +537,7 @@ export function StoreDetailClient({
               <input
                 id="edit-lng"
                 type="text"
+                inputMode="decimal"
                 disabled={!canWrite}
                 value={longitude}
                 onChange={(e) => setLongitude(e.target.value)}

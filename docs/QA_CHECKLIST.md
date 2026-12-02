@@ -128,3 +128,11 @@ See the [release matrix](redesign-evidence/RELEASE_MATRIX.md), [accessibility re
 - [ ] Run iOS simulator and Stripe sandbox workflows.
 
 See the [release candidate report](redesign-evidence/rc/Release-Candidate.md).
+
+## Store location picker reliability — December 2, 2026
+
+- [x] Verify Google billing, authentication, Places authorization and blocked-script fallback using browser fixtures.
+- [x] Verify live OpenStreetMap tiles and attribution, map click, marker drag and clear, and the India default.
+- [x] Verify international address selection and coordinate handling.
+- [x] Create and edit a store with both map providers blocked at 320 px in dark mode.
+- [x] Verify an outside reading is rejected and a reading at the new store center is accepted by the server in disposable Supabase.

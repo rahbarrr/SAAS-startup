@@ -1,3 +1,4 @@
+import { DEFAULT_STORE_COUNTRY } from "./domain";
 import { z } from "zod";
 import { cursorPaginationQuerySchema } from "@/lib/http/envelope";
 
@@ -61,7 +62,7 @@ export const createStoreInputSchema = z
       .trim()
       .toUpperCase()
       .regex(/^[A-Z]{2}$/, "Country code must be a 2-letter ISO code")
-      .default("US"),
+      .default(DEFAULT_STORE_COUNTRY),
     latitude: latitudeSchema.nullable().optional(),
     longitude: longitudeSchema.nullable().optional(),
   })

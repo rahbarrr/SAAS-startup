@@ -27,6 +27,17 @@ describe("Phase 10: Store Location Coordinates and Validation", () => {
     }
   });
 
+  it("defaults new stores to India when no country is supplied", () => {
+    const store = createStoreInputSchema.parse({
+      ...baseStore,
+      countryCode: undefined,
+      city: "New Delhi",
+      latitude: 28.6139,
+      longitude: 77.209,
+    });
+    expect(store.countryCode).toBe("IN");
+  });
+
   it("allows omitting both latitude and longitude (unresolved coordinates)", () => {
     const valid = createStoreInputSchema.safeParse({
       ...baseStore,
