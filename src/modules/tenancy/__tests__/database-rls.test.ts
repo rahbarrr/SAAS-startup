@@ -115,6 +115,67 @@ describe("PostgreSQL Schema, Migrations, RLS Policies, and Workflow Triggers", (
     }
   }
 
+  it("prevents duplicate store registrations inside one tenant", async () => {
+    const create = (
+      org: string,
+      name: string,
+      address: string,
+      lat: number,
+      lng: number
+    ) =>
+      db.query(
+        `insert into public.stores (organization_id, name, region, address_line1, city, country_code, latitude, longitude)
+         values ($1, $2, 'Delhi NCR', $3, 'New Delhi', 'IN', $4, $5)`,
+        [org, name, address, lat, lng]
+      );
+    try {
+      await runAsAuthenticatedUser(ALICE_ADMIN_ORG_A, () =>
+        create(ORG_A_ID, "Fixture Retail", "15 Test Road", 28.6139, 77.209)
+      );
+      await expect(
+        runAsAuthenticatedUser(ALICE_ADMIN_ORG_A, () =>
+          create(ORG_A_ID, "Fixture-Retail", "15 TEST ROAD.", 28.615, 77.209)
+        )
+      ).rejects.toThrow(/already registered/);
+      await expect(
+        runAsAuthenticatedUser(ALICE_ADMIN_ORG_A, () =>
+          create(ORG_A_ID, "Fixture Retail", "15 Test Rd", 28.61393, 77.209)
+        )
+      ).rejects.toThrow(/already registered/);
+      await runAsAuthenticatedUser(ALICE_ADMIN_ORG_A, () =>
+        create(ORG_A_ID, "Fixture Retail", "80 Other Road", 28.61, 77.23)
+      );
+      await runAsAuthenticatedUser(BRENDA_MANAGER_ORG_B, () =>
+        create(ORG_B_ID, "Fixture Retail", "15 Test Road", 28.6139, 77.209)
+      );
+    } finally {
+      await db.query(
+        "delete from public.stores where name = 'Fixture Retail' and address_line1 in ('15 Test Road', '80 Other Road')"
+      );
+    }
+  });
+
+  it("keeps the provider credit budget private and caps it across all users", async () => {
+    await expect(
+      runAsAuthenticatedUser(ALICE_ADMIN_ORG_A, () =>
+        db.query("select public.reserve_store_location_credit($1)", [ALICE_ADMIN_ORG_A])
+      )
+    ).rejects.toThrow(/permission denied/);
+    await db.exec("begin");
+    try {
+      await db.query(`insert into public.rate_limit_buckets (scope, subject_hash, window_start, hit_count)
+        values ('store_location', md5('day'), date_trunc('day', clock_timestamp(), 'UTC'), 2700)`);
+      await db.exec("set local role service_role");
+      const { rows } = await db.query<{ allowed: boolean }>(
+        "select public.reserve_store_location_credit($1) as allowed",
+        [BRENDA_MANAGER_ORG_B]
+      );
+      expect(rows[0]?.allowed).toBe(false);
+    } finally {
+      await db.exec("rollback");
+    }
+  });
+
   it("applies team visibility to every tracking read policy", async () => {
     const { rows } = await db.query<{ tablename: string; qual: string }>(`
       select tablename, qual from pg_policies

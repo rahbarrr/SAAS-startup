@@ -1,16 +1,14 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MapPin } from "lucide-react";
+import { requestStoreLocations } from "../stores/StoreNameLookup";
 import {
-  coordinatesFromMap,
-  INDIA_CENTER,
-  PINNED_ZOOM,
-  validPickerCoordinates,
-  type PickerCoordinates,
-} from "./pickerCoordinates";
-import { reportGoogleMapsFailure, useGoogleMaps } from "./useGoogleMaps";
+  DEFAULT_STORE_GEOFENCE_METRES,
+  type StoreLocation,
+} from "@/modules/stores/location";
+import { validPickerCoordinates, type PickerCoordinates } from "./pickerCoordinates";
 import styles from "./LocationPickerMap.module.css";
 
 const LeafletLocationPicker = dynamic(() => import("./LeafletLocationPicker"), {
@@ -21,143 +19,16 @@ const LeafletLocationPicker = dynamic(() => import("./LeafletLocationPicker"), {
     </p>
   ),
 });
-
-export interface LocationPickerMapProps {
-  latitude: number | null;
-  longitude: number | null;
-  onChange: (coords: PickerCoordinates | null) => void;
-  height?: string;
-  zoom?: number;
-  readOnly?: boolean;
-}
+const emptyResults: StoreLocation[] = [];
 
 export interface PickerMapProps {
   coords: PickerCoordinates | null;
-  onChange: LocationPickerMapProps["onChange"];
+  onChange: (coords: PickerCoordinates | null) => void;
   height: string;
   zoom: number;
   readOnly: boolean;
-}
-
-function GoogleLocationPicker({
-  coords,
-  onChange,
-  height,
-  zoom,
-  readOnly,
-  google,
-}: PickerMapProps & { google: typeof globalThis.google }) {
-  const container = useRef<HTMLDivElement>(null);
-  const map = useRef<google.maps.Map>(null);
-  const marker = useRef<google.maps.Marker>(null);
-  const latest = useRef({ coords, onChange, readOnly });
-
-  useEffect(() => {
-    latest.current = { coords, onChange, readOnly };
-  }, [coords, onChange, readOnly]);
-
-  useEffect(() => {
-    const element = container.current;
-    if (!element) return;
-    let observer: MutationObserver | undefined;
-    let timeout: number | undefined;
-    try {
-      const initial = latest.current.coords;
-      observer = new MutationObserver(() => {
-        // Google's billing dialog can appear after tiles load without gm_authFailure.
-        if (
-          element.querySelector(
-            '.gm-err-container, a[href="http://g.co/dev/maps-no-account"], a[href="https://g.co/dev/maps-no-account"]'
-          )
-        ) {
-          reportGoogleMapsFailure("AUTH_CALLBACK");
-        }
-      });
-      observer.observe(element, { childList: true, subtree: true });
-
-      const view = new google.maps.Map(element, {
-        center: initial
-          ? { lat: initial.latitude, lng: initial.longitude }
-          : INDIA_CENTER,
-        zoom: initial ? PINNED_ZOOM : zoom,
-        mapTypeControl: false,
-        streetViewControl: false,
-        fullscreenControl: false,
-        gestureHandling: "cooperative",
-      });
-      map.current = view;
-      timeout = window.setTimeout(reportGoogleMapsFailure, 12000);
-      google.maps.event.addListenerOnce(view, "tilesloaded", () =>
-        window.clearTimeout(timeout)
-      );
-      view.addListener("click", ({ latLng }: google.maps.MapMouseEvent) => {
-        if (latLng && !latest.current.readOnly) {
-          latest.current.onChange(coordinatesFromMap(latLng.lat(), latLng.lng()));
-        }
-      });
-    } catch (error) {
-      reportGoogleMapsFailure(error);
-    }
-
-    return () => {
-      observer?.disconnect();
-      window.clearTimeout(timeout);
-      if (map.current) google.maps.event.clearInstanceListeners(map.current);
-      if (marker.current) {
-        google.maps.event.clearInstanceListeners(marker.current);
-        marker.current.setMap(null);
-      }
-      marker.current = null;
-      map.current = null;
-    };
-  }, [google, zoom]);
-
-  useEffect(() => {
-    const view = map.current;
-    if (!view) return;
-    try {
-      if (!coords) {
-        if (marker.current) {
-          google.maps.event.clearInstanceListeners(marker.current);
-          marker.current.setMap(null);
-          marker.current = null;
-        }
-        return;
-      }
-      const position = { lat: coords.latitude, lng: coords.longitude };
-      if (!marker.current) {
-        const pin = new google.maps.Marker({
-          position,
-          map: view,
-          draggable: !readOnly,
-          title: "Store location",
-        });
-        pin.addListener("dragend", () => {
-          const point = pin.getPosition();
-          if (point && !latest.current.readOnly) {
-            latest.current.onChange(coordinatesFromMap(point.lat(), point.lng()));
-          }
-        });
-        marker.current = pin;
-        view.setZoom(Math.max(PINNED_ZOOM, view.getZoom() ?? 0));
-      } else {
-        marker.current.setPosition(position);
-      }
-      view.setCenter(position);
-    } catch (error) {
-      reportGoogleMapsFailure(error);
-    }
-  }, [coords, google, readOnly]);
-
-  return (
-    <div
-      className={styles.map}
-      ref={container}
-      style={{ height }}
-      role="region"
-      aria-label="Google Maps location picker"
-    />
-  );
+  results: StoreLocation[];
+  onSelect?: (place: StoreLocation) => void;
 }
 
 export function LocationPickerMap({
@@ -167,27 +38,100 @@ export function LocationPickerMap({
   height = "260px",
   zoom = 5,
   readOnly = false,
-}: LocationPickerMapProps): ReactNode {
-  const { status, error, google } = useGoogleMaps();
+  results = emptyResults,
+  onSelect,
+  orgId,
+  onAddress,
+  addressQuery,
+}: Pick<PickerMapProps, "onChange" | "onSelect"> &
+  Partial<Pick<PickerMapProps, "height" | "zoom" | "readOnly" | "results">> & {
+    latitude: number | null;
+    longitude: number | null;
+    orgId: string;
+    onAddress?: (address: StoreLocation) => void;
+    addressQuery?: { address: string; city: string; countryCode: string };
+  }) {
   const coords = validPickerCoordinates(latitude, longitude);
-  const props = { coords, onChange, height, zoom, readOnly };
+  const pending = useRef<AbortController>(null);
+  const [lastLookup, setLastLookup] = useState<{ pin: string; message: string }>();
+  const pin = JSON.stringify([latitude, longitude, orgId]);
+  const searchAddress = addressQuery?.address;
+  const searchCity = addressQuery?.city;
+  const searchCountry = addressQuery?.countryCode;
+  const addressKey = JSON.stringify([pin, searchAddress, searchCity, searchCountry]);
+  const lookupStatus =
+    lastLookup && [pin, addressKey].includes(lastLookup.pin) ? lastLookup.message : "";
+
+  useEffect(
+    () => () => pending.current?.abort(),
+    [latitude, longitude, orgId, searchAddress, searchCity, searchCountry]
+  );
+  async function geocodeAddress(query: NonNullable<typeof addressQuery>) {
+    pending.current?.abort();
+    const request = new AbortController();
+    pending.current = request;
+    setLastLookup({ pin: addressKey, message: "Finding address coordinates…" });
+    try {
+      const [result] = await requestStoreLocations(
+        orgId,
+        { action: "address", ...query },
+        request.signal
+      );
+      if (request.signal.aborted) return;
+      if (result) {
+        onChange({ latitude: result.latitude, longitude: result.longitude });
+      } else {
+        setLastLookup({
+          pin: addressKey,
+          message:
+            "No address found. Check the street and city or place the pin manually.",
+        });
+      }
+    } catch (error) {
+      if (!request.signal.aborted)
+        setLastLookup({
+          pin: addressKey,
+          message:
+            error instanceof Error
+              ? error.message
+              : "Could not find address coordinates.",
+        });
+    }
+  }
+
+  async function findAddress(point: PickerCoordinates) {
+    pending.current?.abort();
+    const request = new AbortController();
+    pending.current = request;
+    const setReverseStatus = (message: string) => setLastLookup({ pin, message });
+    setReverseStatus("Finding the nearest address…");
+    try {
+      const [result] = await requestStoreLocations(
+        orgId,
+        { action: "reverse", ...point },
+        request.signal
+      );
+      if (!request.signal.aborted) {
+        if (result) onAddress?.(result);
+        setReverseStatus(
+          result
+            ? "Nearest address filled in. Check it before saving."
+            : "No nearby address found. Enter the address manually."
+        );
+      }
+    } catch (error) {
+      if (!request.signal.aborted)
+        setReverseStatus(
+          error instanceof Error ? error.message : "Could not find an address."
+        );
+    }
+  }
 
   return (
     <div className={styles.picker}>
-      {status === "loading" ? (
-        <p className={styles.notice} role="status">
-          Loading location map…
-        </p>
-      ) : google ? (
-        <GoogleLocationPicker {...props} google={google} />
-      ) : (
-        <>
-          <p className={styles.notice} role="status">
-            {error ? `${error} Using OpenStreetMap.` : "Map provided by OpenStreetMap."}
-          </p>
-          <LeafletLocationPicker {...props} />
-        </>
-      )}
+      <LeafletLocationPicker
+        {...{ coords, onChange, height, zoom, readOnly, results, onSelect }}
+      />
       <div className={styles.footer}>
         <span className={styles.coordinates}>
           <MapPin size={14} className="shrink-0" aria-hidden="true" />
@@ -200,22 +144,55 @@ export function LocationPickerMap({
             <span>
               {readOnly
                 ? "No coordinates saved."
-                : "Tap the map or enter coordinates below."}
+                : "Select an outlet, tap the map or enter coordinates below."}
             </span>
           )}
         </span>
-        {coords && !readOnly ? (
-          <button
-            type="button"
-            onClick={() => onChange(null)}
-            className="btn btn-secondary"
-          >
-            Clear pin
-          </button>
+        {!readOnly ? (
+          <div className={styles.actions}>
+            {addressQuery ? (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => void geocodeAddress(addressQuery)}
+              >
+                Find pin from address
+              </button>
+            ) : null}
+            {coords ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void findAddress(coords)}
+                  className="btn btn-secondary"
+                >
+                  Find address at pin
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLastLookup(undefined);
+                    onChange(null);
+                  }}
+                  className="btn btn-secondary"
+                >
+                  Clear pin
+                </button>
+              </>
+            ) : null}
+          </div>
         ) : null}
       </div>
       {!readOnly && coords ? (
-        <p className={styles.notice}>Drag the pin or edit the coordinates below.</p>
+        <p className={styles.notice}>
+          Default geofence preview · {DEFAULT_STORE_GEOFENCE_METRES} m radius. Drag the
+          pin or edit the coordinates below.
+        </p>
+      ) : null}
+      {lookupStatus && !readOnly ? (
+        <p className={styles.notice} role="status">
+          {lookupStatus}
+        </p>
       ) : null}
     </div>
   );

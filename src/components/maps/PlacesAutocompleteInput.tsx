@@ -203,3 +203,13 @@ export function PlacesAutocompleteInput({
     </div>
   );
 }
+
+export function OptionalGooglePlaces(props: PlacesAutocompleteInputProps) {
+  const [opened, setOpened] = useState(false);
+  return (
+    <details onToggle={(event) => setOpened(event.currentTarget.open)}>
+      <summary>Optional Google address search</summary>
+      {opened ? <PlacesAutocompleteInput {...props} /> : null}
+    </details>
+  );
+}

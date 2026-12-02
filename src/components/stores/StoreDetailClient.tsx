@@ -7,8 +7,10 @@ import { ErrorState } from "@/components/ui/States";
 import {
   LocationPickerMap,
   type PlaceSelectionResult,
-  PlacesAutocompleteInput,
+  OptionalGooglePlaces,
 } from "@/components/maps";
+import { StoreNameLookup, useStoreNameLookup } from "./StoreNameLookup";
+import type { StoreLocation } from "@/modules/stores/location";
 import { createInFlightActionGuard } from "@/lib/ux/formatting-and-resilience";
 import type { Store } from "@/modules/stores/domain";
 
@@ -41,6 +43,7 @@ export function StoreDetailClient({
     store.longitude !== null ? String(store.longitude) : ""
   );
   const [placesSearch, setPlacesSearch] = useState("");
+  const lookup = useStoreNameLookup(activeOrgId, city, countryCode);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -48,8 +51,26 @@ export function StoreDetailClient({
 
   const [actionGuard] = useState(createInFlightActionGuard);
 
+  function applyAddress(place: StoreLocation, preserveMissing = false) {
+    if (place.address) setAddressLine1(place.address);
+    if (place.city) setCity(place.city);
+    if (!preserveMissing || place.state) setStateProvince(place.state);
+    if (!preserveMissing || place.postalCode) setPostalCode(place.postalCode);
+    if (/^[A-Z]{2}$/.test(place.countryCode)) setCountryCode(place.countryCode);
+  }
+
+  function selectOutlet(place: StoreLocation) {
+    lookup.setQuery("");
+    setName(place.name);
+    applyAddress(place);
+    setLatitude(place.latitude.toString());
+    setLongitude(place.longitude.toString());
+    setPlacesSearch("");
+  }
+
   function handlePlaceSelect(place: PlaceSelectionResult) {
-    if (place.name && (!name || name === "Store")) setName(place.name);
+    lookup.setQuery("");
+    if (place.name) setName(place.name);
     if (place.addressLine1) setAddressLine1(place.addressLine1);
     if (place.city) setCity(place.city);
     if (place.stateProvince) setStateProvince(place.stateProvince);
@@ -296,7 +317,7 @@ export function StoreDetailClient({
 
           {canWrite ? (
             <div>
-              <PlacesAutocompleteInput
+              <OptionalGooglePlaces
                 id="edit-places-search"
                 value={placesSearch}
                 onChange={setPlacesSearch}
@@ -306,28 +327,14 @@ export function StoreDetailClient({
             </div>
           ) : null}
 
-          <div>
-            <label
-              htmlFor="edit-name"
-              style={{ display: "block", fontWeight: 600, marginBottom: "0.25rem" }}
-            >
-              Store Name
-            </label>
-            <input
-              id="edit-name"
-              type="text"
-              required
-              disabled={!canWrite}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              style={{
-                width: "100%",
-                padding: "0.5rem 0.75rem",
-                borderRadius: "var(--radius-md)",
-                border: "1px solid var(--border-strong)",
-              }}
-            />
-          </div>
+          <StoreNameLookup
+            id="edit-name"
+            name={name}
+            setName={setName}
+            lookup={lookup}
+            select={selectOutlet}
+            disabled={!canWrite}
+          />
 
           <div className="card-grid">
             <div>
@@ -479,6 +486,20 @@ export function StoreDetailClient({
               Interactive Location Picker
             </p>
             <LocationPickerMap
+              orgId={activeOrgId}
+              results={lookup.results}
+              onSelect={selectOutlet}
+              onAddress={(place) => {
+                lookup.setQuery("");
+                applyAddress(place, true);
+              }}
+              addressQuery={
+                addressLine1.trim().length >= 3 &&
+                city.trim().length >= 2 &&
+                /^[A-Z]{2}$/.test(countryCode)
+                  ? { address: addressLine1, city, countryCode }
+                  : undefined
+              }
               readOnly={!canWrite}
               latitude={
                 latitude.trim() && !Number.isNaN(Number(latitude))

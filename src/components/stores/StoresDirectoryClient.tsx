@@ -8,8 +8,10 @@ import { EmptyState, ErrorState } from "@/components/ui/States";
 import {
   LocationPickerMap,
   type PlaceSelectionResult,
-  PlacesAutocompleteInput,
+  OptionalGooglePlaces,
 } from "@/components/maps";
+import { StoreNameLookup, useStoreNameLookup } from "./StoreNameLookup";
+import type { StoreLocation } from "@/modules/stores/location";
 import { createInFlightActionGuard } from "@/lib/ux/formatting-and-resilience";
 import type { Store } from "@/modules/stores/domain";
 
@@ -63,6 +65,7 @@ export function StoresDirectoryClient({
   const [latitude, setLatitude] = useState("");
   const [longitude, setLongitude] = useState("");
   const [placesSearch, setPlacesSearch] = useState("");
+  const lookup = useStoreNameLookup(activeOrgId, city, countryCode);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -70,8 +73,26 @@ export function StoresDirectoryClient({
 
   const [actionGuard] = useState(createInFlightActionGuard);
 
+  function applyAddress(place: StoreLocation, preserveMissing = false) {
+    if (place.address) setAddressLine1(place.address);
+    if (place.city) setCity(place.city);
+    if (!preserveMissing || place.state) setStateProvince(place.state);
+    if (!preserveMissing || place.postalCode) setPostalCode(place.postalCode);
+    if (/^[A-Z]{2}$/.test(place.countryCode)) setCountryCode(place.countryCode);
+  }
+
+  function selectOutlet(place: StoreLocation) {
+    lookup.setQuery("");
+    setName(place.name);
+    applyAddress(place);
+    setLatitude(place.latitude.toString());
+    setLongitude(place.longitude.toString());
+    setPlacesSearch("");
+  }
+
   function handlePlaceSelect(place: PlaceSelectionResult) {
-    if (place.name && (!name || name === "Store")) setName(place.name);
+    lookup.setQuery("");
+    if (place.name) setName(place.name);
     if (place.addressLine1) setAddressLine1(place.addressLine1);
     if (place.city) setCity(place.city);
     if (place.stateProvince) setStateProvince(place.stateProvince);
@@ -172,6 +193,8 @@ export function StoresDirectoryClient({
       setLatitude("");
       setLongitude("");
       setPlacesSearch("");
+      lookup.setQuery("");
+      lookup.setLocality("");
       setShowCreateForm(false);
       setConfirmation(`Store "${newStore.name}" successfully created.`);
     } catch (err) {
@@ -335,7 +358,7 @@ export function StoresDirectoryClient({
             style={{ display: "flex", flexDirection: "column", gap: "1rem" }}
           >
             <div>
-              <PlacesAutocompleteInput
+              <OptionalGooglePlaces
                 id="places-search"
                 value={placesSearch}
                 onChange={setPlacesSearch}
@@ -345,28 +368,13 @@ export function StoresDirectoryClient({
             </div>
 
             <div className="card-grid">
-              <div>
-                <label
-                  htmlFor="store-name"
-                  style={{ display: "block", fontWeight: 600, marginBottom: "0.25rem" }}
-                >
-                  Store Name *
-                </label>
-                <input
-                  id="store-name"
-                  type="text"
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g. Downtown Supercenter #101"
-                  style={{
-                    width: "100%",
-                    padding: "0.5rem 0.75rem",
-                    borderRadius: "var(--radius-md)",
-                    border: "1px solid var(--border-strong)",
-                  }}
-                />
-              </div>
+              <StoreNameLookup
+                id="store-name"
+                name={name}
+                setName={setName}
+                lookup={lookup}
+                select={selectOutlet}
+              />
 
               <div>
                 <label
@@ -429,7 +437,7 @@ export function StoresDirectoryClient({
                   required
                   value={city}
                   onChange={(e) => setCity(e.target.value)}
-                  placeholder="e.g. Chicago"
+                  placeholder="e.g. Mumbai"
                   style={{
                     width: "100%",
                     padding: "0.5rem 0.75rem",
@@ -456,7 +464,7 @@ export function StoresDirectoryClient({
                   type="text"
                   value={stateProvince}
                   onChange={(e) => setStateProvince(e.target.value)}
-                  placeholder="e.g. IL"
+                  placeholder="e.g. Maharashtra"
                   style={{
                     width: "100%",
                     padding: "0.5rem 0.75rem",
@@ -478,7 +486,7 @@ export function StoresDirectoryClient({
                   type="text"
                   value={postalCode}
                   onChange={(e) => setPostalCode(e.target.value)}
-                  placeholder="e.g. 60601"
+                  placeholder="e.g. 400001"
                   style={{
                     width: "100%",
                     padding: "0.5rem 0.75rem",
@@ -518,6 +526,20 @@ export function StoresDirectoryClient({
                 Interactive Location Picker
               </p>
               <LocationPickerMap
+                orgId={activeOrgId}
+                results={lookup.results}
+                onSelect={selectOutlet}
+                onAddress={(place) => {
+                  lookup.setQuery("");
+                  applyAddress(place, true);
+                }}
+                addressQuery={
+                  addressLine1.trim().length >= 3 &&
+                  city.trim().length >= 2 &&
+                  /^[A-Z]{2}$/.test(countryCode)
+                    ? { address: addressLine1, city, countryCode }
+                    : undefined
+                }
                 latitude={
                   latitude.trim() && !Number.isNaN(Number(latitude))
                     ? Number(latitude)
@@ -594,7 +616,10 @@ export function StoresDirectoryClient({
               </button>
               <button
                 type="button"
-                onClick={() => setShowCreateForm(false)}
+                onClick={() => {
+                  lookup.setQuery("");
+                  setShowCreateForm(false);
+                }}
                 className="btn btn-secondary"
               >
                 Cancel

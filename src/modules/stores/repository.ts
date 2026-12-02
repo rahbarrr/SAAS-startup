@@ -168,6 +168,9 @@ export class SupabaseStoresRepository implements StoresRepository {
       .single<DbStoreRow>();
 
     if (error) {
+      if (error.code === "23505" && error.message.includes("already registered")) {
+        throw new AppError("CONFLICT", error.message, 409);
+      }
       const msg = error.message ?? "";
       if (msg.includes("Organization subscription is inactive or expired")) {
         throw new AppError("BILLING_SUBSCRIPTION_INACTIVE", msg, 402);
@@ -210,6 +213,9 @@ export class SupabaseStoresRepository implements StoresRepository {
       .maybeSingle<DbStoreRow>();
 
     if (error) {
+      if (error.code === "23505" && error.message.includes("already registered")) {
+        throw new AppError("CONFLICT", error.message, 409);
+      }
       throwIfBillingEntitlementError(error);
       throw new AppError("INTERNAL_ERROR", "Failed to update store", 500);
     }
