@@ -13,7 +13,7 @@ interface Ticket {
 }
 
 export async function notifyTripOwnerOfDecision(orgId: string, userId: string) {
-  const accessToken = process.env.EXPO_PUSH_ACCESS_TOKEN;
+  const accessToken = process.env.EXPO_PUSH_ACCESS_TOKEN?.trim();
   if (!accessToken) return;
 
   try {

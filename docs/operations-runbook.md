@@ -50,8 +50,11 @@ active workspace before streaming the signed Android APK from the private
 `fieldtrack-mobile-releases` Vercel Blob store. The store is connected to the
 production project through Vercel's short-lived project identity.
 
-The current build is `FieldTrack-Android-bca691e-release.apk`. Its SHA-256 is
-`88a7093d43a2a8ecce415f46e6304f7c56bda7ec1ab56594135fff9179199a51`.
+The V3 release file is `FieldTrack-Android-121d857-release.apk`. Its SHA-256 is
+`7248f4a7e0de43b59cdcdb5f5bf208c9288d1952d2b851632f2c6579923df280`.
+The V3 and previous builds share the `com.fieldtrack.mobile` package, Android
+version code 1, supported ABIs, and the production signer. An in-place emulator
+install over the previous build preserved the package installation and launched V3.
 
 1. Build with the existing FieldTrack Android release key. Verify the APK
    signature and start the app on a clean Android device or emulator.
@@ -67,7 +70,7 @@ The current build is `FieldTrack-Android-bca691e-release.apk`. Its SHA-256 is
 
 To roll back, set `FIELDTRACK_ANDROID_APK_FILENAME` to a verified previous build
 in the same store and redeploy. The previous signed build is
-`FieldTrack-Android-9180380-release.apk`. To pause the download, set
+`FieldTrack-Android-bca691e-release.apk`. To pause the download, set
 `FIELDTRACK_ANDROID_DOWNLOAD_ENABLED=false` and redeploy. The original test
 APK remains in Supabase Storage. Users moving from that APK to the release
 must sync pending work before uninstalling the test app because the signing
@@ -77,3 +80,27 @@ For iPhone distribution, first configure Apple Developer signing for
 `com.fieldtrack.mobile`. Build and publish through TestFlight, then set
 `FIELDTRACK_IOS_TESTFLIGHT_URL` to the verified Apple invitation link and
 redeploy `main`.
+
+## 5. Verify notifications before enabling a provider
+
+The [production health endpoint](https://saas-startup1.vercel.app/api/health)
+reports invitation email, digest email, scheduler authentication, VAPID keys
+and Expo access-token configuration separately. A configured value indicates
+credential presence. Confirm actual delivery with an authorized test recipient
+before enabling delivery to a wider audience.
+
+- **In-app** uses the signed-in workspace inbox and read state.
+- **Android remote push** requires Firebase configuration for
+  `com.fieldtrack.mobile`, matching FCM v1 credentials registered with the
+  Expo project, a server-only `EXPO_PUSH_ACCESS_TOKEN`, and an APK compiled
+  with `EXPO_PUBLIC_WORKSPACE_PUSH_ENABLED=true`. Verify opt-in, receipt,
+  tap-to-open and opt-out on a real device.
+- **Browser push** currently has subscription and payload logic and an
+  unavailable sender. VAPID keys alone do not enable delivery.
+- **Manager email digest** requires `NOTIFICATION_EMAIL_PROVIDER=resend`,
+  the verified sender and a restricted scheduler credential. Verify provider
+  acceptance and actual delivery using the configured test recipient.
+- **Physical Android geofencing** uses the
+  [device checklist](redesign-evidence/rc/Staging-and-Android.md#install-and-test-on-a-physical-android-phone).
+  Record Android version, APK hash, permission mode, arrival and exit callback
+  times, accepted check-in time and checkout. Use an authorized test workspace.
