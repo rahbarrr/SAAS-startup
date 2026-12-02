@@ -160,6 +160,8 @@ const store = await request(workspace + "/stores", 201, adminToken, {
   region: "North",
   city: "Delhi",
   countryCode: "IN",
+  latitude: 28.6,
+  longitude: 77.2,
 });
 const date = new Date().toISOString().slice(0, 10);
 const draft = await request(workspace + "/trips", 201, employeeToken, {
@@ -178,13 +180,38 @@ const approved = await request(tripPath + "/decision", 200, adminToken, {
   decision: "approved",
 });
 assert.equal(approved.trip.status, "approved");
+const departure = await request(tripPath + "/milestones", 200, employeeToken, {
+  kind: "departure",
+});
+assert.equal(departure.actorUserId, employee.id);
+assert.equal(departure.source, "self_reported");
 const checkInRequest = {
   tripStopId: approved.stops[0].id,
   eventSource: "manual",
   idempotencyKey: randomUUID(),
+  deviceRecordedAt: new Date().toISOString(),
+  location: {
+    latitude: 28.6,
+    longitude: 77.2,
+    accuracyMeters: 12,
+    status: "captured_unverified",
+  },
 };
 const visitsPath = workspace + "/visits";
+await request(visitsPath, 400, employeeToken, {
+  ...checkInRequest,
+  idempotencyKey: randomUUID(),
+  location: { ...checkInRequest.location, latitude: 28.61 },
+});
 const checkin = await request(visitsPath, 201, employeeToken, checkInRequest);
+assert.equal(checkin.visit.verificationStatus, "verified");
+const itinerary = await request(tripPath, 200, employeeToken);
+const arrival = itinerary.journeyMilestones.find((row) => row.kind === "arrival");
+assert.equal(arrival.source, "verified_store_check_in");
+assert.equal(
+  new Date(arrival.occurredAt).getTime(),
+  new Date(checkin.visit.checkedInAt).getTime()
+);
 const replayedCheckIn = await request(visitsPath, 201, employeeToken, checkInRequest);
 assert.equal(replayedCheckIn.visit.id, checkin.visit.id);
 const visitPath = workspace + "/visits/" + checkin.visit.id;
@@ -362,11 +389,15 @@ const androidDownloadPath = "/dashboard/mobile-app/android";
 const apkFixture = Buffer.from("FieldTrack private download test fixture");
 const apkFilename = "FieldTrack-Android-842ff5d.apk";
 const downloadBucket = "mobile-builds";
-const createdBucket = await fixture.storage.createBucket(downloadBucket, { public: false });
-if (createdBucket.error) throw createdBucket.error;
-const uploadedApk = await fixture.storage.from(downloadBucket).upload(apkFilename, apkFixture, {
-  contentType: "application/vnd.android.package-archive",
+const createdBucket = await fixture.storage.createBucket(downloadBucket, {
+  public: false,
 });
+if (createdBucket.error) throw createdBucket.error;
+const uploadedApk = await fixture.storage
+  .from(downloadBucket)
+  .upload(apkFilename, apkFixture, {
+    contentType: "application/vnd.android.package-archive",
+  });
 if (uploadedApk.error) throw uploadedApk.error;
 const signedOutDownload = await fetch(app + androidDownloadPath, { redirect: "manual" });
 assert.equal(signedOutDownload.status, 307);
@@ -375,15 +406,18 @@ assert.equal(new URL(signedOutDownload.headers.get("location"), app).pathname, "
 const browser = await chromium.launch({ channel: "chrome" });
 try {
   for (const [user, heading, width] of [
-    [admin, "Operations dashboard", 1280],
-    [employee, "My field dashboard", 390],
+    [admin, "Organization overview", 1280],
+    [employee, "My fieldwork", 390],
   ]) {
     const page = await browser.newPage({ viewport: { width, height: 900 } });
     if (user === employee) {
       await page.goto(app);
       await page.getByRole("link", { name: "Download Android APK", exact: true }).click();
-      await page.waitForURL((url) => url.pathname === "/login" &&
-        url.searchParams.get("next") === androidDownloadPath);
+      await page.waitForURL(
+        (url) =>
+          url.pathname === "/login" &&
+          url.searchParams.get("next") === androidDownloadPath
+      );
     } else {
       await page.goto(app + "/login");
     }
@@ -439,14 +473,8 @@ try {
         .first()
         .waitFor();
       await page.goto(app + "/dashboard/live-tracking");
-      await page
-        .getByRole("heading", { name: "Live Location Tracking — Organization Overview" })
-        .waitFor();
-      await page.getByText(draft.trip.title, { exact: false }).first().waitFor();
-      await page.getByRole("button", { name: "active (0)", exact: true }).click();
-      await page.getByText("No active trip GPS fixes match", { exact: false }).waitFor();
-      await page.getByRole("button", { name: "offline (1)", exact: true }).click();
-      await page.getByText("Sharing stopped", { exact: false }).first().waitFor();
+      await page.waitForURL("**/visits");
+      await page.getByRole("heading", { name: "Store visits", exact: true }).waitFor();
       await page.goto(app + "/reports");
       const [download] = await Promise.all([
         page.waitForEvent("download"),
