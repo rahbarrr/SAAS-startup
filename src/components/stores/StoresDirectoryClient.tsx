@@ -67,7 +67,7 @@ export function StoresDirectoryClient({
   const [error, setError] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState<string | null>(null);
 
-  const actionGuard = createInFlightActionGuard();
+  const [actionGuard] = useState(createInFlightActionGuard);
 
   function handlePlaceSelect(place: PlaceSelectionResult) {
     if (place.name && (!name || name === "Store")) setName(place.name);
@@ -264,7 +264,8 @@ export function StoresDirectoryClient({
           percentage={
             stores.length > 0
               ? Math.round(
-                  (stores.filter((s) => s.latitude !== null && s.longitude !== null).length /
+                  (stores.filter((s) => s.latitude !== null && s.longitude !== null)
+                    .length /
                     stores.length) *
                     100
                 )

@@ -10,7 +10,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { MobileTripStop } from "../types";
-import { MOBILE_THEME } from "../theme";
+import { createThemedStyles } from "../theme";
 
 export interface CheckInModalProps {
   visible: boolean;
@@ -37,14 +37,17 @@ export function CheckInModal({
   onCancel,
   onRetryGps,
 }: CheckInModalProps): React.JSX.Element | null {
+  const { styles } = useStyles();
   const insets = useSafeAreaInsets();
   if (!visible || !stop) return null;
 
   const accuracy = currentCoords?.accuracyMeters;
   const isAccuracyPoor = accuracy !== null && accuracy !== undefined && accuracy > 50;
-  const isOutside = distanceMeters !== null && distanceMeters > 150;
   const isReading = currentCoords === null;
   const hasCoords = currentCoords?.latitude != null && currentCoords?.longitude != null;
+
+  const confirmDisabled =
+    isSubmitting || !hasCoords || accuracy == null || isAccuracyPoor;
 
   return (
     <Modal
@@ -83,13 +86,7 @@ export function CheckInModal({
           <View style={styles.statusBox}>
             <View style={styles.row}>
               <Text style={styles.label}>Distance to Store:</Text>
-              <Text
-                style={[
-                  styles.value,
-                  distanceMeters !== null &&
-                    (isOutside ? styles.warningText : styles.successText),
-                ]}
-              >
+              <Text style={styles.value}>
                 {distanceMeters !== null
                   ? `${distanceMeters} meters`
                   : isReading
@@ -115,20 +112,11 @@ export function CheckInModal({
               </Text>
             </View>
 
-            <View style={styles.row}>
-              <Text style={styles.label}>Allowed Radius:</Text>
-              <Text style={styles.value}>150 meters</Text>
-            </View>
+            <Text style={styles.label}>
+              Check in from inside the store’s configured geofence using a fresh GPS
+              reading.
+            </Text>
           </View>
-
-          {isOutside && (
-            <View style={styles.alertBanner}>
-              <Text style={styles.alertText}>
-                Notice: You are currently outside the 150m store geofence. Check-in will
-                be flagged for manager review.
-              </Text>
-            </View>
-          )}
 
           {isAccuracyPoor && (
             <View style={styles.alertBanner}>
@@ -142,8 +130,7 @@ export function CheckInModal({
           {!isReading && !hasCoords && (
             <View style={styles.alertBanner}>
               <Text style={styles.alertText}>
-                Device location is unavailable. Retry GPS or submit for review if your
-                organization permits it.
+                Device location is unavailable. Enable precise location and try Fresh GPS.
               </Text>
             </View>
           )}
@@ -169,9 +156,10 @@ export function CheckInModal({
 
             <TouchableOpacity
               accessibilityRole="button"
-              style={[styles.confirmBtn, isSubmitting && styles.btnDisabled]}
+              style={[styles.confirmBtn, confirmDisabled && styles.btnDisabled]}
               onPress={onConfirm}
-              disabled={isSubmitting}
+              accessibilityState={{ disabled: confirmDisabled }}
+              disabled={confirmDisabled}
             >
               {isSubmitting ? (
                 <ActivityIndicator color="#ffffff" size="small" />
@@ -186,138 +174,140 @@ export function CheckInModal({
   );
 }
 
-const styles = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    backgroundColor: "rgba(16, 41, 31, 0.72)",
-    justifyContent: "center",
-    alignItems: "center",
-    padding: 20,
-  },
-  modalCard: {
-    width: "100%",
-    maxWidth: 420,
-    backgroundColor: MOBILE_THEME.colors.surfaceCard,
-    borderRadius: 24,
-    flexGrow: 0,
-    maxHeight: "100%",
-    borderWidth: 1,
-    borderColor: MOBILE_THEME.colors.borderSubtle,
-    shadowColor: "#10291F",
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.18,
-    shadowRadius: 16,
-    elevation: 8,
-  },
-  modalContent: { padding: 20 },
-  title: {
-    fontSize: 19,
-    fontWeight: "800",
-    color: MOBILE_THEME.colors.textPrimary,
-    marginBottom: 4,
-  },
-  storeName: {
-    fontSize: 16,
-    fontWeight: "700",
-    color: MOBILE_THEME.colors.electricBlue,
-  },
-  storeAddress: {
-    fontSize: 13,
-    color: MOBILE_THEME.colors.textSecondary,
-    marginBottom: 16,
-  },
-  statusBox: {
-    backgroundColor: MOBILE_THEME.colors.canvasBg,
-    borderRadius: 16,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: MOBILE_THEME.colors.borderSubtle,
-    marginBottom: 14,
-  },
-  row: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-    justifyContent: "space-between",
-    paddingVertical: 4,
-  },
-  label: {
-    fontSize: 13,
-    color: MOBILE_THEME.colors.textSecondary,
-  },
-  value: {
-    fontSize: 13,
-    fontWeight: "700",
-    color: MOBILE_THEME.colors.textPrimary,
-  },
-  successText: {
-    color: MOBILE_THEME.colors.emeraldText,
-  },
-  warningText: {
-    color: MOBILE_THEME.colors.warningText,
-  },
-  alertBanner: {
-    backgroundColor: MOBILE_THEME.colors.warningSoft,
-    borderLeftWidth: 4,
-    borderLeftColor: MOBILE_THEME.colors.warningAmber,
-    padding: 10,
-    borderRadius: 10,
-    marginBottom: 12,
-  },
-  alertText: {
-    fontSize: 12,
-    color: MOBILE_THEME.colors.warningText,
-    lineHeight: 16,
-  },
-  buttonRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    justifyContent: "flex-end",
-    alignItems: "center",
-    gap: 8,
-    marginTop: 8,
-  },
-  retryBtn: {
-    minHeight: 48,
-    justifyContent: "center",
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: MOBILE_THEME.colors.borderStrong,
-  },
-  retryBtnText: {
-    fontSize: 13,
-    fontWeight: "700",
-    color: MOBILE_THEME.colors.textPrimary,
-  },
-  cancelBtn: {
-    minHeight: 48,
-    justifyContent: "center",
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-  },
-  cancelBtnText: {
-    fontSize: 13,
-    fontWeight: "600",
-    color: MOBILE_THEME.colors.textSecondary,
-  },
-  confirmBtn: {
-    backgroundColor: MOBILE_THEME.colors.electricBlue,
-    minHeight: 48,
-    justifyContent: "center",
-    paddingVertical: 10,
-    paddingHorizontal: 18,
-    borderRadius: 999,
-    minWidth: 130,
-    alignItems: "center",
-  },
-  btnDisabled: {
-    opacity: 0.6,
-  },
-  confirmBtnText: {
-    fontSize: 13,
-    fontWeight: "700",
-    color: "#ffffff",
-  },
-});
+const useStyles = createThemedStyles((theme) =>
+  StyleSheet.create({
+    overlay: {
+      flex: 1,
+      backgroundColor: "rgba(17, 24, 39, 0.72)",
+      justifyContent: "center",
+      alignItems: "center",
+      padding: 20,
+    },
+    modalCard: {
+      width: "100%",
+      maxWidth: 420,
+      backgroundColor: theme.colors.surfaceCard,
+      borderRadius: 24,
+      flexGrow: 0,
+      maxHeight: "100%",
+      borderWidth: 1,
+      borderColor: theme.colors.borderSubtle,
+      shadowColor: "#10291F",
+      shadowOffset: { width: 0, height: 8 },
+      shadowOpacity: 0.18,
+      shadowRadius: 16,
+      elevation: 8,
+    },
+    modalContent: { padding: 20 },
+    title: {
+      fontSize: 19,
+      fontWeight: "600",
+      color: theme.colors.textPrimary,
+      marginBottom: 4,
+    },
+    storeName: {
+      fontSize: 16,
+      fontWeight: "600",
+      color: theme.colors.link,
+    },
+    storeAddress: {
+      fontSize: 13,
+      color: theme.colors.textSecondary,
+      marginBottom: 16,
+    },
+    statusBox: {
+      backgroundColor: theme.colors.canvasBg,
+      borderRadius: 16,
+      padding: 14,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSubtle,
+      marginBottom: 14,
+    },
+    row: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: 8,
+      justifyContent: "space-between",
+      paddingVertical: 4,
+    },
+    label: {
+      fontSize: 13,
+      color: theme.colors.textSecondary,
+    },
+    value: {
+      fontSize: 13,
+      fontWeight: "600",
+      color: theme.colors.textPrimary,
+    },
+    successText: {
+      color: theme.colors.emeraldText,
+    },
+    warningText: {
+      color: theme.colors.warningText,
+    },
+    alertBanner: {
+      backgroundColor: theme.colors.warningSoft,
+      borderLeftWidth: 4,
+      borderLeftColor: theme.colors.warningAmber,
+      padding: 10,
+      borderRadius: 10,
+      marginBottom: 12,
+    },
+    alertText: {
+      fontSize: 12,
+      color: theme.colors.warningText,
+      lineHeight: 16,
+    },
+    buttonRow: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      justifyContent: "flex-end",
+      alignItems: "center",
+      gap: 8,
+      marginTop: 8,
+    },
+    retryBtn: {
+      minHeight: 48,
+      justifyContent: "center",
+      paddingVertical: 10,
+      paddingHorizontal: 14,
+      borderRadius: 999,
+      borderWidth: 1,
+      borderColor: theme.colors.borderStrong,
+    },
+    retryBtnText: {
+      fontSize: 13,
+      fontWeight: "600",
+      color: theme.colors.textPrimary,
+    },
+    cancelBtn: {
+      minHeight: 48,
+      justifyContent: "center",
+      paddingVertical: 10,
+      paddingHorizontal: 12,
+    },
+    cancelBtnText: {
+      fontSize: 13,
+      fontWeight: "600",
+      color: theme.colors.textSecondary,
+    },
+    confirmBtn: {
+      backgroundColor: theme.colors.primary,
+      minHeight: 48,
+      justifyContent: "center",
+      paddingVertical: 10,
+      paddingHorizontal: 18,
+      borderRadius: 999,
+      minWidth: 130,
+      alignItems: "center",
+    },
+    btnDisabled: {
+      opacity: 0.6,
+    },
+    confirmBtnText: {
+      fontSize: 13,
+      fontWeight: "600",
+      color: theme.colors.onPrimary,
+    },
+  })
+);

@@ -3,14 +3,14 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
-import { X } from "lucide-react";
+import { Route, X } from "lucide-react";
 import { PwaOfflineSyncIndicator } from "@/components/pwa/PwaOfflineSyncIndicator";
 import { RoleProvider, useCurrentRole } from "@/components/ui/RoleContext";
 import { ToastProvider } from "@/components/ui/Toast";
 import { ThemeToggle } from "@/components/theme";
 import { signOutAction } from "@/modules/auth/actions";
 import type { OrgRole } from "@/modules/tenancy/domain";
-import { MobileBottomNav, SidebarNav, TopPillNav } from "./NavLinks";
+import { MobileBottomNav, SidebarNav } from "./NavLinks";
 import { OrgSwitcher, type OrgSwitcherOption } from "./OrgSwitcher";
 
 export interface AppShellProps {
@@ -30,26 +30,32 @@ function PageBreadcrumb() {
   if (segments.length === 0 || (segments.length === 1 && segments[0] === "dashboard")) {
     return (
       <div className="flex-row-center">
-        <span className="header-page-title">Operations Dashboard</span>
+        <span className="header-page-title">Dashboard</span>
       </div>
     );
   }
 
-  const formatSegment = (seg: string) => {
-    if (seg === "dashboard") return "Operations Dashboard";
-    if (seg === "trips") return "Field Trips";
-    if (seg === "visits") return "Store Visits";
+  const formatSegment = (seg: string, previous?: string) => {
+    if (seg === "dashboard") return "Dashboard";
+    if (seg === "trips") return "Trips";
+    if (seg === "visits") return "Visits";
     if (seg === "approvals") return "Approvals";
-    if (seg === "stores") return "Stores & Doors";
-    if (seg === "team") return "Team Directory";
-    if (seg === "reports") return "Reports & Analytics";
+    if (seg === "stores") return "Stores";
+    if (seg === "team") return "Team";
+    if (seg === "reports") return "Reports";
     if (seg === "ai-insights") return "AI Insights";
-    if (seg === "settings") return "Workspace Settings";
-    if (seg === "notifications") return "In-App Notifications";
+    if (seg === "settings") return "Settings";
+    if (seg === "notifications") return "Notifications";
     if (seg === "audit") return "Audit Logs";
     if (seg === "new") return "New";
     if (seg === "edit") return "Edit";
     if (seg === "landing") return "Product Tour";
+    if (/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(seg)) {
+      if (previous === "trips") return "Trip details";
+      if (previous === "visits") return "Visit details";
+      if (previous === "stores") return "Store details";
+      return "Details";
+    }
     return seg.length > 14 ? `${seg.slice(0, 12)}…` : seg;
   };
 
@@ -71,10 +77,10 @@ function PageBreadcrumb() {
             </span>
             {isLast ? (
               <span className="header-breadcrumb-current" aria-current="page">
-                {formatSegment(seg)}
+                {formatSegment(seg, segments[idx - 1])}
               </span>
             ) : (
-              <Link href={href}>{formatSegment(seg)}</Link>
+              <Link href={href}>{formatSegment(seg, segments[idx - 1])}</Link>
             )}
           </span>
         );
@@ -145,7 +151,7 @@ function UserProfileMenu({
         onClick={() => setOpen((prev) => !prev)}
         aria-expanded={open}
         aria-haspopup="true"
-        aria-label="User profile and account settings"
+        title="Account settings"
       >
         <div className="user-avatar">{profile.avatarInitials}</div>
         <div className="user-menu-trigger-text">
@@ -155,9 +161,7 @@ function UserProfileMenu({
           >
             {profile.userName}
           </span>
-          <span className="user-menu-trigger-email">
-            {userEmail}
-          </span>
+          <span className="user-menu-trigger-email">{userEmail}</span>
         </div>
         <svg
           width="14"
@@ -271,6 +275,8 @@ function InnerShell({
   userEmail = null,
 }: AppShellProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const drawerRef = useRef<HTMLDivElement>(null);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const { profile } = useCurrentRole();
   const pathname = usePathname();
@@ -292,18 +298,35 @@ function InnerShell({
     };
   }, [mobileMenuOpen]);
 
-  // Close mobile drawer on Escape key press
   useEffect(() => {
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape" && mobileMenuOpen) {
-        setMobileMenuOpen(false);
+    if (!mobileMenuOpen) return;
+    const drawer = drawerRef.current;
+    const trigger = menuButtonRef.current;
+    const focusable = () =>
+      Array.from(
+        drawer?.querySelectorAll<HTMLElement>(
+          "a[href], button:not(:disabled), select:not(:disabled)"
+        ) ?? []
+      ).filter((el) => el.getClientRects().length);
+    focusable()[0]?.focus();
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") setMobileMenuOpen(false);
+      if (event.key !== "Tab") return;
+      const items = focusable();
+      const first = items[0];
+      const last = items.at(-1);
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last?.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first?.focus();
       }
     }
-    if (mobileMenuOpen) {
-      window.addEventListener("keydown", handleKeyDown);
-    }
+    window.addEventListener("keydown", handleKeyDown);
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
+      trigger?.focus();
     };
   }, [mobileMenuOpen]);
 
@@ -352,7 +375,9 @@ function InnerShell({
         >
           <div className="sidebar-header">
             <Link href="/dashboard" className="brand-badge" title="FieldTrack Operations">
-              <div className="brand-icon-box">F</div>
+              <div className="brand-icon-box">
+                <Route size={18} aria-hidden="true" />
+              </div>
               <span>FieldTrack</span>
             </Link>
 
@@ -384,17 +409,6 @@ function InnerShell({
           </div>
 
           <div className="sidebar-content">
-            {/* Personal Welcome Block (Reference SaaS Sidebar Greeting) */}
-            <div className="sidebar-welcome-block">
-              <p className="sidebar-welcome-heading">
-                Welcome back,{" "}
-                {profile.userName ? profile.userName.split(" ")[0] : "Operator"}
-              </p>
-              <p className="sidebar-welcome-subtitle">
-                Current field operations report
-              </p>
-            </div>
-
             {/* Workspace & Org context */}
             <OrgSwitcher
               activeOrgId={activeOrgId}
@@ -407,32 +421,6 @@ function InnerShell({
 
             {/* Navigation links */}
             <SidebarNav />
-
-            {/* Abyss Telemetry Status Card */}
-            <div className="sidebar-promo-card">
-              <div className="sidebar-promo-header">
-                <span className="sidebar-promo-dot" aria-hidden="true" />
-                <p className="sidebar-promo-title">Live GPS &amp; Geofence</p>
-              </div>
-              <p className="sidebar-promo-meta">150m store radius • 60s cadence</p>
-              <div className="sidebar-promo-footer">
-                <Link
-                  href={
-                    activeRole === "field_employee"
-                      ? "/trips/new"
-                      : "/dashboard/live-tracking"
-                  }
-                  className="sidebar-promo-cta"
-                >
-                  <span>
-                    {activeRole === "field_employee"
-                      ? "Plan New Trip"
-                      : "Open Live Map"}
-                  </span>
-                  <span aria-hidden="true">→</span>
-                </Link>
-              </div>
-            </div>
           </div>
 
           {/* Sidebar Footer with current user profile */}
@@ -479,6 +467,9 @@ function InnerShell({
         />
         <div
           className={`mobile-drawer ${mobileMenuOpen ? "open" : ""}`}
+          ref={drawerRef}
+          id="workspace-navigation"
+          inert={!mobileMenuOpen}
           role="dialog"
           aria-modal="true"
           aria-label="Mobile navigation menu"
@@ -489,7 +480,9 @@ function InnerShell({
               className="brand-badge"
               onClick={() => setMobileMenuOpen(false)}
             >
-              <div className="brand-icon-box">F</div>
+              <div className="brand-icon-box">
+                <Route size={18} aria-hidden="true" />
+              </div>
               <span>FieldTrack</span>
             </Link>
             <button
@@ -512,14 +505,6 @@ function InnerShell({
             </button>
           </div>
           <div className="sidebar-content">
-            <div className="sidebar-welcome-block">
-              <p className="sidebar-welcome-heading">
-                Welcome back, {profile.userName ? profile.userName.split(" ")[0] : "Operator"}
-              </p>
-              <p className="sidebar-welcome-subtitle">
-                Current field operations report
-              </p>
-            </div>
             <OrgSwitcher
               activeOrgId={activeOrgId}
               activeOrgName={activeOrgName}
@@ -573,6 +558,9 @@ function InnerShell({
                 type="button"
                 className="icon-btn mobile-nav-toggle"
                 onClick={() => setMobileMenuOpen(true)}
+                ref={menuButtonRef}
+                aria-expanded={mobileMenuOpen}
+                aria-controls="workspace-navigation"
                 aria-label="Open mobile navigation menu"
                 id="mobile-nav-toggle"
               >
@@ -604,11 +592,6 @@ function InnerShell({
                   <span className="header-org-name text-truncate">{activeOrgName}</span>
                 </div>
               ) : null}
-            </div>
-
-            {/* Center Top Pill Navigation Bar (Reference SaaS Header Pills) */}
-            <div className="top-header-center">
-              <TopPillNav />
             </div>
 
             <div className="top-header-right">

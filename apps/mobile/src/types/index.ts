@@ -10,6 +10,15 @@ export interface MobileTripStop {
   status: "planned" | "visited" | "skipped";
 }
 
+export interface MobileJourneyMilestone {
+  id: string;
+  actorUserId: string;
+  kind: "departure" | "arrival";
+  source: "self_reported" | "verified_store_check_in";
+  placeLabel: string;
+  occurredAt: string;
+}
+
 export interface MobileTrip {
   id: string;
   orgId: string;
@@ -19,6 +28,9 @@ export interface MobileTrip {
   startDate?: string;
   endDate?: string;
   purpose?: string;
+  startLocation?: string | null;
+  destinationCity?: string | null;
+  journeyMilestones?: MobileJourneyMilestone[];
   stops: MobileTripStop[];
 }
 

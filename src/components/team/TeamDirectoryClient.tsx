@@ -443,7 +443,7 @@ export function TeamDirectoryClient({
                           height: "2.25rem",
                           borderRadius: "50%",
                           background: "var(--brand-primary)",
-                          color: "#FFFFFF",
+                          color: "var(--brand-on-primary)",
                           display: "flex",
                           alignItems: "center",
                           justifyContent: "center",

@@ -47,21 +47,25 @@ export interface VisitOutboxRow {
 
 const running = new Map<string, Promise<void>>();
 const paused = new Set<string>();
-const listeners = new Set<(completedTripId?: string) => void>();
+const listeners = new Set<
+  (completedTripId?: string, completedOperationId?: string) => void
+>();
 
 export function outboxScope(client: FieldTrackMobileApiClient, userId: string) {
   return JSON.stringify([client.getBaseUrl(), client.getOrgId(), userId]);
 }
 
-export function subscribeToVisitOutbox(listener: (completedTripId?: string) => void) {
+export function subscribeToVisitOutbox(
+  listener: (completedTripId?: string, completedOperationId?: string) => void
+) {
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
   };
 }
 
-function notify(completedTripId?: string) {
-  listeners.forEach((listener) => listener(completedTripId));
+function notify(completedTripId?: string, completedOperationId?: string) {
+  listeners.forEach((listener) => listener(completedTripId, completedOperationId));
 }
 
 export async function listVisitOperations(scope: string) {
@@ -200,8 +204,10 @@ export function syncVisitOperations(
 async function resolveVisitId(scope: string, id: string) {
   if (!id.startsWith("local:")) return id;
   const db = await getDatabase();
-  const match = await db.getFirstAsync<{server_id: string}>(
-    "SELECT server_id FROM visit_ids WHERE scope = ? AND local_id = ?", scope, id
+  const match = await db.getFirstAsync<{ server_id: string }>(
+    "SELECT server_id FROM visit_ids WHERE scope = ? AND local_id = ?",
+    scope,
+    id
   );
   if (!match) throw new MobileRequestError("Check-in must sync before this action.", 409);
   return match.server_id;
@@ -210,7 +216,8 @@ async function resolveVisitId(scope: string, id: string) {
 async function drainVisitOperations(scope: string, client: FieldTrackMobileApiClient) {
   if (paused.has(scope)) return;
   const connection = await NetInfo.fetch();
-  if (connection.isConnected === false || connection.isInternetReachable === false) return;
+  if (connection.isConnected === false || connection.isInternetReachable === false)
+    return;
   const db = await getDatabase();
   for (const row of await listVisitOperations(scope)) {
     if (paused.has(scope) || row.failure || row.next_attempt > Date.now()) return;
@@ -221,7 +228,9 @@ async function drainVisitOperations(scope: string, client: FieldTrackMobileApiCl
           const { visitId, detail } = await client.manualCheckIn(operation.params);
           await db.runAsync(
             "INSERT OR REPLACE INTO visit_ids (scope, local_id, server_id) VALUES (?, ?, ?)",
-            scope, `local:${operation.params.tripStopId}`, visitId
+            scope,
+            `local:${operation.params.tripStopId}`,
+            visitId
           );
           if (detail?.visit.status === "in_progress") {
             await saveVisitChecklistSnapshot(scope, detail);
@@ -242,9 +251,14 @@ async function drainVisitOperations(scope: string, client: FieldTrackMobileApiCl
           let item = question;
           if (visitId !== id) {
             const visit = await client.getVisit(visitId);
-            const actual = visit.checklistItems.find((entry) => entry.questionKey === question.questionKey);
+            const actual = visit.checklistItems.find(
+              (entry) => entry.questionKey === question.questionKey
+            );
             if (!actual || actual.answerType !== question.answerType)
-              throw new MobileRequestError("Checklist has changed. Review this visit online.", 409);
+              throw new MobileRequestError(
+                "Checklist has changed. Review this visit online.",
+                409
+              );
             item = actual;
           }
           const detail = await client.saveChecklistAnswer(visitId, item, answer);
@@ -266,7 +280,8 @@ async function drainVisitOperations(scope: string, client: FieldTrackMobileApiCl
             const ticket = await client.requestEvidenceUpload(
               visitId,
               operation.fileSize,
-              operation.filename, fileType
+              operation.filename,
+              fileType
             );
             const response = await expoFetch(ticket.signedUploadUrl, {
               method: "PUT",
@@ -274,7 +289,10 @@ async function drainVisitOperations(scope: string, client: FieldTrackMobileApiCl
               body: file,
             });
             if (!response.ok)
-              throw new MobileRequestError("Evidence storage upload failed.", response.status);
+              throw new MobileRequestError(
+                "Evidence storage upload failed.",
+                response.status
+              );
             path = ticket.storagePath;
             await db.runAsync(
               "UPDATE visit_outbox SET payload = ? WHERE scope = ? AND id = ?",
@@ -321,6 +339,6 @@ async function drainVisitOperations(scope: string, client: FieldTrackMobileApiCl
       scope,
       row.id
     );
-    notify(row.trip_id);
+    notify(row.trip_id, row.id);
   }
 }

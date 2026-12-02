@@ -14,6 +14,7 @@ import type {
   TripAuditEvent,
   TripAuditEventType,
   TripDetail,
+  TripJourneyMilestone,
   TripStatus,
   TripStop,
 } from "./domain";
@@ -23,6 +24,26 @@ import {
   type TripStopInput,
   type UpsertTripDraftInput,
 } from "./schemas";
+
+interface DbJourneyMilestone {
+  id: string;
+  actor_user_id: string;
+  kind: TripJourneyMilestone["kind"];
+  source: TripJourneyMilestone["source"];
+  place_label: string;
+  occurred_at: string;
+}
+
+function mapJourneyMilestone(row: DbJourneyMilestone): TripJourneyMilestone {
+  return {
+    id: row.id,
+    actorUserId: row.actor_user_id,
+    kind: row.kind,
+    source: row.source,
+    placeLabel: row.place_label,
+    occurredAt: row.occurred_at,
+  };
+}
 
 export interface ListTripsRepositoryFilter extends ListTripsQuery {
   excludeOwnerUserId?: string;
@@ -133,6 +154,35 @@ function mapTripAuditRow(row: DbTripAuditEventRow): TripAuditEvent {
 export class SupabaseTripsRepository implements TripsRepository {
   constructor(private readonly supabase: SupabaseClient) {}
 
+  async recordJourneyMilestone(
+    orgId: string,
+    tripId: string,
+    kind: TripJourneyMilestone["kind"]
+  ) {
+    const { data, error } = await this.supabase
+      .rpc("record_trip_journey_milestone", {
+        p_org_id: orgId,
+        p_trip_id: tripId,
+        p_kind: kind,
+      })
+      .single<DbJourneyMilestone>();
+    if (error) {
+      if (error.code === "PGRST202" || error.code === "42883") {
+        throw new AppError(
+          "INTERNAL_ERROR",
+          "Journey milestones are temporarily unavailable.",
+          503
+        );
+      }
+      if (error.code === "42501")
+        throw new AppError("FORBIDDEN_ORG_ACCESS", error.message, 403);
+      if (error.code === "22023")
+        throw new AppError("VALIDATION_ERROR", error.message, 400);
+      throw new AppError("INTERNAL_ERROR", "Could not record journey milestone.", 500);
+    }
+    return mapJourneyMilestone(data);
+  }
+
   async listTrips(
     orgId: string,
     query: ListTripsRepositoryFilter
@@ -220,6 +270,7 @@ export class SupabaseTripsRepository implements TripsRepository {
     const [
       { data: stopsData, error: stopsError },
       { data: auditData, error: auditError },
+      { data: milestones, error: milestonesError },
     ] = await Promise.all([
       this.supabase
         .from("trip_stops")
@@ -239,9 +290,19 @@ export class SupabaseTripsRepository implements TripsRepository {
         .eq("trip_id", tripId)
         .order("created_at", { ascending: true })
         .returns<DbTripAuditEventRow[]>(),
+      this.supabase
+        .from("trip_journey_milestones")
+        .select("id, actor_user_id, kind, source, place_label, occurred_at")
+        .eq("organization_id", orgId)
+        .eq("trip_id", tripId)
+        .order("occurred_at")
+        .returns<DbJourneyMilestone[]>(),
     ]);
 
-    if (stopsError || auditError) {
+    // Production can serve trip details while PostgREST loads the new schema.
+    const awaitingMilestonesMigration =
+      milestonesError?.code === "PGRST205" || milestonesError?.code === "42P01";
+    if (stopsError || auditError || (milestonesError && !awaitingMilestonesMigration)) {
       throw new AppError("INTERNAL_ERROR", "Failed to load trip details", 500);
     }
 
@@ -249,6 +310,9 @@ export class SupabaseTripsRepository implements TripsRepository {
       trip: mapTripRow(tripData),
       stops: (stopsData ?? []).map(mapTripStopRow),
       auditEvents: (auditData ?? []).map(mapTripAuditRow),
+      journeyMilestones: awaitingMilestonesMigration
+        ? undefined
+        : (milestones ?? []).map(mapJourneyMilestone),
     };
   }
 

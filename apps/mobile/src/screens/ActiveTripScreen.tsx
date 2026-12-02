@@ -1,6 +1,10 @@
+import { formatTimestamp } from "../services/formatting";
+import { WorkspaceHeader } from "../components/WorkspaceHeader";
+import { NativeIcon } from "../components/NativeIcon";
 import { showArrivalNotification } from "../services/arrivalNotifications";
 import { TripMap } from "../components/TripMap";
 import * as Location from "expo-location";
+import { VisitDuration } from "../components/VisitDuration";
 import { VisitAction } from "../components/VisitAction";
 import NetInfo from "@react-native-community/netinfo";
 import React, { useEffect, useState } from "react";
@@ -21,7 +25,6 @@ import { GeofenceConsentModal } from "../components/GeofenceConsentModal";
 import { GeofenceStatusBanner } from "../components/GeofenceStatusBanner";
 import { CheckInModal } from "../components/CheckInModal";
 import { VisitChecklist } from "../components/VisitChecklist";
-import { LiveTrackingBar } from "../components/LiveTrackingBar";
 import {
   MobileConnectionError,
   MobileRequestError,
@@ -47,10 +50,10 @@ import {
   saveActiveVisitSnapshot,
   saveVisitNoteDraft,
 } from "../services/visitDrafts";
-import { MOBILE_THEME } from "../theme";
+import { createThemedStyles } from "../theme";
 import type {
   GeofenceConsentState,
-  LiveTrackingState,
+  MobileJourneyMilestone,
   MobileTrip,
   MobileTripStop,
 } from "../types";
@@ -61,7 +64,6 @@ export interface ActiveTripScreenProps {
   currentUserId?: string;
   usingCachedTrip?: boolean;
   onBackToTrips?: () => void;
-  onSignOut?: () => void;
   onTripUnavailable?: () => void;
   onTripUpdated?: (updatedTrip: MobileTrip) => void;
 }
@@ -72,10 +74,66 @@ export function ActiveTripScreen({
   currentUserId,
   usingCachedTrip = false,
   onBackToTrips,
-  onSignOut,
   onTripUnavailable,
   onTripUpdated,
 }: ActiveTripScreenProps): React.JSX.Element {
+  const { styles, theme } = useStyles();
+  const [reportedMilestone, setReportedMilestone] = useState<{
+    tripId: string;
+    event: MobileJourneyMilestone;
+  } | null>(null);
+  const [journeyBusy, setJourneyBusy] = useState(false);
+  const [journeyError, setJourneyError] = useState<string | null>(null);
+  const milestones = [...(trip.journeyMilestones ?? [])];
+  if (
+    reportedMilestone?.tripId === trip.id &&
+    !milestones.some((event) => event.id === reportedMilestone.event.id)
+  ) {
+    milestones.push(reportedMilestone.event);
+  }
+  const origin = trip.startLocation?.trim().toLowerCase();
+  const destination = trip.destinationCity?.trim().toLowerCase();
+  const canReportJourney =
+    trip.journeyMilestones !== undefined &&
+    trip.ownerUserId === currentUserId &&
+    trip.status !== "completed" &&
+    origin &&
+    destination &&
+    origin !== "not specified" &&
+    destination !== "not specified" &&
+    origin !== destination &&
+    !milestones.some((event) => event.kind === "arrival");
+  const nextMilestone = milestones.some((event) => event.kind === "departure")
+    ? "arrival"
+    : "departure";
+
+  async function reportJourneyMilestone(kind: MobileJourneyMilestone["kind"]) {
+    if (journeyBusy || usingCachedTrip) return;
+    setJourneyBusy(true);
+    setJourneyError(null);
+    try {
+      const event = await apiClient.recordJourneyMilestone(trip.id, kind);
+      setReportedMilestone({ tripId: trip.id, event });
+      onTripUpdated?.({
+        ...trip,
+        journeyMilestones: [
+          ...milestones.filter((previous) => previous.id !== event.id),
+          event,
+        ],
+      });
+    } catch (error) {
+      setJourneyError(
+        error instanceof MobileConnectionError
+          ? "Reconnect to report this milestone."
+          : error instanceof Error
+            ? error.message
+            : "Could not record the milestone."
+      );
+    } finally {
+      setJourneyBusy(false);
+    }
+  }
+
   const [consentState, setConsentState] = useState<GeofenceConsentState>({
     consented: false,
     consentedAt: null,
@@ -87,6 +145,7 @@ export function ActiveTripScreen({
   const [monitoredCount, setMonitoredCount] = useState(0);
   const [modalVisible, setModalVisible] = useState(false);
   const [confirmedVisitId, setActiveVisitId] = useState<string | null>(null);
+  const [acceptedVisit, setAcceptedVisit] = useState<MobileVisitSummary | null>(null);
   const [isProcessingManual, setIsProcessingManual] = useState(false);
   const [visitNotes, setVisitNotes] = useState("");
   const [visitLookupError, setVisitLookupError] = useState<string | null>(null);
@@ -244,23 +303,9 @@ export function ActiveTripScreen({
     latitude: number | null;
     longitude: number | null;
     accuracyMeters: number | null;
+    recordedAt?: string;
   } | null>(null);
   const [distanceToStore, setDistanceToStore] = useState<number | null>(null);
-
-  // Live Tracking state
-  const [liveTrackingState, setLiveTrackingState] = useState<LiveTrackingState>(
-    LiveTrackingManager.getState()
-  );
-  const [isTogglingTracking, setIsTogglingTracking] = useState(false);
-
-  useEffect(() => {
-    const unsubscribe = LiveTrackingManager.subscribeState((state) => {
-      setLiveTrackingState(state);
-    });
-    return () => {
-      unsubscribe();
-    };
-  }, []);
 
   useEffect(() => {
     let mounted = true;
@@ -302,6 +347,7 @@ export function ActiveTripScreen({
     let current = true;
     const applyVisit = (visit: MobileVisitSummary | null) => {
       if (!current) return;
+      setAcceptedVisit(visit);
       if ((visit?.id ?? null) !== confirmedVisitId) {
         setActiveVisitId(visit?.id ?? null);
         setVisitNotes(visit?.notes ?? "");
@@ -394,7 +440,7 @@ export function ActiveTripScreen({
   const handleRevokeConsent = async () => {
     Alert.alert(
       "Revoke location consent?",
-      "Nearby store prompts and live trip tracking will be turned off.",
+      "Nearby store reminders will be turned off.",
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -417,6 +463,7 @@ export function ActiveTripScreen({
     latitude: number | null;
     longitude: number | null;
     accuracyMeters: number | null;
+    recordedAt?: string;
   }> => {
     try {
       const pos = await Location.getLastKnownPositionAsync({ maxAge: 30_000 });
@@ -425,6 +472,7 @@ export function ActiveTripScreen({
           latitude: pos.coords.latitude,
           longitude: pos.coords.longitude,
           accuracyMeters: pos.coords.accuracy ?? null,
+          recordedAt: new Date(pos.timestamp).toISOString(),
         };
       }
     } catch {
@@ -460,15 +508,28 @@ export function ActiveTripScreen({
 
   const handleRefreshGpsReading = async () => {
     if (!selectedStopForCheckIn) return;
+    setCheckInCoords(null);
+    setDistanceToStore(null);
     try {
+      const permission = await Location.requestForegroundPermissionsAsync();
+      if (!permission.granted) {
+        setCheckInCoords({ latitude: null, longitude: null, accuracyMeters: null });
+        Alert.alert(
+          "Location permission denied",
+          "Enable precise location in device settings, then try Fresh GPS."
+        );
+        return;
+      }
       const pos = await Location.getCurrentPositionAsync({
         accuracy: Location.Accuracy.High,
+        mayShowUserSettingsDialog: false,
       });
       if (pos?.coords) {
         const coords = {
           latitude: pos.coords.latitude,
           longitude: pos.coords.longitude,
           accuracyMeters: pos.coords.accuracy ?? null,
+          recordedAt: new Date(pos.timestamp).toISOString(),
         };
         setCheckInCoords(coords);
         if (
@@ -485,7 +546,9 @@ export function ActiveTripScreen({
         }
       }
     } catch {
-      // Fallback
+      setCheckInCoords({ latitude: null, longitude: null, accuracyMeters: null });
+      setDistanceToStore(null);
+      Alert.alert("GPS unavailable", "Move to an open area and try Fresh GPS again.");
     }
   };
 
@@ -499,7 +562,7 @@ export function ActiveTripScreen({
         longitude: checkInCoords?.longitude,
         accuracyMeters: checkInCoords?.accuracyMeters,
         idempotencyKey: `checkin:${selectedStopForCheckIn.id}`,
-        deviceRecordedAt: new Date().toISOString(),
+        deviceRecordedAt: checkInCoords?.recordedAt,
       };
       if (scope) {
         await queueVisitOperation(scope, params.idempotencyKey, trip.id, {
@@ -538,24 +601,6 @@ export function ActiveTripScreen({
       );
     } finally {
       setIsProcessingManual(false);
-    }
-  };
-
-  const handleToggleLiveTracking = async () => {
-    setIsTogglingTracking(true);
-    try {
-      if (liveTrackingState.isTracking) {
-        await LiveTrackingManager.stopTracking(apiClient);
-      } else {
-        await LiveTrackingManager.startTracking(trip.id, apiClient);
-      }
-    } catch (err) {
-      Alert.alert(
-        "Live Tracking Error",
-        err instanceof Error ? err.message : "Failed to toggle live tracking"
-      );
-    } finally {
-      setIsTogglingTracking(false);
     }
   };
 
@@ -633,37 +678,29 @@ export function ActiveTripScreen({
     }
   };
 
+  const acceptedStopId =
+    acceptedVisit?.tripStopId ?? localCheckIn?.id.slice("checkin:".length);
+  const visitStore = trip.stops.find((stop) => stop.id === acceptedStopId);
+  const visitedCount = trip.stops.filter((stop) => stop.status === "visited").length;
+  const confirmed =
+    acceptedVisit?.id === activeVisitId && Boolean(acceptedVisit?.checkedInAt);
+  const verified =
+    confirmed &&
+    acceptedVisit?.verificationStatus === "verified" &&
+    acceptedVisit.checkInDeviceTimestamp;
+  const canCheckout =
+    notesReady && !savingNotes && !isProcessingManual && !checkoutQueued;
+
   return (
     <KeyboardAvoidingView
       style={styles.container}
       behavior={Platform.OS === "ios" ? "padding" : "height"}
     >
-      {/* Navigation Bar */}
-      {(onBackToTrips || onSignOut) && (
-        <View style={styles.navBar}>
-          {onBackToTrips ? (
-            <TouchableOpacity
-              accessibilityRole="button"
-              style={styles.backBtn}
-              onPress={onBackToTrips}
-            >
-              <Text style={styles.backBtnText}>← Change Trip</Text>
-            </TouchableOpacity>
-          ) : (
-            <View />
-          )}
-
-          {onSignOut ? (
-            <TouchableOpacity
-              accessibilityRole="button"
-              style={styles.signOutBtn}
-              onPress={onSignOut}
-            >
-              <Text style={styles.signOutBtnText}>Sign Out</Text>
-            </TouchableOpacity>
-          ) : null}
-        </View>
-      )}
+      <WorkspaceHeader
+        title={activeVisitId ? (visitStore?.storeName ?? "Store visit") : trip.title}
+        context={activeVisitId ? "Store visit" : "Trip details"}
+        onBack={onBackToTrips}
+      />
 
       {/* Stops List */}
       <FlatList
@@ -674,43 +711,51 @@ export function ActiveTripScreen({
         keyboardDismissMode="on-drag"
         ListHeaderComponent={
           <>
-            {/* Trip Header — Reference Dark Obsidian Hero Card */}
-            <View style={styles.header}>
-              <Text style={styles.headerEyebrow}>Active field route</Text>
-              <Text style={styles.tripTitle}>{trip.title}</Text>
-              <Text style={styles.tripMeta}>
-                Status: <Text style={styles.tripStatus}>{trip.status.toUpperCase()}</Text>{" "}
-                • {trip.stops.length} Planned Stops
-              </Text>
-            </View>
-
-            {/* Live Tracking Bar */}
-            {!usingCachedTrip && trip.status === "in_progress" && (
-              <LiveTrackingBar
-                trackingState={liveTrackingState}
-                onToggleTracking={handleToggleLiveTracking}
-                isLoading={isTogglingTracking}
-              />
-            )}
-
-            {/* Geofence Status Banner */}
-            {!usingCachedTrip && trip.status !== "completed" && (
-              <GeofenceStatusBanner
-                isMonitoring={isMonitoring}
-                monitoredRegionsCount={monitoredCount}
-                consentState={consentState}
-                onOpenSettings={() => setModalVisible(true)}
-                onRevokeConsent={handleRevokeConsent}
-              />
+            {!activeVisitId && (
+              <View style={styles.header}>
+                {trip.purpose && <Text style={styles.tripTitle}>{trip.purpose}</Text>}
+                <Text style={styles.tripMeta}>
+                  {trip.status === "in_progress"
+                    ? "In progress"
+                    : trip.status === "approved"
+                      ? "Approved"
+                      : "Completed"}
+                </Text>
+                {trip.stops.length > 0 && (
+                  <View
+                    accessible
+                    accessibilityRole="progressbar"
+                    accessibilityLabel="Stops visited"
+                    accessibilityValue={{
+                      min: 0,
+                      max: trip.stops.length,
+                      now: visitedCount,
+                    }}
+                    style={styles.progressTrack}
+                  >
+                    <View
+                      style={[
+                        styles.progressFill,
+                        { width: `${(100 * visitedCount) / trip.stops.length}%` },
+                      ]}
+                    />
+                  </View>
+                )}
+                <Text style={styles.tripMeta}>
+                  {visitedCount} of {trip.stops.length} stops visited
+                </Text>
+              </View>
             )}
 
             {usingCachedTrip && (
-              <View accessibilityLiveRegion="polite">
-                <Text>
+              <View accessibilityLiveRegion="polite" style={styles.syncNotice}>
+                <Text style={styles.tripMeta}>
                   Showing the last downloaded itinerary. Visit actions sync when the
                   server is reachable.
                 </Text>
-                {tripRefreshError && <Text>{tripRefreshError}</Text>}
+                {tripRefreshError && (
+                  <Text style={styles.errorText}>{tripRefreshError}</Text>
+                )}
                 <VisitAction
                   title="Retry connection"
                   onPress={() => setTripRefreshAttempt((attempt) => attempt + 1)}
@@ -718,14 +763,16 @@ export function ActiveTripScreen({
               </View>
             )}
             {pending.length > 0 && (
-              <View accessibilityLiveRegion="polite">
-                <Text>
+              <View accessibilityLiveRegion="polite" style={styles.syncNotice}>
+                <Text style={styles.tripMeta}>
                   {pending.length} visit action(s) saved on this device and awaiting
                   server confirmation.
                 </Text>
                 {scope && failedOperation && (
                   <>
-                    <Text accessibilityRole="alert">{failedOperation.failure}</Text>
+                    <Text accessibilityRole="alert" style={styles.errorText}>
+                      {failedOperation.failure}
+                    </Text>
                     <VisitAction
                       title="Retry sync"
                       onPress={() => {
@@ -771,77 +818,167 @@ export function ActiveTripScreen({
               </View>
             )}
             {visitLookupError && (
-              <Text accessibilityRole="alert">{visitLookupError}</Text>
+              <Text accessibilityRole="alert" style={styles.errorText}>
+                {visitLookupError}
+              </Text>
             )}
 
-            {/* Active Visit Bar */}
             {activeVisitId && (
-              <View style={styles.activeVisitBar}>
-                <Text style={styles.activeVisitText}>
-                  {activeVisitId.startsWith("local:")
-                    ? "Check-in saved locally"
-                    : "Visit in progress"}
-                </Text>
-                <TextInput
-                  accessibilityLabel="Visit notes"
-                  placeholder="Visit notes"
-                  value={notesReady ? visitNotes : ""}
-                  editable={
-                    notesReady && !savingNotes && !isProcessingManual && !checkoutQueued
-                  }
-                  onChangeText={(text) => {
-                    setVisitNotes(text);
-                    setNoteSaveStatus("");
-                  }}
-                  maxLength={2000}
-                  multiline
-                  style={styles.notesInput}
+              <>
+                <View style={styles.activeVisitBar}>
+                  <View
+                    style={[styles.verification, verified && styles.verificationSuccess]}
+                    accessibilityLiveRegion="polite"
+                  >
+                    <NativeIcon
+                      name={verified ? "shield" : "visits"}
+                      size={18}
+                      color={verified ? theme.colors.emeraldText : theme.colors.link}
+                    />
+                    <Text
+                      style={[styles.activeVisitText, verified && styles.verifiedText]}
+                    >
+                      {checkoutQueued
+                        ? "Check-out pending synchronization"
+                        : activeVisitId.startsWith("local:")
+                          ? "Check-in saved on device · awaiting verification"
+                          : verified
+                            ? "Geofence verified"
+                            : confirmed
+                              ? "Check-in confirmed"
+                              : "Checking visit status…"}
+                    </Text>
+                  </View>
+                  {confirmed && acceptedVisit?.checkedInAt && !checkoutQueued && (
+                    <VisitDuration checkedInAt={acceptedVisit.checkedInAt} />
+                  )}
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityState={{ disabled: !canCheckout }}
+                    style={[
+                      styles.manualCheckoutBtn,
+                      !canCheckout && styles.disabledAction,
+                    ]}
+                    onPress={handleManualCheckOut}
+                    disabled={!canCheckout}
+                  >
+                    <Text style={styles.manualBtnText}>
+                      {checkoutQueued
+                        ? "Check-out pending"
+                        : isProcessingManual
+                          ? "Checking out…"
+                          : "Complete visit"}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+                <VisitChecklist
+                  key={activeVisitId}
+                  client={apiClient}
+                  visitId={activeVisitId}
+                  tripId={trip.id}
+                  userId={currentUserId}
                 />
-                {scope && (
-                  <VisitAction
-                    title={savingNotes ? "Saving notes…" : "Save notes on device"}
-                    onPress={() => void saveNotes()}
-                    disabled={
-                      !notesReady || savingNotes || isProcessingManual || checkoutQueued
-                    }
+                <View style={styles.notesPanel}>
+                  <TextInput
+                    accessibilityLabel="Visit notes"
+                    placeholder="Visit notes"
+                    placeholderTextColor={theme.colors.textMuted}
+                    value={notesReady ? visitNotes : ""}
+                    editable={canCheckout}
+                    onChangeText={(value) => {
+                      setVisitNotes(value);
+                      setNoteSaveStatus("");
+                    }}
+                    maxLength={2000}
+                    multiline
+                    style={styles.notesInput}
                   />
-                )}
-                {noteSaveStatus ? (
-                  <Text accessibilityLiveRegion="polite">{noteSaveStatus}</Text>
-                ) : null}
-                <TouchableOpacity
-                  style={styles.manualCheckoutBtn}
-                  onPress={handleManualCheckOut}
-                  disabled={
-                    !notesReady || savingNotes || isProcessingManual || checkoutQueued
-                  }
-                >
-                  <Text style={styles.manualBtnText}>
-                    {isProcessingManual ? "Checking Out…" : "Manual Check-out"}
-                  </Text>
-                </TouchableOpacity>
-              </View>
+                  {scope && (
+                    <VisitAction
+                      title={savingNotes ? "Saving notes…" : "Save notes on device"}
+                      onPress={() => void saveNotes()}
+                      disabled={!canCheckout}
+                    />
+                  )}
+                  {noteSaveStatus ? (
+                    <Text accessibilityLiveRegion="polite" style={styles.tripMeta}>
+                      {noteSaveStatus}
+                    </Text>
+                  ) : null}
+                </View>
+              </>
             )}
-
-            <TripMap stops={trip.stops} />
-            {activeVisitId && (
-              <VisitChecklist
-                key={activeVisitId}
-                client={apiClient}
-                visitId={activeVisitId}
-                tripId={trip.id}
-                userId={currentUserId}
-              />
+            <Text accessibilityRole="header" style={styles.timelineHeading}>
+              Journey timeline
+            </Text>
+            {milestones.map((event) => (
+              <View key={event.id} style={styles.stopCard}>
+                <Text style={styles.storeName}>
+                  {event.kind === "departure" ? "Departure" : "Arrival"} ·{" "}
+                  {event.placeLabel}
+                </Text>
+                <Text style={styles.tripMeta}>
+                  {event.source === "self_reported"
+                    ? "Self-reported by assigned traveler"
+                    : "Verified at destination store"}
+                </Text>
+                <Text style={styles.tripMeta}>{formatTimestamp(event.occurredAt)}</Text>
+              </View>
+            ))}
+            {canReportJourney &&
+              (usingCachedTrip ? (
+                <Text style={styles.tripMeta}>
+                  Reconnect to report a journey milestone.
+                </Text>
+              ) : (
+                <VisitAction
+                  title={journeyBusy ? "Recording…" : `Report ${nextMilestone}`}
+                  disabled={journeyBusy}
+                  onPress={() => void reportJourneyMilestone(nextMilestone)}
+                />
+              ))}
+            {journeyError && (
+              <Text accessibilityRole="alert" style={styles.tripMeta}>
+                {journeyError}
+              </Text>
             )}
           </>
         }
-        renderItem={({ item, index }) => {
+        renderItem={({ item }) => {
           const hasCoords = item.latitude !== null && item.longitude !== null;
+          const isCurrentStop =
+            Boolean(activeVisitId) &&
+            acceptedStopId === item.id &&
+            item.status === "planned";
+          const stopStatus = isCurrentStop
+            ? checkoutQueued
+              ? "Checkout pending"
+              : confirmed
+                ? "In progress"
+                : "Check-in pending"
+            : item.status === "visited"
+              ? "Visited"
+              : item.status === "skipped"
+                ? "Skipped"
+                : "Planned";
           return (
             <View style={styles.stopCard}>
               <View style={styles.stopHeader}>
-                <View style={styles.stopSequence}>
-                  <Text style={styles.sequenceText}>{index + 1}</Text>
+                <View
+                  style={[
+                    styles.stopSequence,
+                    item.status === "visited" && styles.badgeVisited,
+                  ]}
+                >
+                  <NativeIcon
+                    name={item.status === "visited" ? "check" : "store"}
+                    size={16}
+                    color={
+                      item.status === "visited"
+                        ? theme.colors.emeraldText
+                        : theme.colors.link
+                    }
+                  />
                 </View>
                 <View style={styles.stopInfo}>
                   <Text style={styles.storeName}>{item.storeName}</Text>
@@ -856,21 +993,17 @@ export function ActiveTripScreen({
                     item.status === "visited" ? styles.badgeVisited : styles.badgePlanned,
                   ]}
                 >
-                  {item.status}
+                  {stopStatus}
                 </Text>
               </View>
 
               <View style={styles.stopFooter}>
-                <Text style={styles.coordMeta}>
-                  {hasCoords
-                    ? "Store coordinates available"
-                    : "Store coordinates unavailable"}
-                </Text>
+                {!hasCoords && <Text style={styles.coordMeta}>Location unavailable</Text>}
 
                 {hasCoords && (
                   <TouchableOpacity
                     accessibilityRole="button"
-                    style={styles.manualCheckInBtn}
+                    style={styles.directionsBtn}
                     onPress={() => {
                       const url = `https://www.google.com/maps/dir/?api=1&destination=${item.latitude},${item.longitude}`;
                       void Linking.openURL(url).catch(() =>
@@ -878,7 +1011,7 @@ export function ActiveTripScreen({
                       );
                     }}
                   >
-                    <Text style={styles.manualBtnText}>Directions</Text>
+                    <Text style={styles.directionsText}>Directions</Text>
                   </TouchableOpacity>
                 )}
 
@@ -887,17 +1020,38 @@ export function ActiveTripScreen({
                   !activeVisitId &&
                   pending.length === 0 && (
                     <TouchableOpacity
-                      style={styles.manualCheckInBtn}
+                      accessibilityRole="button"
+                      accessibilityState={{
+                        disabled: isProcessingManual || isLoadingVisit,
+                      }}
+                      style={[
+                        styles.manualCheckInBtn,
+                        (isProcessingManual || isLoadingVisit) && styles.disabledAction,
+                      ]}
                       onPress={() => handleOpenCheckInModal(item)}
                       disabled={isProcessingManual || isLoadingVisit}
                     >
-                      <Text style={styles.manualBtnText}>Check-in (GPS)</Text>
+                      <Text style={styles.manualBtnText}>Check in</Text>
                     </TouchableOpacity>
                   )}
               </View>
             </View>
           );
         }}
+        ListFooterComponent={
+          <>
+            {!usingCachedTrip && trip.status !== "completed" && (
+              <GeofenceStatusBanner
+                isMonitoring={isMonitoring}
+                monitoredRegionsCount={monitoredCount}
+                consentState={consentState}
+                onOpenSettings={() => setModalVisible(true)}
+                onRevokeConsent={handleRevokeConsent}
+              />
+            )}
+            <TripMap stops={trip.stops} />
+          </>
+        }
       />
 
       {/* GPS Check-In Modal */}
@@ -922,203 +1076,170 @@ export function ActiveTripScreen({
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: MOBILE_THEME.colors.canvasBg,
-    paddingHorizontal: 20,
-    paddingTop: 16,
-    paddingBottom: 16,
-  },
-  navBar: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 12,
-  },
-  backBtn: {
-    minHeight: 48,
-    justifyContent: "center",
-    paddingVertical: 7,
-    paddingHorizontal: 14,
-    backgroundColor: MOBILE_THEME.colors.electricBlueSoft,
-    borderRadius: MOBILE_THEME.radii.pill,
-  },
-  backBtnText: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: MOBILE_THEME.colors.electricBlue,
-  },
-  signOutBtn: {
-    minHeight: 48,
-    justifyContent: "center",
-    paddingVertical: 7,
-    paddingHorizontal: 14,
-    backgroundColor: MOBILE_THEME.colors.surfaceCard,
-    borderWidth: 1,
-    borderColor: MOBILE_THEME.colors.borderSubtle,
-    borderRadius: MOBILE_THEME.radii.pill,
-  },
-  signOutBtnText: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: MOBILE_THEME.colors.textPrimary,
-  },
-  header: {
-    backgroundColor: MOBILE_THEME.colors.obsidianHero,
-    borderRadius: 24,
-    padding: 20,
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.08)",
-  },
-  headerEyebrow: {
-    fontSize: 10,
-    fontWeight: "700",
-    color: MOBILE_THEME.colors.periwinkle,
-    textTransform: "uppercase",
-    letterSpacing: 0.6,
-    marginBottom: 2,
-  },
-  tripTitle: {
-    fontSize: 23,
-    fontWeight: "800",
-    letterSpacing: -0.5,
-    color: "#FFFFFF",
-  },
-  tripMeta: {
-    fontSize: 12,
-    color: "rgba(255,255,255,0.7)",
-    marginTop: 3,
-  },
-  tripStatus: {
-    fontWeight: "700",
-    color: MOBILE_THEME.colors.periwinkle,
-  },
-  notesInput: {
-    width: "100%",
-    minHeight: 80,
-    padding: 12,
-    color: MOBILE_THEME.colors.textPrimary,
-    backgroundColor: MOBILE_THEME.colors.surfaceCard,
-    borderWidth: 1,
-    borderColor: MOBILE_THEME.colors.borderStrong,
-    borderRadius: MOBILE_THEME.radii.input,
-    textAlignVertical: "top",
-  },
-  activeVisitBar: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-    alignItems: "center",
-    justifyContent: "space-between",
-    backgroundColor: MOBILE_THEME.colors.emeraldSoft,
-    borderColor: "#a7f3d0",
-    borderWidth: 1,
-    borderRadius: 16,
-    padding: 12,
-    marginVertical: 6,
-  },
-  activeVisitText: {
-    fontSize: 13,
-    fontWeight: "700",
-    color: MOBILE_THEME.colors.emeraldText,
-  },
-  manualCheckoutBtn: {
-    minHeight: 48,
-    justifyContent: "center",
-    backgroundColor: MOBILE_THEME.colors.emeraldLive,
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: MOBILE_THEME.radii.pill,
-  },
-  stopsList: {
-    paddingVertical: 8,
-  },
-  stopCard: {
-    backgroundColor: MOBILE_THEME.colors.surfaceCard,
-    borderRadius: 20,
-    padding: 16,
-    marginBottom: 10,
-    borderWidth: 1,
-    borderColor: MOBILE_THEME.colors.borderSubtle,
-    shadowColor: "#10291F",
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.045,
-    shadowRadius: 10,
-    elevation: 2,
-  },
-  stopHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-  },
-  stopSequence: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: MOBILE_THEME.colors.electricBlue,
-    justifyContent: "center",
-    alignItems: "center",
-    marginRight: 10,
-  },
-  sequenceText: {
-    color: "#ffffff",
-    fontWeight: "800",
-    fontSize: 12,
-  },
-  stopInfo: {
-    flex: 1,
-  },
-  storeName: {
-    fontSize: 14,
-    fontWeight: "700",
-    color: MOBILE_THEME.colors.textPrimary,
-  },
-  storeAddress: {
-    fontSize: 11.5,
-    color: MOBILE_THEME.colors.textSecondary,
-    marginTop: 1,
-  },
-  stopStatusBadge: {
-    fontSize: 10,
-    fontWeight: "700",
-    textTransform: "uppercase",
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: MOBILE_THEME.radii.pill,
-  },
-  badgeVisited: {
-    backgroundColor: MOBILE_THEME.colors.emeraldSoft,
-    color: MOBILE_THEME.colors.emeraldText,
-  },
-  badgePlanned: {
-    backgroundColor: MOBILE_THEME.colors.canvasBg,
-    color: MOBILE_THEME.colors.textSecondary,
-  },
-  stopFooter: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginTop: 10,
-    paddingTop: 8,
-    borderTopWidth: 1,
-    borderTopColor: MOBILE_THEME.colors.borderSubtle,
-  },
-  coordMeta: {
-    fontSize: 11,
-    color: MOBILE_THEME.colors.textSecondary,
-  },
-  manualCheckInBtn: {
-    minHeight: 48,
-    justifyContent: "center",
-    backgroundColor: MOBILE_THEME.colors.electricBlue,
-    paddingHorizontal: 16,
-    paddingVertical: 11,
-    borderRadius: 14,
-  },
-  manualBtnText: {
-    color: "#ffffff",
-    fontSize: 12,
-    fontWeight: "700",
-  },
-});
+const useStyles = createThemedStyles((theme) =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: theme.colors.canvasBg,
+      paddingHorizontal: 16,
+      paddingBottom: 4,
+    },
+    header: {
+      backgroundColor: theme.colors.surfaceCard,
+      borderRadius: theme.radii.card,
+      padding: 14,
+      marginBottom: 14,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSubtle,
+      gap: 6,
+    },
+    progressTrack: {
+      height: 5,
+      borderRadius: 4,
+      overflow: "hidden",
+      backgroundColor: theme.colors.primarySoft,
+    },
+    progressFill: { height: "100%", backgroundColor: theme.colors.primary },
+    tripTitle: { color: theme.colors.textPrimary, fontSize: 17, fontWeight: "700" },
+    tripMeta: { color: theme.colors.textSecondary, fontSize: 13 },
+    timelineHeading: {
+      color: theme.colors.textPrimary,
+      fontWeight: "700",
+      fontSize: 19,
+      marginVertical: 10,
+    },
+    errorText: { color: theme.colors.dangerText },
+    notesPanel: { gap: 8, marginVertical: 8 },
+    syncNotice: {
+      backgroundColor: theme.colors.primarySoft,
+      borderRadius: theme.radii.card,
+      padding: 10,
+      gap: 6,
+      marginBottom: 8,
+    },
+    verification: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      backgroundColor: theme.colors.primarySoft,
+      borderRadius: theme.radii.input,
+      padding: 9,
+    },
+    verificationSuccess: { backgroundColor: theme.colors.emeraldSoft },
+    verifiedText: { color: theme.colors.emeraldText },
+    disabledAction: { opacity: 0.55 },
+    notesInput: {
+      width: "100%",
+      minHeight: 80,
+      padding: 12,
+      color: theme.colors.textPrimary,
+      backgroundColor: theme.colors.surfaceCard,
+      borderWidth: 1,
+      borderColor: theme.colors.borderStrong,
+      borderRadius: theme.radii.input,
+      textAlignVertical: "top",
+    },
+    activeVisitBar: {
+      gap: 10,
+      backgroundColor: theme.colors.surfaceCard,
+      borderColor: theme.colors.borderSubtle,
+      borderWidth: 1,
+      borderRadius: theme.radii.card,
+      padding: 12,
+      marginBottom: 10,
+    },
+    activeVisitText: {
+      flex: 1,
+      fontSize: 13,
+      fontWeight: "600",
+      color: theme.colors.link,
+    },
+    manualCheckoutBtn: {
+      minHeight: 48,
+      justifyContent: "center",
+      alignItems: "center",
+      backgroundColor: theme.colors.primary,
+      borderRadius: theme.radii.input,
+    },
+    stopsList: {
+      paddingVertical: 8,
+    },
+    stopCard: {
+      paddingVertical: 10,
+      paddingLeft: 10,
+      marginLeft: 14,
+      borderLeftWidth: 1,
+      borderColor: theme.colors.borderSubtle,
+    },
+    stopHeader: {
+      flexDirection: "row",
+      alignItems: "center",
+    },
+    stopSequence: {
+      width: 28,
+      height: 28,
+      borderRadius: 14,
+      backgroundColor: theme.colors.primarySoft,
+      justifyContent: "center",
+      alignItems: "center",
+      marginRight: 9,
+      marginLeft: -24,
+    },
+    stopInfo: {
+      flex: 1,
+    },
+    storeName: {
+      fontSize: 14,
+      fontWeight: "600",
+      color: theme.colors.textPrimary,
+    },
+    storeAddress: {
+      fontSize: 11.5,
+      color: theme.colors.textSecondary,
+      marginTop: 1,
+    },
+    stopStatusBadge: {
+      fontSize: 10,
+      fontWeight: "600",
+      textTransform: "uppercase",
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+      borderRadius: theme.radii.pill,
+    },
+    badgeVisited: {
+      backgroundColor: theme.colors.emeraldSoft,
+      color: theme.colors.emeraldText,
+    },
+    badgePlanned: {
+      backgroundColor: theme.colors.canvasBg,
+      color: theme.colors.textSecondary,
+    },
+    stopFooter: {
+      flexDirection: "row",
+      alignItems: "center",
+      flexWrap: "wrap",
+      gap: 8,
+      marginTop: 6,
+      marginLeft: 12,
+    },
+    coordMeta: {
+      fontSize: 11,
+      color: theme.colors.textSecondary,
+    },
+    directionsBtn: { minHeight: 48, justifyContent: "center", paddingHorizontal: 10 },
+    directionsText: { color: theme.colors.link, fontWeight: "600", fontSize: 13 },
+    manualCheckInBtn: {
+      minHeight: 48,
+      justifyContent: "center",
+      backgroundColor: theme.colors.primary,
+      paddingHorizontal: 16,
+      paddingVertical: 11,
+      borderRadius: 14,
+    },
+    manualBtnText: {
+      color: theme.colors.onPrimary,
+      fontSize: 12,
+      fontWeight: "600",
+    },
+  })
+);

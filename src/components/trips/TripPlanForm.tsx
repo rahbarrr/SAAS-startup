@@ -78,7 +78,7 @@ export function TripPlanForm({
         (store) => store.city.trim().toLocaleLowerCase() === normalizedDestination
       )
     : [];
-  const actionGuard = createInFlightActionGuard();
+  const [actionGuard] = useState(createInFlightActionGuard);
 
   useEffect(() => {
     if (destinationStores.length === 0) {
@@ -231,7 +231,7 @@ export function TripPlanForm({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
-      <section className="card-header">
+      <section className="page-header">
         <div>
           <Link
             href="/trips"
@@ -240,11 +240,11 @@ export function TripPlanForm({
           >
             ← Back to Field Trips
           </Link>
-          <h1 style={{ margin: "0 0 0.25rem", fontSize: "1.5rem" }}>
-            {mode === "create" ? "Plan Field Trip" : "Edit Field Trip"}
+          <h1 className="page-title">
+            {mode === "create" ? "Plan a trip" : "Edit trip"}
           </h1>
           <p className="card-meta">
-            Build a clear journey plan for manager review and field execution.
+            Choose your dates and stops, then save a draft or submit it for review.
           </p>
         </div>
         <StatusBadge descriptor={getApprovalStatusDescriptor(status)} />

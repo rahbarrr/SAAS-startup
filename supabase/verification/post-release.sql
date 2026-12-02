@@ -65,6 +65,28 @@ begin
     raise exception 'organization_invitations pending uniqueness index is missing';
   end if;
 
+  -- V3 requires both visit triggers, a read-scoped journey table and private evidence.
+  perform 'public.trip_journey_milestones'::regclass;
+  perform 'public.record_trip_journey_milestone(uuid, uuid, text)'::regprocedure;
+  if has_table_privilege('authenticated', 'public.visits', 'INSERT') then
+    raise exception 'Authenticated visit inserts must use the validated RPC';
+  end if;
+  if not has_table_privilege('authenticated', 'public.trip_journey_milestones', 'SELECT')
+    or has_table_privilege('authenticated', 'public.trip_journey_milestones', 'INSERT,UPDATE,DELETE') then
+    raise exception 'Journey milestones must be read-only for direct authenticated requests';
+  end if;
+  if 2 <> (
+    select count(*) from pg_trigger
+    where tgrelid = 'public.visits'::regclass
+      and tgname in ('enforce_visit_checkin_geofence', 'record_verified_destination_milestone')
+      and tgenabled in ('O', 'A')
+  ) then
+    raise exception 'Required visit and journey triggers must be enabled';
+  end if;
+  if not exists (select 1 from storage.buckets where id = 'visit-evidence' and not public) then
+    raise exception 'The visit-evidence bucket must exist and remain private';
+  end if;
+
   -- 3. Audit immutability trigger must be present.
   if not exists (
     select 1 from pg_trigger t

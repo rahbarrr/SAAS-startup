@@ -49,6 +49,27 @@ export function formatCalendarDateOnlyUtc(dateOnly: string | null | undefined): 
   return `${monthName} ${String(day).padStart(2, "0")}, ${year} (UTC)`;
 }
 
+export function formatDurationMinutes(minutes: number): string {
+  const hours = Math.floor(minutes / 60);
+  const remainder = minutes % 60;
+  return hours ? `${hours} hr${remainder ? ` ${remainder} min` : ""}` : `${minutes} min`;
+}
+
+const tripDateFormat = new Intl.DateTimeFormat("en", {
+  dateStyle: "medium",
+  timeZone: "UTC",
+});
+
+export function formatUtcDateRange(startDate: string, endDate: string): string {
+  const start = new Date(startDate);
+  const end = new Date(endDate);
+  return Number.isFinite(start.getTime()) &&
+    Number.isFinite(end.getTime()) &&
+    start <= end
+    ? tripDateFormat.formatRange(start, end)
+    : "Schedule unavailable";
+}
+
 /**
  * Formats an ISO-8601 server timestamp (`timestamptz`, such as `checked_in_at`, `submitted_at`, `decided_at`)
  * into a deterministic UTC timestamp string (`YYYY-MM-DD HH:mm UTC`).
@@ -226,6 +247,7 @@ export interface CapturedDeviceLocationPayload {
   latitude?: number;
   longitude?: number;
   accuracyMeters?: number;
+  recordedAt?: string;
 }
 
 /**
@@ -254,6 +276,7 @@ export async function captureDeviceLocationWithConsent(): Promise<CapturedDevice
             latitude: position.coords.latitude,
             longitude: position.coords.longitude,
             accuracyMeters: position.coords.accuracy,
+            recordedAt: new Date(position.timestamp).toISOString(),
           });
         },
         (error) => {
@@ -266,7 +289,7 @@ export async function captureDeviceLocationWithConsent(): Promise<CapturedDevice
         {
           enableHighAccuracy: true,
           timeout: 8000,
-          maximumAge: 10000,
+          maximumAge: 0,
         }
       );
     } catch {

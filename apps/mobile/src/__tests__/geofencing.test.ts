@@ -69,23 +69,20 @@ describe("FieldTrack Mobile Geofencing Manager", () => {
     await GeofenceManager.stopGeofencing();
   });
 
-  it("builds and parses region identifiers reliably", () => {
-    const tripId = "trip-123";
-    const stopId = "stop-456";
-    const storeId = "store-789";
-
-    const id = buildRegionIdentifier(tripId, stopId, storeId);
-    expect(id).toBe("trip-123:stop-456:store-789");
-
-    const parsed = parseRegionIdentifier(id);
-    expect(parsed).toEqual({
-      tripId: "trip-123",
-      tripStopId: "stop-456",
-      storeId: "store-789",
+  it("fits Android's ID limit with real UUIDs and parses legacy iOS registrations", () => {
+    const tripId = "2b1c490e-18bf-413b-a770-4c6078c7f992";
+    const tripStopId = "21888cfd-fa33-4617-b431-7fa5d4d234e5";
+    const storeId = "40000000-0000-4000-8000-000000000002";
+    const id = buildRegionIdentifier(tripId, tripStopId);
+    expect(id.length).toBeLessThanOrEqual(100);
+    expect(parseRegionIdentifier(id)).toEqual({ tripId, tripStopId });
+    expect(parseRegionIdentifier(`${id}:${storeId}`)).toEqual({
+      tripId,
+      tripStopId,
+      storeId,
     });
-
     expect(parseRegionIdentifier("invalid")).toBeNull();
-    expect(parseRegionIdentifier("a:b")).toBeNull();
+    expect(parseRegionIdentifier("a:b:")).toBeNull();
     expect(FIELDTRACK_GEOFENCE_TASK).toBe("FIELDTRACK_BACKGROUND_GEOFENCE_TASK");
   });
 
@@ -128,8 +125,8 @@ describe("FieldTrack Mobile Geofencing Manager", () => {
     expect(result.registeredCount).toBe(2);
     expect(result.regions).toHaveLength(2);
     expect(result.regions[0]?.radius).toBe(DEFAULT_GEOFENCE_RADIUS_METERS);
-    expect(result.regions[0]?.identifier).toBe("trip-1:stop-1:store-1");
-    expect(result.regions[1]?.identifier).toBe("trip-1:stop-2:store-2");
+    expect(result.regions[0]?.identifier).toBe("trip-1:stop-1");
+    expect(result.regions[1]?.identifier).toBe("trip-1:stop-2");
     expect(result.skippedUnconfiguredCount).toBe(0);
     expect(result.overlappingRegionWarnings).toHaveLength(0);
   });
@@ -218,7 +215,7 @@ describe("FieldTrack Mobile Geofencing Manager", () => {
 
     const result = await GeofenceManager.registerTripGeofences(trip);
     expect(result.registeredCount).toBe(1);
-    expect(result.regions[0]?.identifier).toBe("trip-2:stop-1:store-1");
+    expect(result.regions[0]?.identifier).toBe("trip-2:stop-1");
     expect(result.skippedUnconfiguredCount).toBe(1);
   });
 

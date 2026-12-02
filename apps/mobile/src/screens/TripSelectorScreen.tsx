@@ -1,3 +1,5 @@
+import { formatTripDates, formatTripStatus } from "../services/formatting";
+import { WorkspaceHeader } from "../components/WorkspaceHeader";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -15,7 +17,7 @@ import { VisitAction } from "../components/VisitAction";
 import { FieldTrackMobileApiClient } from "../services/api";
 import { MobileAuthService } from "../services/auth";
 import { TripRequestScreen } from "./TripRequestScreen";
-import { MOBILE_THEME } from "../theme";
+import { createThemedStyles } from "../theme";
 import type { MobileAuthSession, MobileTrip, MobileTripSummary } from "../types";
 
 export interface TripSelectorScreenProps {
@@ -37,6 +39,7 @@ export function TripSelectorScreen({
   onSelectTrip,
   onSignOut,
 }: TripSelectorScreenProps): React.JSX.Element {
+  const { styles, theme } = useStyles();
   const [trips, setTrips] = useState<MobileTripSummary[]>([]);
   const [searchText, setSearchText] = useState("");
   const [search, setSearch] = useState("");
@@ -251,10 +254,8 @@ export function TripSelectorScreen({
       item.ownerUserId === session.user.id &&
       (item.status === "approved" || item.status === "in_progress")
   );
-  const pendingOrDraftCount = trips.filter(
-    (t) =>
-      t.status === "draft" || t.status === "submitted" || t.status === "changes_requested"
-  ).length;
+  const nextTrip =
+    executableTrips.find((trip) => trip.status === "in_progress") ?? executableTrips[0];
 
   return (
     <KeyboardAvoidingView
@@ -267,16 +268,19 @@ export function TripSelectorScreen({
         keyboardDismissMode="on-drag"
         ListHeaderComponent={
           <>
-            {/* User & Workspace Bar */}
-            <View style={styles.topBar}>
-              <View style={styles.userCol}>
-                <Text style={styles.screenTitle}>Select Active Field Trip</Text>
-                <Text style={styles.userEmail}>{session.user.email}</Text>
-              </View>
-              <TouchableOpacity style={styles.signOutBtn} onPress={onSignOut}>
-                <Text style={styles.signOutText}>Sign Out</Text>
+            <WorkspaceHeader
+              title="Trips"
+              context={canReview ? "Workspace trips" : "Assigned fieldwork"}
+            />
+            {!activeOrgId && (
+              <TouchableOpacity
+                accessibilityRole="button"
+                style={styles.signOutBtn}
+                onPress={onSignOut}
+              >
+                <Text style={styles.signOutText}>Sign out</Text>
               </TouchableOpacity>
-            </View>
+            )}
 
             {/* Organization Selector */}
             {session.organizations.length > 0 ? (
@@ -383,71 +387,24 @@ export function TripSelectorScreen({
               </View>
             ) : null}
 
-            {/* Compact 2-Column Mobile KPI Grid (Section 2) */}
-            <View style={styles.kpiGridRow}>
-              <View style={styles.kpiCompactCard}>
-                <View style={styles.kpiCompactHeader}>
-                  <View
-                    style={[
-                      styles.kpiDot,
-                      { backgroundColor: MOBILE_THEME.colors.electricBlue },
-                    ]}
-                  />
-                  <Text style={styles.kpiCompactLabel}>Active Routes</Text>
-                </View>
-                <Text style={styles.kpiCompactValue}>{executableTrips.length}</Text>
-                <Text style={styles.kpiCompactSub}>Authorized &amp; ready</Text>
-              </View>
-              <View style={styles.kpiCompactCard}>
-                <View style={styles.kpiCompactHeader}>
-                  <View
-                    style={[
-                      styles.kpiDot,
-                      { backgroundColor: MOBILE_THEME.colors.emeraldLive },
-                    ]}
-                  />
-                  <Text style={styles.kpiCompactLabel}>Store Geofence</Text>
-                </View>
-                <Text style={styles.kpiCompactValue}>150m</Text>
-                <Text style={styles.kpiCompactSub}>60s GPS cadence</Text>
-              </View>
-            </View>
-
-            {/* Reference Dark Obsidian Field Summary Card (Section 3) */}
-            <View style={styles.heroObsidianCard}>
-              <View style={styles.heroHeaderRow}>
-                <View>
-                  <Text style={styles.heroEyebrow}>Field Operations Summary</Text>
-                  <Text style={styles.heroValue}>
-                    {executableTrips.length} Active Routes
-                  </Text>
-                </View>
-                <View style={styles.heroLivePill}>
-                  <Text style={styles.heroLivePillText}>● 60s GPS</Text>
-                </View>
-              </View>
-              <Text style={styles.heroSubtitle}>
-                150m store geofencing • {pendingOrDraftCount} pending/draft itineraries
-              </Text>
-              <View style={styles.heroBarTrack}>
-                <View
-                  style={[
-                    styles.heroBarPrimary,
-                    {
-                      flex: Math.max(1, executableTrips.length),
-                    },
-                  ]}
-                />
-                <View
-                  style={[
-                    styles.heroBarSecondary,
-                    {
-                      flex: Math.max(1, pendingOrDraftCount),
-                    },
-                  ]}
+            {nextTrip && !isLoading && !errorMessage && !search ? (
+              <View style={styles.featuredTrip}>
+                <Text style={styles.featuredStatus}>
+                  {nextTrip.status === "in_progress" ? "In progress" : "Approved trip"}
+                </Text>
+                <Text accessibilityRole="header" style={styles.featuredTitle}>
+                  {nextTrip.title}
+                </Text>
+                <Text style={styles.featuredStatus}>
+                  {formatTripDates(nextTrip.startDate, nextTrip.endDate)}
+                </Text>
+                <VisitAction
+                  title={loadingTripId === nextTrip.id ? "Opening…" : "Open itinerary"}
+                  onPress={() => void handleOpenTrip(nextTrip)}
+                  disabled={loadingTripId !== null}
                 />
               </View>
-            </View>
+            ) : null}
 
             <View style={styles.sectionHeader}>
               <Text style={styles.sectionTitle}>Trips ({trips.length} loaded)</Text>
@@ -467,7 +424,7 @@ export function TripSelectorScreen({
                 accessibilityLabel="Search trips"
                 style={styles.searchInput}
                 placeholder="Search trips"
-                placeholderTextColor={MOBILE_THEME.colors.textMuted}
+                placeholderTextColor={theme.colors.textMuted}
                 value={searchText}
                 onChangeText={setSearchText}
                 maxLength={120}
@@ -486,16 +443,6 @@ export function TripSelectorScreen({
               ) : null}
             </View>
 
-            {pendingOrDraftCount > 0 ? (
-              <View style={styles.infoBanner}>
-                <Text style={styles.infoBannerText}>
-                  Note: You also have {pendingOrDraftCount} trip(s) in draft/submitted
-                  status. Only manager-approved or in-progress trips can activate store
-                  geofencing.
-                </Text>
-              </View>
-            ) : null}
-
             {activeOrgId && (
               <VisitAction title="New trip request" onPress={() => setRequest({})} />
             )}
@@ -504,7 +451,7 @@ export function TripSelectorScreen({
         ListEmptyComponent={
           isLoading ? (
             <View style={styles.centeredState}>
-              <ActivityIndicator size="large" color={MOBILE_THEME.colors.forest800} />
+              <ActivityIndicator size="large" color={theme.colors.primary} />
               <Text style={styles.stateText}>Loading your field trips…</Text>
             </View>
           ) : trips.length === 0 && errorMessage ? undefined : trips.length === 0 ? (
@@ -560,12 +507,12 @@ export function TripSelectorScreen({
                       : styles.statusApproved,
                   ]}
                 >
-                  {item.status.replace("_", " ").toUpperCase()}
+                  {formatTripStatus(item.status)}
                 </Text>
               </View>
 
               <Text style={styles.tripDates}>
-                Schedule: {item.startDate} → {item.endDate}
+                Schedule: {formatTripDates(item.startDate, item.endDate)}
               </Text>
               {item.purpose ? (
                 <Text style={styles.tripPurpose} numberOfLines={2}>
@@ -601,407 +548,297 @@ export function TripSelectorScreen({
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: MOBILE_THEME.colors.canvasBg,
-    paddingHorizontal: 20,
-    paddingTop: 16,
-    paddingBottom: 16,
-  },
-  tripSearch: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    gap: 8,
-    marginBottom: 12,
-  },
-  searchInput: {
-    flexGrow: 1,
-    flexBasis: 140,
-    minHeight: 48,
-    paddingHorizontal: 12,
-    borderRadius: MOBILE_THEME.radii.input,
-    borderWidth: 1,
-    borderColor: MOBILE_THEME.colors.borderStrong,
-    backgroundColor: MOBILE_THEME.colors.surfaceCard,
-    color: MOBILE_THEME.colors.textPrimary,
-  },
-  topBar: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 14,
-  },
-  userCol: {
-    flex: 1,
-    marginRight: 12,
-  },
-  screenTitle: {
-    fontSize: 25,
-    fontWeight: "800",
-    letterSpacing: -0.7,
-    color: MOBILE_THEME.colors.textPrimary,
-  },
-  userEmail: {
-    fontSize: 12,
-    color: MOBILE_THEME.colors.textSecondary,
-    marginTop: 2,
-  },
-  signOutBtn: {
-    backgroundColor: MOBILE_THEME.colors.surfaceCard,
-    borderWidth: 1,
-    borderColor: MOBILE_THEME.colors.borderSubtle,
-    paddingHorizontal: 15,
-    paddingVertical: 10,
-    borderRadius: MOBILE_THEME.radii.pill,
-  },
-  signOutText: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: MOBILE_THEME.colors.textPrimary,
-  },
-  orgRow: {
-    marginBottom: 12,
-  },
-  orgLabel: {
-    fontSize: 11,
-    fontWeight: "700",
-    color: MOBILE_THEME.colors.textSecondary,
-    textTransform: "uppercase",
-    marginBottom: 6,
-  },
-  orgPills: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-  },
-  orgPill: {
-    backgroundColor: MOBILE_THEME.colors.surfaceCard,
-    borderWidth: 1,
-    borderColor: MOBILE_THEME.colors.borderSubtle,
-    borderRadius: MOBILE_THEME.radii.pill,
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-  },
-  orgPillSelected: {
-    backgroundColor: MOBILE_THEME.colors.electricBlue,
-    borderColor: MOBILE_THEME.colors.electricBlue,
-  },
-  orgPillText: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: MOBILE_THEME.colors.textSecondary,
-  },
-  orgPillTextSelected: {
-    color: "#ffffff",
-  },
-  heroObsidianCard: {
-    backgroundColor: MOBILE_THEME.colors.obsidianHero,
-    borderRadius: 24,
-    padding: 20,
-    marginBottom: 16,
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.08)",
-  },
-  heroHeaderRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "flex-start",
-  },
-  heroLivePill: {
-    backgroundColor: "rgba(16, 185, 129, 0.16)",
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 999,
-  },
-  heroLivePillText: {
-    fontSize: 10,
-    fontWeight: "700",
-    color: MOBILE_THEME.colors.emeraldLive,
-  },
-  kpiGridRow: {
-    flexDirection: "row",
-    gap: 10,
-    marginBottom: 10,
-  },
-  kpiCompactCard: {
-    flex: 1,
-    backgroundColor: MOBILE_THEME.colors.surfaceCard,
-    borderRadius: 20,
-    padding: 15,
-    borderWidth: 1,
-    borderColor: MOBILE_THEME.colors.borderSubtle,
-    shadowColor: "#10291F",
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.05,
-    shadowRadius: 10,
-    elevation: 2,
-  },
-  kpiCompactHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    marginBottom: 4,
-  },
-  kpiDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-    marginRight: 6,
-  },
-  kpiCompactLabel: {
-    fontSize: 11,
-    fontWeight: "700",
-    color: MOBILE_THEME.colors.textSecondary,
-  },
-  kpiCompactValue: {
-    fontSize: 20,
-    fontWeight: "800",
-    color: MOBILE_THEME.colors.textPrimary,
-  },
-  kpiCompactSub: {
-    fontSize: 11,
-    color: MOBILE_THEME.colors.textMuted,
-    marginTop: 1,
-  },
-  heroEyebrow: {
-    fontSize: 10,
-    fontWeight: "700",
-    color: MOBILE_THEME.colors.periwinkle,
-    textTransform: "uppercase",
-    letterSpacing: 0.6,
-  },
-  heroValue: {
-    fontSize: 21,
-    fontWeight: "800",
-    color: "#FFFFFF",
-    marginTop: 2,
-  },
-  heroSubtitle: {
-    fontSize: 11,
-    color: "rgba(255,255,255,0.68)",
-    marginTop: 2,
-    marginBottom: 10,
-  },
-  heroBarTrack: {
-    flexDirection: "row",
-    height: 8,
-    gap: 6,
-  },
-  heroBarPrimary: {
-    backgroundColor: MOBILE_THEME.colors.electricBlue,
-    borderRadius: 999,
-  },
-  heroBarSecondary: {
-    backgroundColor: MOBILE_THEME.colors.periwinkle,
-    borderRadius: 999,
-  },
-  warningBox: {
-    backgroundColor: MOBILE_THEME.colors.warningSoft,
-    borderColor: "#fde68a",
-    borderWidth: 1,
-    borderRadius: 14,
-    padding: 12,
-    marginBottom: 12,
-  },
-  warningText: {
-    fontSize: 12,
-    color: MOBILE_THEME.colors.warningText,
-    lineHeight: 17,
-  },
-  onboardingCard: {
-    marginTop: 10,
-    backgroundColor: "#ffffff",
-    borderRadius: 14,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: "#fde68a",
-  },
-  onboardingTitle: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: MOBILE_THEME.colors.textPrimary,
-    marginBottom: 6,
-  },
-  onboardingInput: {
-    backgroundColor: "#f8fafc",
-    borderWidth: 1,
-    borderColor: MOBILE_THEME.colors.borderStrong,
-    borderRadius: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    fontSize: 12,
-    color: MOBILE_THEME.colors.textPrimary,
-    marginBottom: 6,
-  },
-  onboardingBtn: {
-    backgroundColor: MOBILE_THEME.colors.electricBlue,
-    borderRadius: MOBILE_THEME.radii.pill,
-    paddingVertical: 9,
-    alignItems: "center",
-  },
-  onboardingBtnText: {
-    color: "#ffffff",
-    fontSize: 12,
-    fontWeight: "700",
-  },
-  onboardingSecondaryBtn: {
-    backgroundColor: MOBILE_THEME.colors.canvasBg,
-    borderRadius: MOBILE_THEME.radii.pill,
-    paddingVertical: 9,
-    alignItems: "center",
-  },
-  onboardingSecondaryBtnText: {
-    color: MOBILE_THEME.colors.textPrimary,
-    fontSize: 12,
-    fontWeight: "700",
-  },
-  errorBox: {
-    backgroundColor: MOBILE_THEME.colors.dangerSoft,
-    borderColor: "#fecaca",
-    borderWidth: 1,
-    borderRadius: 12,
-    padding: 12,
-    marginBottom: 12,
-  },
-  errorText: {
-    fontSize: 12,
-    color: "#b91c1c",
-    lineHeight: 17,
-  },
-  sectionHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 10,
-  },
-  sectionTitle: {
-    fontSize: 15,
-    fontWeight: "800",
-    color: MOBILE_THEME.colors.textPrimary,
-  },
-  refreshBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    backgroundColor: MOBILE_THEME.colors.electricBlueSoft,
-    borderRadius: MOBILE_THEME.radii.pill,
-  },
-  refreshBtnText: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: MOBILE_THEME.colors.electricBlue,
-  },
-  infoBanner: {
-    backgroundColor: "#ffffff",
-    borderColor: MOBILE_THEME.colors.borderSubtle,
-    borderWidth: 1,
-    borderRadius: 14,
-    padding: 10,
-    marginBottom: 10,
-  },
-  infoBannerText: {
-    fontSize: 11,
-    color: MOBILE_THEME.colors.textSecondary,
-    lineHeight: 16,
-  },
-  centeredState: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    padding: 24,
-  },
-  stateText: {
-    fontSize: 13,
-    color: MOBILE_THEME.colors.textSecondary,
-    marginTop: 10,
-  },
-  emptyCard: {
-    backgroundColor: MOBILE_THEME.colors.surfaceCard,
-    borderRadius: MOBILE_THEME.radii.card,
-    padding: 20,
-    borderWidth: 1,
-    borderColor: MOBILE_THEME.colors.borderSubtle,
-    marginTop: 12,
-  },
-  emptyTitle: {
-    fontSize: 15,
-    fontWeight: "800",
-    color: MOBILE_THEME.colors.textPrimary,
-    marginBottom: 6,
-  },
-  emptySubtitle: {
-    fontSize: 13,
-    color: MOBILE_THEME.colors.textSecondary,
-    lineHeight: 19,
-  },
-  listContent: {
-    width: "100%",
-    maxWidth: 720,
-    alignSelf: "center",
-    paddingBottom: 24,
-  },
-  tripCard: {
-    backgroundColor: MOBILE_THEME.colors.surfaceCard,
-    borderRadius: 20,
-    padding: 18,
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: MOBILE_THEME.colors.borderSubtle,
-    shadowColor: "#10291F",
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.045,
-    shadowRadius: 10,
-    elevation: 2,
-  },
-  tripCardHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "flex-start",
-    marginBottom: 4,
-  },
-  tripTitle: {
-    flex: 1,
-    fontSize: 15,
-    fontWeight: "800",
-    color: MOBILE_THEME.colors.textPrimary,
-    marginRight: 8,
-  },
-  statusBadge: {
-    fontSize: 10,
-    fontWeight: "700",
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: MOBILE_THEME.radii.pill,
-  },
-  statusApproved: {
-    backgroundColor: MOBILE_THEME.colors.emeraldSoft,
-    color: MOBILE_THEME.colors.emeraldText,
-  },
-  statusInProgress: {
-    backgroundColor: MOBILE_THEME.colors.electricBlueSoft,
-    color: MOBILE_THEME.colors.electricBlue,
-  },
-  tripDates: {
-    fontSize: 12,
-    color: MOBILE_THEME.colors.textSecondary,
-    marginBottom: 4,
-  },
-  tripPurpose: {
-    fontSize: 12,
-    color: MOBILE_THEME.colors.textSecondary,
-    marginBottom: 12,
-    lineHeight: 17,
-  },
-  selectTripBtn: {
-    backgroundColor: MOBILE_THEME.colors.electricBlue,
-    borderRadius: 14,
-    paddingVertical: 14,
-    alignItems: "center",
-    marginTop: 8,
-  },
-  selectTripBtnText: {
-    color: "#ffffff",
-    fontSize: 13,
-    fontWeight: "700",
-  },
-});
+const useStyles = createThemedStyles((theme) =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: theme.colors.canvasBg,
+      paddingHorizontal: 20,
+      paddingTop: 16,
+      paddingBottom: 16,
+    },
+    tripSearch: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      alignItems: "center",
+      gap: 8,
+      marginBottom: 12,
+    },
+    searchInput: {
+      flexGrow: 1,
+      flexBasis: 140,
+      minHeight: 48,
+      paddingHorizontal: 12,
+      borderRadius: theme.radii.input,
+      borderWidth: 1,
+      borderColor: theme.colors.borderStrong,
+      backgroundColor: theme.colors.surfaceCard,
+      color: theme.colors.textPrimary,
+    },
+    signOutBtn: {
+      backgroundColor: theme.colors.surfaceCard,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSubtle,
+      paddingHorizontal: 15,
+      paddingVertical: 10,
+      borderRadius: theme.radii.pill,
+    },
+    signOutText: {
+      fontSize: 12,
+      fontWeight: "600",
+      color: theme.colors.textPrimary,
+    },
+    orgRow: {
+      marginBottom: 12,
+    },
+    orgLabel: {
+      fontSize: 11,
+      fontWeight: "600",
+      color: theme.colors.textSecondary,
+      textTransform: "uppercase",
+      marginBottom: 6,
+    },
+    orgPills: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: 8,
+    },
+    orgPill: {
+      backgroundColor: theme.colors.surfaceCard,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSubtle,
+      borderRadius: theme.radii.pill,
+      paddingHorizontal: 14,
+      paddingVertical: 6,
+    },
+    orgPillSelected: {
+      backgroundColor: theme.colors.primary,
+      borderColor: theme.colors.primary,
+    },
+    orgPillText: {
+      fontSize: 12,
+      fontWeight: "600",
+      color: theme.colors.textSecondary,
+    },
+    orgPillTextSelected: {
+      color: theme.colors.onPrimary,
+    },
+    featuredTrip: {
+      backgroundColor: theme.colors.primarySoft,
+      borderRadius: theme.radii.card,
+      padding: 16,
+      marginBottom: 16,
+      gap: 8,
+    },
+    featuredStatus: { fontSize: 14, color: theme.colors.textSecondary },
+    featuredTitle: { fontSize: 24, fontWeight: "600", color: theme.colors.textPrimary },
+    warningBox: {
+      backgroundColor: theme.colors.warningSoft,
+      borderColor: theme.colors.borderStrong,
+      borderWidth: 1,
+      borderRadius: 14,
+      padding: 12,
+      marginBottom: 12,
+    },
+    warningText: {
+      fontSize: 12,
+      color: theme.colors.warningText,
+      lineHeight: 17,
+    },
+    onboardingCard: {
+      marginTop: 10,
+      backgroundColor: theme.colors.surfaceCard,
+      borderRadius: 14,
+      padding: 12,
+      borderWidth: 1,
+      borderColor: theme.colors.borderStrong,
+    },
+    onboardingTitle: {
+      fontSize: 12,
+      fontWeight: "600",
+      color: theme.colors.textPrimary,
+      marginBottom: 6,
+    },
+    onboardingInput: {
+      backgroundColor: theme.colors.canvasBg,
+      borderWidth: 1,
+      borderColor: theme.colors.borderStrong,
+      borderRadius: 10,
+      paddingHorizontal: 10,
+      paddingVertical: 8,
+      fontSize: 12,
+      color: theme.colors.textPrimary,
+      marginBottom: 6,
+    },
+    onboardingBtn: {
+      backgroundColor: theme.colors.primary,
+      borderRadius: theme.radii.pill,
+      paddingVertical: 9,
+      alignItems: "center",
+    },
+    onboardingBtnText: {
+      color: theme.colors.onPrimary,
+      fontSize: 12,
+      fontWeight: "600",
+    },
+    onboardingSecondaryBtn: {
+      backgroundColor: theme.colors.canvasBg,
+      borderRadius: theme.radii.pill,
+      paddingVertical: 9,
+      alignItems: "center",
+    },
+    onboardingSecondaryBtnText: {
+      color: theme.colors.textPrimary,
+      fontSize: 12,
+      fontWeight: "600",
+    },
+    errorBox: {
+      backgroundColor: theme.colors.dangerSoft,
+      borderColor: theme.colors.borderStrong,
+      borderWidth: 1,
+      borderRadius: 12,
+      padding: 12,
+      marginBottom: 12,
+    },
+    errorText: {
+      fontSize: 12,
+      color: theme.colors.dangerText,
+      lineHeight: 17,
+    },
+    sectionHeader: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+      marginBottom: 10,
+    },
+    sectionTitle: {
+      fontSize: 15,
+      fontWeight: "600",
+      color: theme.colors.textPrimary,
+    },
+    refreshBtn: {
+      paddingHorizontal: 12,
+      paddingVertical: 5,
+      backgroundColor: theme.colors.primarySoft,
+      borderRadius: theme.radii.pill,
+    },
+    refreshBtnText: {
+      fontSize: 12,
+      fontWeight: "600",
+      color: theme.colors.link,
+    },
+    infoBanner: {
+      backgroundColor: theme.colors.surfaceCard,
+      borderColor: theme.colors.borderSubtle,
+      borderWidth: 1,
+      borderRadius: 14,
+      padding: 10,
+      marginBottom: 10,
+    },
+    infoBannerText: {
+      fontSize: 11,
+      color: theme.colors.textSecondary,
+      lineHeight: 16,
+    },
+    centeredState: {
+      flex: 1,
+      justifyContent: "center",
+      alignItems: "center",
+      padding: 24,
+    },
+    stateText: {
+      fontSize: 13,
+      color: theme.colors.textSecondary,
+      marginTop: 10,
+    },
+    emptyCard: {
+      backgroundColor: theme.colors.surfaceCard,
+      borderRadius: theme.radii.card,
+      padding: 20,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSubtle,
+      marginTop: 12,
+    },
+    emptyTitle: {
+      fontSize: 15,
+      fontWeight: "600",
+      color: theme.colors.textPrimary,
+      marginBottom: 6,
+    },
+    emptySubtitle: {
+      fontSize: 13,
+      color: theme.colors.textSecondary,
+      lineHeight: 19,
+    },
+    listContent: {
+      width: "100%",
+      maxWidth: 720,
+      alignSelf: "center",
+      paddingBottom: 24,
+    },
+    tripCard: {
+      backgroundColor: theme.colors.surfaceCard,
+      borderRadius: 20,
+      padding: 18,
+      marginBottom: 12,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSubtle,
+      shadowColor: "#10291F",
+      shadowOffset: { width: 0, height: 3 },
+      shadowOpacity: 0.045,
+      shadowRadius: 10,
+      elevation: 2,
+    },
+    tripCardHeader: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "flex-start",
+      marginBottom: 4,
+    },
+    tripTitle: {
+      flex: 1,
+      fontSize: 15,
+      fontWeight: "600",
+      color: theme.colors.textPrimary,
+      marginRight: 8,
+    },
+    statusBadge: {
+      fontSize: 10,
+      fontWeight: "600",
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+      borderRadius: theme.radii.pill,
+    },
+    statusApproved: {
+      backgroundColor: theme.colors.emeraldSoft,
+      color: theme.colors.emeraldText,
+    },
+    statusInProgress: {
+      backgroundColor: theme.colors.primarySoft,
+      color: theme.colors.link,
+    },
+    tripDates: {
+      fontSize: 12,
+      color: theme.colors.textSecondary,
+      marginBottom: 4,
+    },
+    tripPurpose: {
+      fontSize: 12,
+      color: theme.colors.textSecondary,
+      marginBottom: 12,
+      lineHeight: 17,
+    },
+    selectTripBtn: {
+      backgroundColor: theme.colors.primary,
+      borderRadius: 14,
+      paddingVertical: 14,
+      alignItems: "center",
+      marginTop: 8,
+    },
+    selectTripBtnText: {
+      color: theme.colors.onPrimary,
+      fontSize: 13,
+      fontWeight: "600",
+    },
+  })
+);

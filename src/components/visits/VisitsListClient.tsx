@@ -92,14 +92,10 @@ export function VisitsListClient({
       {/* Page Header */}
       <section className="page-header" aria-labelledby="visits-heading">
         <div className="page-header-text">
-          <p className="page-eyebrow">On-Site Execution</p>
+          <p className="page-eyebrow">{activeOrgName}</p>
           <h1 id="visits-heading" className="page-title">
-            Store Visits &amp; Execution
+            Store visits
           </h1>
-          <p className="page-subtitle">
-            Workspace: <strong>{activeOrgName}</strong> • Real-time store stop execution,
-            on-site telemetry, and photo evidence.
-          </p>
         </div>
         <div className="page-actions">
           <Link href="/trips" className="btn btn-secondary">
@@ -166,7 +162,7 @@ export function VisitsListClient({
 
         <GoalRingCard
           title="Auto Geofenced"
-          subtitle="150m verified perimeter"
+          subtitle="Recorded by a store geofence"
           value={counts.autoGeofence}
           totalLabel={`of ${counts.total} visits`}
           percentage={
@@ -175,7 +171,7 @@ export function VisitsListClient({
           tone="blue"
           icon={<Crosshair size={16} aria-hidden="true" />}
           primarySegmentLabel={`Geofenced (${counts.autoGeofence})`}
-          secondarySegmentLabel="150m Radius"
+          secondarySegmentLabel="Automatic check-in or checkout"
         />
       </div>
 
@@ -225,7 +221,15 @@ export function VisitsListClient({
             width: "100%",
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", gap: "0.375rem", flex: "1 1 8.5rem", minWidth: 0 }}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "0.375rem",
+              flex: "1 1 8.5rem",
+              minWidth: 0,
+            }}
+          >
             <label
               htmlFor="visit-status-filter"
               className="form-label"
@@ -248,7 +252,15 @@ export function VisitsListClient({
             </select>
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: "0.375rem", flex: "1 1 8.5rem", minWidth: 0 }}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "0.375rem",
+              flex: "1 1 8.5rem",
+              minWidth: 0,
+            }}
+          >
             <label
               htmlFor="visit-source-filter"
               className="form-label"

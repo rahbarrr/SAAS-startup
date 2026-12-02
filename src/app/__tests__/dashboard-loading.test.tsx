@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   workspace: vi.fn(),
   reporting: vi.fn(),
+  overviewReport: vi.fn(),
   approvals: vi.fn(),
   trips: vi.fn(),
   visits: vi.fn(),
@@ -16,6 +17,7 @@ vi.mock("@/lib/auth/workspace-context", () => ({
 }));
 vi.mock("@/modules/reporting/service", () => ({
   getManagerDashboardForOrg: mocks.reporting,
+  getOperationsReportForOrg: mocks.overviewReport,
 }));
 vi.mock("@/modules/trips/service", () => ({
   listManagerApprovalInboxForOrg: mocks.approvals,
@@ -36,6 +38,7 @@ beforeEach(() => {
     tenancyRepository: {},
     supabase: {},
   });
+  mocks.overviewReport.mockResolvedValue(null);
   mocks.reporting.mockResolvedValue({
     metrics: {
       tripsByStatus: {
@@ -95,11 +98,21 @@ describe("dashboard data states", () => {
     expect(html).toContain('href="/approvals"');
   });
 
+  it("keeps the work queues available if overview analytics fail", async () => {
+    mocks.overviewReport.mockRejectedValueOnce(new Error("Report unavailable."));
+    const html = renderToStaticMarkup(await DashboardPage({}));
+    expect(html).toContain("Visit analytics unavailable");
+    expect(html).toContain('href="/approvals"');
+    expect(html).not.toContain("Dashboard data unavailable");
+  });
+
   it("reports audit failures for administrators", async () => {
     const context = await mocks.workspace();
     mocks.workspace.mockResolvedValue({ ...context, role: "admin" });
     mocks.audit.mockRejectedValueOnce(new Error("Audit activity unavailable."));
-    const html = renderToStaticMarkup(await DashboardPage({}));
+    const html = renderToStaticMarkup(
+      await DashboardPage({ searchParams: Promise.resolve({ view: "details" }) })
+    );
     expect(html).toContain("Dashboard data unavailable");
     expect(html).not.toContain("No operational events recorded yet.");
   });

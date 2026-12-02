@@ -1,5 +1,5 @@
 const profile = process.env.EAS_BUILD_PROFILE;
-if (["preview", "production", "production-apk"].includes(profile)) {
+if (["preview", "staging-android", "production", "production-apk"].includes(profile)) {
   let url;
   try {
     url = new URL(process.env.EXPO_PUBLIC_API_BASE_URL);
@@ -26,6 +26,20 @@ if (["preview", "production", "production-apk"].includes(profile)) {
     process.exitCode = 1;
   }
 
+  if (
+    profile === "staging-android" &&
+    (!url ||
+      url.origin !== process.env.FIELDTRACK_STAGING_API_ORIGIN ||
+      url.pathname !== "/" ||
+      process.env.EXPO_PUBLIC_FIELDTRACK_CHANNEL !== "staging" ||
+      process.env.FIELDTRACK_APP_VARIANT !== "staging")
+  ) {
+    console.error(
+      "Staging APK requires EXPO_PUBLIC_API_BASE_URL to match the independently configured FIELDTRACK_STAGING_API_ORIGIN."
+    );
+    process.exitCode = 1;
+  }
+
   const provider = process.env.EXPO_PUBLIC_SUPABASE_URL;
   const key = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
   if (provider || key) {
@@ -39,7 +53,9 @@ if (["preview", "production", "production-apk"].includes(profile)) {
       }
     }
     if (!publicKey || !/^https:\/\/[a-z0-9.-]+\/?$/i.test(provider ?? "")) {
-      console.error("Mobile Google sign-in requires an HTTPS Supabase origin and a publishable or legacy anon key.");
+      console.error(
+        "Mobile Google sign-in requires an HTTPS Supabase origin and a publishable or legacy anon key."
+      );
       process.exitCode = 1;
     }
   }

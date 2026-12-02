@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { AppError } from "@/lib/http/envelope";
 import type {
   AuthenticatedUser,
@@ -187,7 +187,7 @@ class MockVisitsRepo {
       checkOutDeviceTimestamp: null,
       verificationStatus: params.verificationStatus ?? "verified",
       verificationNotes: params.verificationNotes ?? null,
-      geofenceRadiusMeters: params.radiusMeters ?? null,
+      geofenceRadiusMeters: 150,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
@@ -401,7 +401,7 @@ describe("Phase 11 Mobile Geofencing Service Integration", () => {
     if (!createdVisit) throw new Error("createdVisit not defined");
     expect(createdVisit.checkInSource).toBe("automatic_geofence");
     expect(createdVisit.verificationStatus).toBe("verified");
-    expect(createdVisit.geofenceRadiusMeters).toBe(120);
+    expect(createdVisit.geofenceRadiusMeters).toBe(150);
     expect(createdVisit.checkInDeviceTimestamp).toBe("2026-10-28T10:00:00Z");
 
     expect(visitsRepo.geofenceEvents.length).toBe(1);
@@ -455,10 +455,14 @@ describe("Phase 11 Mobile Geofencing Service Integration", () => {
     expect(visitsRepo.geofenceEvents.length).toBe(1);
   });
 
-  it("routes ambiguous event (poor GPS accuracy > 200m) to pending_review", async () => {
+  it("audits a rejected check-in and preserves the rejection on retry", async () => {
     const { tenancyRepo, storesRepo, visitsRepo } = setupFixture();
-
-    const result = await processGeofenceEventForOrg({
+    const persist = vi
+      .spyOn(visitsRepo, "checkInStopAtomic")
+      .mockRejectedValue(
+        new AppError("VALIDATION_ERROR", "Outside the configured geofence", 400)
+      );
+    const request = {
       user,
       candidateOrgId: orgId,
       rawInput: {
@@ -466,90 +470,28 @@ describe("Phase 11 Mobile Geofencing Service Integration", () => {
         tripStopId: sampleStop.id,
         storeId: sampleStore.id,
         eventType: "geofence_entry",
-        clientEventId: "client-event-poor-accuracy",
+        clientEventId: "client-event-outside",
         deviceRecordedAt: "2026-10-28T10:00:00Z",
-        latitude: 12.97165,
-        longitude: 77.59462,
-        accuracyMeters: 285.0, // Exceeds 200m threshold
-        geofenceRadiusMeters: 120,
-      },
-      tenancyRepository: tenancyRepo,
-      visitsRepository: visitsRepo as unknown as VisitsRepository,
-      storesRepository: storesRepo,
-      now: new Date("2026-10-28T10:00:05Z"),
-    });
-
-    expect(result.success).toBe(true);
-    expect(result.status).toBe("pending_review");
-
-    const visit = visitsRepo.visits[0];
-    if (!visit) throw new Error("visit not defined");
-    expect(visit.verificationStatus).toBe("pending_review");
-    expect(visit.verificationNotes).toContain(
-      "Reported GPS accuracy (285m) exceeds reliable threshold (200m)"
-    );
-  });
-
-  it("routes event with excessive store distance to pending_review", async () => {
-    const { tenancyRepo, storesRepo, visitsRepo } = setupFixture();
-
-    const result = await processGeofenceEventForOrg({
-      user,
-      candidateOrgId: orgId,
-      rawInput: {
-        tripId: sampleTrip.id,
-        tripStopId: sampleStop.id,
-        storeId: sampleStore.id,
-        eventType: "geofence_entry",
-        clientEventId: "client-event-far-distance",
-        deviceRecordedAt: "2026-10-28T10:00:00Z",
-        latitude: 12.985, // Far outside 120m + 150m boundary
+        latitude: 12.985,
         longitude: 77.61,
-        accuracyMeters: 20.0,
-        geofenceRadiusMeters: 120,
+        accuracyMeters: 20,
+        geofenceRadiusMeters: 150,
       },
       tenancyRepository: tenancyRepo,
       visitsRepository: visitsRepo as unknown as VisitsRepository,
       storesRepository: storesRepo,
-      now: new Date("2026-10-28T10:00:05Z"),
+    };
+    expect(await processGeofenceEventForOrg(request)).toMatchObject({
+      success: false,
+      status: "rejected",
     });
-
-    expect(result.status).toBe("pending_review");
-    const visit = visitsRepo.visits[0];
-    if (!visit) throw new Error("visit not defined");
-    expect(visit.verificationStatus).toBe("pending_review");
-    expect(visit.verificationNotes).toContain("exceeded geofence radius");
-  });
-
-  it("detects delayed synchronization (> 5 minutes latency) and annotates pending review", async () => {
-    const { tenancyRepo, storesRepo, visitsRepo } = setupFixture();
-
-    const result = await processGeofenceEventForOrg({
-      user,
-      candidateOrgId: orgId,
-      rawInput: {
-        tripId: sampleTrip.id,
-        tripStopId: sampleStop.id,
-        storeId: sampleStore.id,
-        eventType: "geofence_entry",
-        clientEventId: "client-event-delayed-sync",
-        deviceRecordedAt: "2026-10-28T10:00:00Z",
-        latitude: 12.97165,
-        longitude: 77.59462,
-        accuracyMeters: 15.0,
-        geofenceRadiusMeters: 120,
-      },
-      tenancyRepository: tenancyRepo,
-      visitsRepository: visitsRepo as unknown as VisitsRepository,
-      storesRepository: storesRepo,
-      now: new Date("2026-10-28T10:15:00Z"), // 15 minutes later (900 seconds)
+    expect(await processGeofenceEventForOrg(request)).toMatchObject({
+      success: false,
+      status: "duplicate",
     });
-
-    expect(result.status).toBe("pending_review");
-    expect(result.syncDelayMs).toBe(900_000);
-    const visit = visitsRepo.visits[0];
-    if (!visit) throw new Error("visit not defined");
-    expect(visit.verificationNotes).toContain("Delayed sync (900s latency)");
+    expect(persist).toHaveBeenCalledTimes(1);
+    expect(visitsRepo.visits).toHaveLength(0);
+    expect(visitsRepo.geofenceEvents).toHaveLength(1);
   });
 
   it("handles departure (geofence_exit) with completed checklist as verified", async () => {

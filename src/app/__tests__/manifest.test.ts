@@ -8,7 +8,7 @@ describe("Web App Manifest", () => {
     expect(config.short_name).toBe("FieldTrack");
     expect(config.display).toBe("standalone");
     expect(config.start_url).toBe("/");
-    expect(config.theme_color).toBe("#2563eb");
+    expect(config.theme_color).toBe("#4338ca");
     expect(config.icons).toBeDefined();
     expect(config.icons?.length).toBeGreaterThanOrEqual(2);
 

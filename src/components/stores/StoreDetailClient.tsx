@@ -43,7 +43,7 @@ export function StoreDetailClient({
   const [error, setError] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState<string | null>(null);
 
-  const actionGuard = createInFlightActionGuard();
+  const [actionGuard] = useState(createInFlightActionGuard);
 
   function handlePlaceSelect(place: PlaceSelectionResult) {
     if (place.name && (!name || name === "Store")) setName(place.name);

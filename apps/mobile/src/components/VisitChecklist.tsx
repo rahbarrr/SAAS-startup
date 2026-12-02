@@ -3,7 +3,7 @@ import {
   loadVisitChecklistSnapshot,
   saveVisitChecklistSnapshot,
 } from "../services/visitDrafts";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, StyleSheet, Text, TextInput, View } from "react-native";
 import type {
   FieldTrackMobileApiClient,
@@ -23,8 +23,9 @@ import {
   outboxScope,
   queueVisitOperation,
   syncVisitOperations,
+  subscribeToVisitOutbox,
 } from "../services/visitOutbox";
-import { MOBILE_THEME as theme } from "../theme";
+import { createThemedStyles } from "../theme";
 
 export function VisitChecklist({
   client,
@@ -39,13 +40,15 @@ export function VisitChecklist({
   tripId: string;
   usingCachedTrip?: boolean;
 }) {
+  const { styles, theme } = useStyles();
   const [detail, setDetail] = useState<Pick<MobileVisitDetail, "checklistItems"> | null>(
     null
   );
   const [index, setIndex] = useState(0);
   const [answer, setAnswer] = useState<MobileChecklistItem["answerValue"]>(null);
   const [error, setError] = useState<string | null>(null);
-  const [savedLocally, setSavedLocally] = useState(false);
+  const [saveState, setSaveState] = useState<"pending" | "confirmed" | null>(null);
+  const latestSaveId = useRef<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
   const scope = userId ? outboxScope(client, userId) : null;
@@ -54,7 +57,8 @@ export function VisitChecklist({
     setDetail(null);
     setError(null);
     setIndex(0);
-    setSavedLocally(false);
+    setSaveState(null);
+    latestSaveId.current = null;
     async function load() {
       const queued = scope ? await loadQueuedChecklistAnswers(scope, tripId) : [];
       let localVisitId = visitId;
@@ -129,6 +133,21 @@ export function VisitChecklist({
     };
   }, [attempt, client, scope, tripId, usingCachedTrip, visitId]);
 
+  useEffect(
+    () =>
+      subscribeToVisitOutbox((completedTripId, operationId) => {
+        if (
+          completedTripId === tripId &&
+          operationId &&
+          operationId === latestSaveId.current
+        ) {
+          latestSaveId.current = null;
+          setSaveState("confirmed");
+        }
+      }),
+    [tripId]
+  );
+
   const items = detail?.checklistItems ?? [];
   const item = items[index];
   useEffect(() => {
@@ -161,22 +180,19 @@ export function VisitChecklist({
       return;
     }
     setSaving(true);
-    setSavedLocally(false);
+    setSaveState(null);
     setError(null);
     try {
       if (scope) {
         await saveAnswerDraft(scope, visitId, item.id, value);
-        await queueVisitOperation(
-          scope,
-          `checklist:${visitId}:${item.id}:${Date.now()}`,
-          tripId,
-          {
-            kind: "checklist",
-            params: [visitId, item, value],
-          }
-        );
+        const operationId = `checklist:${visitId}:${item.id}:${Date.now()}`;
+        latestSaveId.current = operationId;
+        await queueVisitOperation(scope, operationId, tripId, {
+          kind: "checklist",
+          params: [visitId, item, value],
+        });
         await clearAnswerDraft(scope, visitId, item.id).catch(() => {});
-        setSavedLocally(true);
+        if (latestSaveId.current === operationId) setSaveState("pending");
         setDetail(
           (current) =>
             current && {
@@ -196,6 +212,7 @@ export function VisitChecklist({
         void syncVisitOperations(scope, client).catch(() => {});
       } else {
         setDetail(await client.saveChecklistAnswer(visitId, item, value));
+        setSaveState("confirmed");
       }
       if (index < items.length - 1) setIndex(index + 1);
     } catch (cause) {
@@ -210,9 +227,11 @@ export function VisitChecklist({
       <Text style={styles.title} accessibilityRole="header">
         Visit checklist{detail ? ` · ${completed}/${items.length}` : ""}
       </Text>
-      {savedLocally && (
-        <Text accessibilityLiveRegion="polite">
-          Saved on this device. Visit actions sync in order.
+      {saveState && (
+        <Text style={styles.supportingText} accessibilityLiveRegion="polite">
+          {saveState === "pending"
+            ? "Saved on device · pending sync"
+            : "Answer confirmed by server"}
         </Text>
       )}
       {error && (
@@ -228,14 +247,16 @@ export function VisitChecklist({
           />
         ) : (
           <ActivityIndicator
-            color={theme.colors.forest800}
+            color={theme.colors.primary}
             accessibilityLabel="Loading checklist"
           />
         ))}
-      {detail && !item && <Text>No checklist questions configured.</Text>}
+      {detail && !item && (
+        <Text style={styles.supportingText}>No checklist questions configured.</Text>
+      )}
       {item && (
         <>
-          <Text>
+          <Text style={styles.question}>
             {index + 1}. {item.label}
             {item.required ? " (required)" : ""}
           </Text>
@@ -293,25 +314,28 @@ export function VisitChecklist({
   );
 }
 
-const styles = StyleSheet.create({
-  card: {
-    marginHorizontal: 16,
-    padding: 16,
-    gap: 12,
-    backgroundColor: theme.colors.surfaceCard,
-    borderColor: theme.colors.borderSubtle,
-    borderWidth: 1,
-    borderRadius: theme.radii.card,
-  },
-  title: { color: theme.colors.forest950, fontWeight: "700" },
-  error: { color: theme.colors.dangerText },
-  input: {
-    minHeight: 48,
-    color: theme.colors.textPrimary,
-    paddingHorizontal: 8,
-    borderWidth: 1,
-    borderColor: theme.colors.borderStrong,
-    borderRadius: 8,
-  },
-  actions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-});
+const useStyles = createThemedStyles((theme) =>
+  StyleSheet.create({
+    card: {
+      padding: 16,
+      gap: 12,
+      backgroundColor: theme.colors.surfaceCard,
+      borderColor: theme.colors.borderSubtle,
+      borderWidth: 1,
+      borderRadius: theme.radii.card,
+    },
+    title: { color: theme.colors.textPrimary, fontWeight: "700", fontSize: 17 },
+    supportingText: { color: theme.colors.textSecondary },
+    question: { color: theme.colors.textPrimary, fontSize: 15 },
+    error: { color: theme.colors.dangerText },
+    input: {
+      minHeight: 48,
+      color: theme.colors.textPrimary,
+      paddingHorizontal: 8,
+      borderWidth: 1,
+      borderColor: theme.colors.borderStrong,
+      borderRadius: 8,
+    },
+    actions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  })
+);

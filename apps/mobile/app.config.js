@@ -22,11 +22,14 @@ function withWorkManagerConstructor(config) {
   ]);
 }
 
-module.exports = ({ config }) =>
-  withWorkManagerConstructor({
+module.exports = ({ config }) => {
+  const staging = process.env.FIELDTRACK_APP_VARIANT === "staging";
+  return withWorkManagerConstructor({
     ...config,
+    ...(staging && { name: "FieldTrack Staging", scheme: "fieldtrack-staging" }),
     android: {
       ...config.android,
+      ...(staging && { package: "com.fieldtrack.mobile.staging" }),
       ...(process.env.GOOGLE_SERVICES_JSON && {
         googleServicesFile: process.env.GOOGLE_SERVICES_JSON,
       }),
@@ -53,3 +56,4 @@ module.exports = ({ config }) =>
       "expo-web-browser",
     ],
   });
+};

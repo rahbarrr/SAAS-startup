@@ -1,5 +1,5 @@
 import {
-  formatCalendarDateOnlyUtc,
+  formatUtcDateRange,
   formatUtcTimestamp,
   truncateDisplayLabel,
 } from "@/lib/ux/formatting-and-resilience";
@@ -165,7 +165,7 @@ export function deriveInAppNotificationsFromCommittedEvents(params: {
     }
 
     const truncatedTitle = truncateDisplayLabel(trip.title, 56);
-    const dateRangeLabel = `${formatCalendarDateOnlyUtc(trip.startDate)} – ${formatCalendarDateOnlyUtc(trip.endDate)}`;
+    const dateRangeLabel = `${formatUtcDateRange(trip.startDate, trip.endDate)} (UTC)`;
     const readAt = readAtByEventId.get(event.id) ?? null;
 
     let title = "";

@@ -412,7 +412,7 @@ describe("Phase 9: End-to-End Full User-Journey Pilot Validation (13 Steps)", ()
            from public.check_in_trip_stop(
              $1, $2, 'checkin-pilot-key-001',
              44.9778::double precision, -93.2650::double precision, 15.0::double precision,
-             'captured_unverified'
+             'captured_unverified', 'manual', clock_timestamp()
            )`,
         [orgId, stopAId]
       );

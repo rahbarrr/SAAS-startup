@@ -3,15 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, type ReactNode, useState } from "react";
-import {
-  AlertTriangle,
-  Calendar,
-  Check,
-  MapPin,
-  Radio,
-  Sparkles,
-  Zap,
-} from "lucide-react";
+import { AlertTriangle, Calendar, Check, MapPin, Sparkles, Zap } from "lucide-react";
 import { TripPlannerMap } from "@/components/maps";
 import { ErrorState } from "@/components/ui/States";
 import { getApprovalStatusDescriptor, StatusBadge } from "@/components/ui/StatusBadge";
@@ -20,10 +12,15 @@ import {
   classifyRequestFailure,
   createInFlightActionGuard,
   formatUtcTimestamp,
+  formatUtcDateRange,
 } from "@/lib/ux/formatting-and-resilience";
 import type { RouteOptimizationProposal } from "@/modules/routing/domain";
 import type { OrgRole } from "@/modules/tenancy/domain";
-import type { TripDecisionStatus, TripDetail } from "@/modules/trips/domain";
+import type {
+  TripDecisionStatus,
+  TripDetail,
+  TripJourneyMilestone,
+} from "@/modules/trips/domain";
 import { AiTripPlanningModal } from "./AiTripPlanningModal";
 import { RouteOptimizationModal } from "./RouteOptimizationModal";
 
@@ -81,21 +78,68 @@ export function TripDetailClient({
   const [isAiPlanningOpen, setIsAiPlanningOpen] = useState(false);
 
   // Active-trip location tracking state
-  const [isTrackingActive, setIsTrackingActive] = useState(false);
   const [isRecordingLocation, setIsRecordingLocation] = useState(false);
   const [locationError, setLocationError] = useState<string | null>(null);
-  const [lastCapturedPoint, setLastCapturedPoint] = useState<{
-    lat: number;
-    lng: number;
-    accuracy: number;
-    timestamp: string;
-  } | null>(null);
+  const [lastCheckpoint, setLastCheckpoint] = useState<string | null>(null);
 
-  const actionGuard = createInFlightActionGuard();
+  const [actionGuard] = useState(createInFlightActionGuard);
 
   const isOwner = trip.ownerUserId === currentUserId;
   const isManagerOrAdmin = userRole === "manager" || userRole === "admin";
   const isSelfSubmitted = isOwner && isManagerOrAdmin;
+
+  const [journeyBusy, setJourneyBusy] = useState(false);
+  const [journeyError, setJourneyError] = useState<string | null>(null);
+  const milestones = detail.journeyMilestones ?? [];
+  const origin = trip.startLocation?.trim().toLowerCase();
+  const destination = trip.destinationCity?.trim().toLowerCase();
+  const canReportJourney =
+    detail.journeyMilestones !== undefined &&
+    isOwner &&
+    ["approved", "in_progress"].includes(trip.status) &&
+    origin &&
+    destination &&
+    origin !== "not specified" &&
+    destination !== "not specified" &&
+    origin !== destination &&
+    !milestones.some((event) => event.kind === "arrival");
+  const nextMilestone = milestones.some((event) => event.kind === "departure")
+    ? "arrival"
+    : "departure";
+
+  async function reportJourneyMilestone(kind: TripJourneyMilestone["kind"]) {
+    if (!actionGuard.tryAcquire()) return;
+    setJourneyBusy(true);
+    setJourneyError(null);
+    try {
+      const response = await fetch(
+        `/api/orgs/${activeOrgId}/trips/${trip.id}/milestones`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ kind }),
+        }
+      );
+      const payload = await response.json();
+      if (!response.ok)
+        throw new Error(payload.error?.message ?? "Could not record the milestone.");
+      const saved: TripJourneyMilestone = payload.data;
+      setDetail((current) => ({
+        ...current,
+        journeyMilestones: [
+          ...(current.journeyMilestones ?? []).filter((event) => event.id !== saved.id),
+          saved,
+        ],
+      }));
+    } catch (err) {
+      setJourneyError(
+        err instanceof Error ? err.message : "Could not record the milestone."
+      );
+    } finally {
+      setJourneyBusy(false);
+      actionGuard.release();
+    }
+  }
 
   async function handleRecordBreadcrumb() {
     setLocationError(null);
@@ -117,9 +161,8 @@ export function TripDetailClient({
         body: JSON.stringify({
           latitude: loc.latitude,
           longitude: loc.longitude,
-          accuracyMeters: loc.accuracyMeters ?? 25,
-          batteryLevel: 0.85,
-          isMoving: true,
+          accuracyMeters: loc.accuracyMeters ?? null,
+          recordedAt: loc.recordedAt,
         }),
       });
 
@@ -130,28 +173,13 @@ export function TripDetailClient({
         );
       }
 
-      setLastCapturedPoint({
-        lat: loc.latitude,
-        lng: loc.longitude,
-        accuracy: loc.accuracyMeters ?? 25,
-        timestamp: new Date().toLocaleTimeString(),
-      });
+      setLastCheckpoint(new Date(payload.data.recordedAt).toLocaleTimeString());
       setConfirmation("Trip location checkpoint recorded.");
     } catch (err) {
       setLocationError(err instanceof Error ? err.message : "Error capturing location.");
     } finally {
       setIsRecordingLocation(false);
     }
-  }
-
-  function handleStartTracking() {
-    setIsTrackingActive(true);
-    void handleRecordBreadcrumb();
-  }
-
-  function handleStopTracking() {
-    setIsTrackingActive(false);
-    setConfirmation("Active trip tracking stopped.");
   }
 
   async function handleOpenRouteOptimizer() {
@@ -323,6 +351,7 @@ export function TripDetailClient({
     try {
       const loc = await captureDeviceLocationWithConsent();
       const idempotencyKey = crypto.randomUUID();
+      const { recordedAt, ...location } = loc;
 
       const res = await fetch(`/api/orgs/${activeOrgId}/visits`, {
         method: "POST",
@@ -330,12 +359,13 @@ export function TripDetailClient({
         body: JSON.stringify({
           tripStopId: stopId,
           idempotencyKey,
-          location: loc,
+          location,
+          deviceRecordedAt: recordedAt,
         }),
       });
 
       const payload = (await res.json()) as {
-        data?: { id: string; status: string };
+        data?: { visit: { id: string; status: string } };
         error?: { message: string; code?: string };
       };
 
@@ -348,7 +378,7 @@ export function TripDetailClient({
         throw new Error(classified.userMessage);
       }
 
-      const visitData = payload.data;
+      const visitData = payload.data.visit;
       setVisitsState((prev) => ({
         ...prev,
         [stopId]: { id: visitData.id, status: visitData.status },
@@ -386,10 +416,7 @@ export function TripDetailClient({
               style={{ color: "var(--text-muted)" }}
               aria-hidden="true"
             />
-            <span>
-              <strong>{trip.startDate}</strong> to <strong>{trip.endDate}</strong> • Trip
-              ID: <code>{trip.id}</code>
-            </span>
+            <span>{formatUtcDateRange(trip.startDate, trip.endDate)}</span>
           </p>
         </div>
         <div className="page-actions">
@@ -481,6 +508,45 @@ export function TripDetailClient({
               </div>
             ) : null}
           </section>
+
+          {(canReportJourney || milestones.length > 0) && (
+            <section className="card" aria-labelledby="journey-milestones-heading">
+              <h2 className="card-title" id="journey-milestones-heading">
+                Journey milestones
+              </h2>
+              {milestones.length > 0 && (
+                <ul className="journey-milestones">
+                  {milestones.map((event) => (
+                    <li key={event.id}>
+                      <strong>
+                        {event.kind === "departure" ? "Departure" : "Arrival"} ·{" "}
+                        {event.placeLabel}
+                      </strong>
+                      <span>
+                        {event.source === "self_reported"
+                          ? "Self-reported by assigned traveler"
+                          : "Verified at destination store"}
+                      </span>
+                      <time dateTime={event.occurredAt}>
+                        {formatUtcTimestamp(event.occurredAt)}
+                      </time>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {canReportJourney && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={journeyBusy}
+                  onClick={() => void reportJourneyMilestone(nextMilestone)}
+                >
+                  {journeyBusy ? "Recording…" : `Report ${nextMilestone}`}
+                </button>
+              )}
+              {journeyError && <p role="alert">{journeyError}</p>}
+            </section>
+          )}
 
           <section className="card" aria-labelledby="trip-stops-heading">
             <div className="card-header" style={{ marginBottom: "0.5rem" }}>
@@ -930,193 +996,35 @@ export function TripDetailClient({
             </section>
           ) : null}
 
-          {isOwner && trip.status === "in_progress" ? (
-            <section className="card" aria-labelledby="location-tracking-heading">
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  marginBottom: "0.5rem",
-                }}
-              >
-                <h2
-                  id="location-tracking-heading"
-                  style={{
-                    margin: 0,
-                    fontSize: "1.125rem",
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "0.375rem",
-                  }}
-                >
-                  <MapPin
-                    size={18}
-                    style={{ color: "var(--brand-primary)" }}
-                    aria-hidden="true"
-                  />
-                  <span>Active Trip Tracking</span>
-                </h2>
-                {isTrackingActive ? (
-                  <span
-                    className="status-badge"
-                    style={{
-                      background: "rgba(5, 150, 105, 0.12)",
-                      color: "var(--success-green, #059669)",
-                      border: "1px solid rgba(5, 150, 105, 0.25)",
-                      fontSize: "0.75rem",
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "0.35rem",
-                    }}
-                  >
-                    <Radio size={12} strokeWidth={2.5} aria-hidden="true" />
-                    <span>Tracking Active</span>
-                  </span>
-                ) : (
-                  <span
-                    className="status-badge"
-                    style={{
-                      background: "rgba(107, 114, 128, 0.12)",
-                      color: "var(--text-muted)",
-                      fontSize: "0.75rem",
-                    }}
-                  >
-                    Inactive
-                  </span>
-                )}
-              </div>
-
-              <p
-                style={{
-                  fontSize: "0.8125rem",
-                  color: "var(--text-secondary)",
-                  marginBottom: "0.75rem",
-                }}
-              >
-                Privacy-aware location telemetry: Breadcrumbs are recorded strictly while
-                this work trip is in-progress and this browser tab is active.
+          {isOwner && trip.status === "in_progress" && (
+            <section className="card" aria-labelledby="location-checkpoint-heading">
+              <h2 id="location-checkpoint-heading" className="card-title">
+                Trip checkpoint
+              </h2>
+              <p className="card-meta">
+                Records one location for this active trip when you choose to capture it.
               </p>
-
-              {locationError ? (
-                <div
-                  role="alert"
-                  style={{
-                    padding: "0.5rem 0.75rem",
-                    marginBottom: "0.75rem",
-                    borderRadius: "var(--radius-sm)",
-                    background: "rgba(239, 68, 68, 0.1)",
-                    color: "var(--danger-red, #ef4444)",
-                    fontSize: "0.75rem",
-                  }}
-                >
+              {locationError && (
+                <p role="alert" className="form-error">
                   {locationError}
-                </div>
-              ) : null}
-
-              {lastCapturedPoint ? (
-                <div
-                  style={{
-                    padding: "0.5rem 0.75rem",
-                    marginBottom: "0.75rem",
-                    borderRadius: "var(--radius-sm)",
-                    background: "var(--bg-canvas)",
-                    border: "1px solid var(--border-subtle)",
-                    fontSize: "0.75rem",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: "0.25rem",
-                  }}
-                >
-                  <div>
-                    <strong>Last Checkpoint:</strong> {lastCapturedPoint.lat.toFixed(4)},{" "}
-                    {lastCapturedPoint.lng.toFixed(4)}
-                  </div>
-                  <div style={{ color: "var(--text-muted)" }}>
-                    Accuracy: ±{Math.round(lastCapturedPoint.accuracy)}m • Recorded:{" "}
-                    {lastCapturedPoint.timestamp}
-                  </div>
-                </div>
-              ) : null}
-
-              <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-                {!isTrackingActive ? (
-                  <button
-                    type="button"
-                    onClick={handleStartTracking}
-                    disabled={isRecordingLocation}
-                    className="btn btn-primary"
-                    style={{ width: "100%", fontSize: "0.8125rem" }}
-                  >
-                    {isRecordingLocation
-                      ? "Requesting GPS Fix…"
-                      : "Enable Active Trip Tracking"}
-                  </button>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => void handleRecordBreadcrumb()}
-                      disabled={isRecordingLocation}
-                      className="btn btn-secondary"
-                      style={{
-                        width: "100%",
-                        fontSize: "0.8125rem",
-                        display: "inline-flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        gap: "0.35rem",
-                      }}
-                    >
-                      <MapPin size={14} aria-hidden="true" />
-                      <span>
-                        {isRecordingLocation ? "Recording…" : "Record Checkpoint Now"}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleStopTracking}
-                      className="btn btn-secondary"
-                      style={{
-                        width: "100%",
-                        fontSize: "0.8125rem",
-                        color: "var(--danger-red, #ef4444)",
-                      }}
-                    >
-                      Stop Tracking
-                    </button>
-                  </>
-                )}
-              </div>
-
-              <div
-                style={{
-                  marginTop: "0.75rem",
-                  fontSize: "0.6875rem",
-                  color: "var(--text-muted)",
-                  lineHeight: 1.4,
-                  display: "flex",
-                  alignItems: "flex-start",
-                  gap: "0.375rem",
-                }}
+                </p>
+              )}
+              {lastCheckpoint && (
+                <p className="card-meta" role="status">
+                  Last checkpoint recorded at {lastCheckpoint}.
+                </p>
+              )}
+              <button
+                type="button"
+                onClick={() => void handleRecordBreadcrumb()}
+                disabled={isRecordingLocation}
+                className="btn btn-secondary"
               >
-                <AlertTriangle
-                  size={14}
-                  style={{
-                    color: "var(--status-warning-text, #d97706)",
-                    flexShrink: 0,
-                    marginTop: "1px",
-                  }}
-                  aria-hidden="true"
-                />
-                <span>
-                  <strong>Web Browser Limitation:</strong> Background GPS tracking when
-                  the browser is closed or suspended is not supported on iOS Safari /
-                  Android browsers without a future native application.
-                </span>
-              </div>
+                <MapPin size={16} aria-hidden="true" />{" "}
+                {isRecordingLocation ? "Capturing location…" : "Record checkpoint"}
+              </button>
             </section>
-          ) : null}
+          )}
 
           <section className="card" aria-labelledby="trip-metadata-heading">
             <h2
@@ -1134,10 +1042,6 @@ export function TripDetailClient({
                 fontSize: "0.875rem",
               }}
             >
-              <div>
-                <dt style={{ color: "var(--text-muted)" }}>Owner User ID</dt>
-                <dd style={{ margin: 0, fontFamily: "monospace" }}>{trip.ownerUserId}</dd>
-              </div>
               <div>
                 <dt style={{ color: "var(--text-muted)" }}>Created (UTC)</dt>
                 <dd style={{ margin: 0 }}>{formatUtcTimestamp(trip.createdAt)}</dd>

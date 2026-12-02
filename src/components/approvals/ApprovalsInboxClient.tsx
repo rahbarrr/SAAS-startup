@@ -8,7 +8,10 @@ import { Modal } from "@/components/ui/Modal";
 import { EmptyState } from "@/components/ui/States";
 import { getApprovalStatusDescriptor, StatusBadge } from "@/components/ui/StatusBadge";
 import { useToast } from "@/components/ui/Toast";
-import { formatUtcTimestamp } from "@/lib/ux/formatting-and-resilience";
+import {
+  formatUtcDateRange,
+  formatUtcTimestamp,
+} from "@/lib/ux/formatting-and-resilience";
 import type { Trip, TripDecisionStatus } from "@/modules/trips/domain";
 
 export interface ApprovalsInboxClientProps {
@@ -168,7 +171,7 @@ export function ApprovalsInboxClient({
             ? "rejected"
             : "returned for modifications";
 
-      showToast(`Trip #${actionTrip.id.slice(0, 8)} ${actionLabel}.`, "success");
+      showToast(`${actionTrip.title} · ${actionLabel}`, "success");
       setActionTrip(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to record decision.");
@@ -214,7 +217,10 @@ export function ApprovalsInboxClient({
           }
           variant={pendingTrips.length > 0 ? "warning" : "success"}
           primarySegment={{ label: "Submitted", value: `${pendingTrips.length}` }}
-          secondarySegment={{ label: "Reviewed", value: `${trips.length - pendingTrips.length}` }}
+          secondarySegment={{
+            label: "Reviewed",
+            value: `${trips.length - pendingTrips.length}`,
+          }}
         />
         <GoalRingCard
           title="Approved & Active"
@@ -222,7 +228,9 @@ export function ApprovalsInboxClient({
           value={approvedTrips.length}
           targetText={`of ${trips.length} total trips`}
           percentage={
-            trips.length > 0 ? Math.round((approvedTrips.length / trips.length) * 100) : 100
+            trips.length > 0
+              ? Math.round((approvedTrips.length / trips.length) * 100)
+              : 100
           }
           variant="primary"
           primarySegment={{ label: "Approved", value: `${approvedTrips.length}` }}
@@ -328,11 +336,7 @@ export function ApprovalsInboxClient({
                       {trip.title}
                     </strong>
                     <p className="card-meta" style={{ margin: "0.125rem 0 0" }}>
-                      Submitted by: <strong>Rep ({trip.ownerUserId.slice(0, 8)})</strong>{" "}
-                      • Dates:{" "}
-                      <strong>
-                        {trip.startDate} to {trip.endDate}
-                      </strong>
+                      {formatUtcDateRange(trip.startDate, trip.endDate)}
                     </p>
                   </div>
                   <StatusBadge descriptor={getApprovalStatusDescriptor(trip.status)} />
@@ -574,8 +578,7 @@ export function ApprovalsInboxClient({
                 {actionTrip.title}
               </strong>
               <span className="card-meta">
-                Rep: {actionTrip.ownerUserId.slice(0, 8)} • Dates: {actionTrip.startDate}{" "}
-                to {actionTrip.endDate}
+                {formatUtcDateRange(actionTrip.startDate, actionTrip.endDate)}
               </span>
             </div>
 

@@ -1,0 +1,123 @@
+# FieldTrack — Living redesign implementation plan
+
+Status: In progress on `redesign/frontend-v2`. The milestone table records implementation and verification separately.
+
+## Baseline and scope
+Before editing: inspect git status/branch, existing AGENTS.md and nested instructions, workspace/package manager and lockfiles, web and native roots, actual frameworks and versions, routes, role guards, schema/policies, migrations, API/hooks, charts, tests, feature flags, environment and integrations. Capture baseline screenshots and check commands in local/staging with synthetic authorized test accounts. Build a screen/action inventory with role, platform, data source, current status, intended behavior, tests and screenshot paths. Preserve existing work. Create a redesign branch only when safe. Record baseline failing checks independently of changes.
+
+## Milestones
+| ID | Scope | Acceptance evidence | Status |
+|---|---|---|---|
+| M0 | Audit and baseline; map feature gaps, repo scripts and risk | Inventory, initial test output, baseline screenshots, actual role matrix | Audited. Signed-in baseline blocked |
+| M1 | Design tokens and existing primitive adapters, icons, state components, accessible focus | Component gallery or screenshots, light/dark, unit checks | Implemented. Partial visual verification |
+| M2 | Web shell and role navigation, auth/shared pages | Role routes tested, responsive screenshots, direct-link guards | Implemented. Signed-out checks only |
+| M3 | Employee trip/visit, manager approval, admin operations vertical slices | Functional create/approve/execute/evidence tests, no self-approval, no tenant leak | Partial. Signed-in workflow QA blocked |
+| M4 | Web dashboards, tables, filters, reports/export and real charts | Metric fixture reconciliation, filter/export tests, no fake data | Report slice implemented and verified with fixtures. Dashboard QA pending |
+| M5 | Native shell, employee Today/Trips/Visits, manager/admin authorized routes, profile | Native screenshots, navigation/back/deep link/keyboard tests | Implemented in part. Signed-in device QA blocked |
+| M6 | Native visit states, consent/geofence integration, timer, evidence, offline sync, charts | Device/simulator logs, offline retry and permission tests; explicitly mark physical-device gaps | Timer and offline tests pass. OS location QA blocked |
+| M7 | Remaining audited routes, visual polish, accessibility and regression | Full inventory closure, visual evidence, all required check results | In progress. Full route and accessibility review pending |
+| M8 | Staging preview / release readiness review | Staging verification if authorized, summary, rollback plan, owner sign-off before production | Pending owner review |
+
+Work in dependency order; within a milestone deliver working vertical slices. Keep current API/database behavior by default. If business logic is missing, mark as blocked and propose separate scoped change; no silent migration or security bypass. Small commits if user authorizes; no automatic push/merge. Prefer repo-compatible tooling. Do not install a large collection of libraries or skills solely for styling. Use local builds unless separate EAS quota/build permission provided; previous approvals are not blanket budget.
+
+## Implementation notes and decision log
+- D1: Proposed indigo/light-first direction, dark semantic tokens. Confirm after first visual slice.
+- D2: Original mockups contain sample content; production must read authorized backend data.
+- D3: No live employee tracking display; travel milestones and store events are the UX. Older architecture notes differ on arrival handling; verify deployed policy and separate UI from changes to background collection/retention.
+- D4: Next.js/React Native/Expo/Supabase from architecture report, Next.js 16.4.6 in the root and Expo 58.1.0 / React Native 0.88.1 in `apps/mobile`. Supabase migrations and a seed file are present.
+- D5: Public competitor evidence is reference material, not hands-on product testing.
+
+## Progress template (append for each milestone)
+- Date / milestone / status:
+- Scope and files changed:
+- Screens and action inventory IDs:
+- Tests: command, exit code, output location; not run + why:
+- Screenshots: before/after paths and viewport/device/theme:
+- Decisions, regressions, blockers:
+- Next smallest step:
+
+## Completion and rollback
+Before release: clean reviewable diff, no secrets or real employee data, all critical gates passed, exact known limitations reported, staging-only review if available, documented revert/rollback approach. Keep existing server contracts so frontend rollback is possible; any schema change requires separately authorized migration and compatibility plan. No production deployment/merge until owner approves.
+
+
+## December 1, 2026 implementation checkpoint
+
+The existing separate checkout was already on `redesign/frontend-v2` at `cbd0431`. Its uncommitted work included the kit, core app redesign changes, and removal of the live employee map from workspace navigation. The kit files matched the archive, except for the intentional `AGENTS.md` merge. The original Next.js block and the redesign addendum are both present. The custom skill was read directly from the registered project skill directory, and all six original references were inspected. The parent checkout was left untouched.
+
+| Platform and screen | Role and data | Verified or outstanding |
+|---|---|---|
+| Web public/auth, onboarding, invites, reset | Public or session/invite state via existing Next.js/Supabase auth | Login rendering and signed-out gates exercised. Authenticated account setup and provider flows need a synthetic environment. |
+| Web dashboard, trips, approvals and visits | Employee own records, manager permitted team, admin organization. Existing repository/service methods and route guards enforce scope. | Shared indigo shell and compact summaries, real completed/incomplete donut. Existing trip, approval, visit and RLS suites pass. Signed-in browser flows and visual comparisons pending. |
+| Web reports and exports | Manager/admin only. Authorized rows from reporting service. UTC trip start dates determine the displayed weekly buckets. | Real planned/completed chart with keyboard accessible data, regional comparison table and stale/error/empty states. Regional grouping and UTC counts reconciled with a test fixture. |
+| Web stores, team, settings, audit, notifications and insights | Existing scoped modules and integrations | Inherited shared styling. Individual route visual and authenticated interaction review pending. |
+| Native sign-in, Today/Overview, trips, visits, history, profile | Existing mobile session, organization roles, scoped APIs and cached data | Theme and visit timer refined. Runtime role screen review requires synthetic accounts. |
+| Native geofence, checklist, evidence and offline | Existing consent, location tasks, visit API, SQLite outbox and evidence privacy | Accepted check-in drives elapsed time. Unit coverage includes restart calculation and invalid timestamps. On-device permission, background lifecycle and checkout evidence gates remain open. |
+
+### Evidence
+
+- Baseline `npm test` passed 628 web tests. Baseline native suite passed 51, both typechecks passed and the web production build passed. Baseline lint found an unused landing import, which was fixed.
+- During concurrent Gradle work, an unbounded web run hit eight database setup hook timeouts. `npm test -- --maxWorkers=3` passed all 629 tests across 70 files. Native tests passed all 53 across 11 files. See `docs/redesign-evidence/` for command output and screenshots.
+- The isolated report preview imports the production component and uses a local synthetic request fixture. Reproduce with `./node_modules/.bin/vite --config tools/redesign-preview/vite.config.mjs`. The Playwright check is `node tools/redesign-preview/check.cjs` with Playwright available and the local Next application on port 3100. The optional `PLAYWRIGHT_MODULE` path supports an existing installation without changing dependencies.
+- Reports were captured in light at 320, 375, 390, 768, 1024, 1440 pixels, and in dark at 320 and 1440. `reports-review-before.jpg` shows the intermediate layout before the table and chart polish. The sign-in captures use the actual Next.js login page. The Playwright script passed with exit 0 after verifying all six widths, keyboard disclosure, filter failure and retry, empty results, CSV download and six signed-out redirects. The visual mockup PNGs are design references, separate from app evidence.
+
+- Final web lint and both typechecks exited 0. The web production build passed, and Expo exported Android and iOS Hermes bundles. A local Android debug APK assembled successfully with a temporary app ID suffix in the generated and ignored Gradle project so the existing installation remained available. The debug app launched into native sign-in under Android API 36, with light and dark screenshots at 1080 × 2400. The iOS bundle passed, but the native iOS UI was not run.
+
+### Release gates still open
+
+- The checked-out branch has no confirmed disposable signed-in environment. The local web server used a loopback placeholder for unauthenticated checks. A local Docker daemon and Supabase CLI were unavailable. The database suites are isolated tests, not deployed policy verification.
+- The report chart groups by trip start week because that is the current reporting contract. Regional store coverage retains its existing visited-store denominator. The dashboard donut uses authorized completed/pending totals. Do not interpret those totals as proof of background arrival.
+- The documented automatic arrival and journey verification targets need an authenticated device walkthrough, including permissions, restart, airplane mode and evidence retry. The legacy app still contains an optional trip-scoped location integration. Review backend collection and the location lifecycle before any rollout.
+- Remaining work includes signed-in owner/manager/employee screenshots and complete flows, dashboard reference parity, device location testing, iOS runtime and full accessibility review. No release was pushed, merged or deployed.
+
+## Authenticated QA checkpoint
+
+The disposable Colima/Supabase stack applied the repository migrations and seed to loopback ports. Four accounts signed in, including a separate manager for the second tenant. Setup and rerun instructions are in [the local QA runbook](../tools/redesign-qa/README.md). Generated passwords and keys stay outside the checkout.
+
+| Feature | Completion and evidence |
+|---|---|
+| Dashboards and navigation | Employee, manager, and admin dashboards captured. Manager KPIs now show active trips, completed visits, completion, and pending approvals from scoped data. Core widths checked at 320, 390, and 768. Full reference parity remains open. |
+| Trips and approvals | List, detail, create and employee edit screens rendered. Invalid dates rejected, employee draft created and submitted via API, manager approved through the dialog, and self-approval was denied. Reject and request-changes walkthroughs remain open. |
+| Stores and visits | Directory, store details, visits, and visit detail rendered. Browser evidence upload confirmed in private Storage. Manager download passed and cross-tenant evidence access was denied. Full checkout and store editing walkthroughs remain open. |
+| Reports | Manager report and CSV used local database records. Weekly planned totals reconciled, and exports excluded the second tenant. Status donut uses the existing trip counts. Full interactive drill-down audit remains open. |
+| Team and audit | Manager team and admin directory and audit screens rendered. Invitation, role-editing, and provider workflows remain open. |
+| Notifications and profile | Web inbox and settings captured. Android displayed a real in-app approval notification. Unsupported settings no longer give fake save confirmations. Push delivery remains unverified. |
+| Billing | Admin billing screen captured. Status uses the existing API and displays fetch failures. Stripe checkout and live subscription changes were not exercised. |
+| Android | Employee login, Today, trip detail, and GPS-unavailable check-in dialog exercised and captured on API 36. Emulator did not produce a usable GPS fix. Geofence entry/exit, GPS accuracy, accepted checkout, offline sync, and native evidence remain open. Manager and admin runtime walkthroughs remain open. |
+| iOS | Prior bundle passed. Runtime unavailable because this host has Command Line Tools without simctl. |
+| Release | No push, merge, deploy, or paid build. |
+
+Browser results are in `docs/redesign-evidence/authenticated-web.log` and captures in `docs/redesign-evidence/authenticated/`. The walkthrough covered 39 signed-in route and role combinations plus billing and the mutation flow. It is a route and selected workflow audit, so untouched controls are not counted as verified. The full screenshot, interaction, accessibility, and native checklist remains open.
+
+## Final audit evidence
+
+[Acceptance gallery](redesign-evidence/gallery.html) pairs the six supplied references with comparable app captures and shows an earlier report beside the current report. Actual signed-in captures cover 39 role and route combinations on desktop, tablet, and mobile, plus dark desktop. These comparisons do not imply reference parity.
+
+| Phase | Result and remaining work |
+|---|---|
+| Visual | Signed-in Playwright capture completed across 39 combinations. Full public, invite/reset, native role and screen comparison remains open. |
+| Functionality | Previous signed-in checks cover submission, approval, cross-tenant restrictions, report export and private evidence. Exhaustive control verification remains open. |
+| Analytics | Weekly totals and CSV previously reconciled against the disposable dataset. Interactive tooltip and drill-down coverage remains incomplete. |
+| Android | Superseded by the [release blocker matrix](redesign-evidence/RELEASE_MATRIX.md). |
+| iOS | Current Expo iOS export passed. Xcode Command Line Tools are selected and simctl is unavailable. Runtime not verified. |
+| Accessibility | Automated dark-mode axe scan ran for 39 combinations. Fixed shared profile menu naming, several contrast failures, and unlabeled audit filters and visit fields. Remaining page-specific findings and complete manual review are open. |
+| Billing | Checkout and subscription changes require a Stripe test-mode key and test price IDs in the isolated environment. No Stripe calls were made. |
+| Gallery and release | Captures and both logs are under `docs/redesign-evidence/`. Nothing pushed, merged, deployed or billed. |
+
+
+## December 2, 2026 release blocker follow-up
+
+Strict check-in is enforced in PostgreSQL for both authenticated submission paths. The configured store center and radius control the decision. Stores without an override use their saved coordinates and a 150 m radius. A successful reading must be at most 60 seconds old, no more than 10 seconds ahead of the server, and accurate to 50 m or better. The database returns the timestamp used by the visit timer. Disconnected submissions stay on the device until the server accepts them. Web and Android timers derive elapsed time from the stored acceptance timestamp. Android now registers the store fence with an identifier that fits the platform limit. The emulator used simulated GPS and manual confirmation.
+
+See the [functional and release matrix](redesign-evidence/RELEASE_MATRIX.md), [accessibility report](redesign-evidence/ACCESSIBILITY.md), and [acceptance gallery](redesign-evidence/gallery.html).
+
+## UI/UX Refinement V3 — December 2, 2026
+
+The product overview now uses a dedicated compact layout. Detailed dashboard filters, audit links and reconciliation remain available from the overview. Native uses shared safe-area navigation, task-first Today, separate manager and admin summaries, a store timeline and confirmed visit execution. The continuous-tracking start control was removed from the native field workflow. Web now labels and records one explicitly requested checkpoint. Strict server geofence validation and signed evidence paths were preserved.
+
+See the [V3 acceptance report](redesign-evidence/v3/Acceptance-Report.md) for corrected issues, matched heights, test coverage and remaining gates.
+
+## V3 release candidate — December 2, 2026
+
+The independent review conditionally approved the V3 design for staging. This pass retained that design direction, refined wide-screen use, row links, mobile navigation clearance, native notifications and operational formatting, and added attributable journey events. The disposable Supabase test verified owner reports and a separate destination arrival from strict check-in. The report now counts anomalous durations and leaves unsupported averages empty.
+
+The [release candidate report](redesign-evidence/rc/Release-Candidate.md) and [staging and physical-device runbook](redesign-evidence/rc/Staging-and-Android.md) record current verification, staging configuration, APK instructions and rollback. Hosted staging, Android callback delivery on a phone, exhaustive action and screen-reader coverage, iOS runtime and Stripe sandbox are open.

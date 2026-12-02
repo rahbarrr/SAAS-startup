@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import { motion, AnimatePresence, useReducedMotion } from "motion/react";
-import { Check, Lock, MapPin, Camera, Shield, Download } from "lucide-react";
+import { Check, Lock, MapPin, Camera, Download } from "lucide-react";
 
 type ShowcaseTab =
   "dashboard" | "planning" | "approvals" | "visits" | "location" | "reports";
@@ -75,16 +75,16 @@ const SHOWCASE_TABS: readonly ShowcaseData[] = [
   },
   {
     id: "location",
-    tabLabel: "Live Location View",
+    tabLabel: "Visit milestones",
     badge: "CAPABILITY 04",
-    heading: "Maintain clear ground visibility without intrusive tracking.",
+    heading: "Review store visits in sequence.",
     description:
-      "FieldTrack records verified coordinates strictly when check-in or checkout is triggered. Managers see verified store presence without invasive continuous background monitoring.",
+      "Managers can review assigned visits, recorded check-in and checkout times, and submitted evidence.",
     bulletPoints: [
       "Consent-driven, point-in-time check-in coordinates",
       "Geofence distance calculations against verified store master coordinates",
-      "Respects field employee privacy with zero continuous background tracking",
-      "Transparent location logs with accuracy confidence metrics",
+      "Trip-scoped location permissions and consent",
+      "Visit history scoped to the active workspace",
     ],
   },
   {
@@ -444,7 +444,10 @@ export function ProductShowcase(): ReactNode {
 
                       <div className="approval-actions-box">
                         <div className="anti-tamper-notice">
-                          <span className="shield-tiny inline-flex items-center" aria-hidden="true">
+                          <span
+                            className="shield-tiny inline-flex items-center"
+                            aria-hidden="true"
+                          >
                             <Lock size={12} className="text-[#216A85]" />
                           </span>
                           <span>
@@ -500,7 +503,10 @@ export function ProductShowcase(): ReactNode {
                   <div className="showcase-mockup-body">
                     <div className="visit-active-banner">
                       <div className="geofence-status verified">
-                        <span className="geo-icon inline-flex items-center" aria-hidden="true">
+                        <span
+                          className="geo-icon inline-flex items-center"
+                          aria-hidden="true"
+                        >
                           <MapPin size={14} className="text-[#216A85]" />
                         </span>
                         <div>
@@ -572,90 +578,25 @@ export function ProductShowcase(): ReactNode {
 
               {/* Mockup 4: Location Visibility */}
               {activeTab === "location" && (
-                <div className="showcase-mockup-card">
-                  <div className="mockup-header-bar">
-                    <span className="mockup-dot-group" aria-hidden="true">
-                      <span className="dot dot-red" />
-                      <span className="dot dot-yellow" />
-                      <span className="dot dot-green" />
-                    </span>
-                    <span className="mockup-bar-title">
-                      Territory Ground Visibility • West Metro
-                    </span>
-                    <span className="badge-info text-xs">3 Active Reps</span>
-                  </div>
-
-                  <div className="showcase-mockup-body">
-                    <div className="map-mockup-container">
-                      <div className="map-grid-bg">
-                        {/* Store Pin 1 */}
-                        <div
-                          className="map-pin pin-done"
-                          style={{ top: "25%", left: "20%" }}
-                        >
-                          <div className="pin-bubble inline-flex items-center gap-1">
-                            <span>Kroger #302</span>
-                            <Check size={10} strokeWidth={2.5} aria-hidden="true" />
-                          </div>
-                          <div className="pin-point" />
-                        </div>
-
-                        {/* Store Pin 2 (Active) */}
-                        <div
-                          className="map-pin pin-active"
-                          style={{ top: "50%", left: "55%" }}
-                        >
-                          <div className="pin-pulse" />
-                          <div className="pin-bubble">Target #18 • Marcus V.</div>
-                          <div className="pin-point" />
-                        </div>
-
-                        {/* Store Pin 3 (Upcoming) */}
-                        <div
-                          className="map-pin pin-pending"
-                          style={{ top: "72%", left: "78%" }}
-                        >
-                          <div className="pin-bubble">Whole Foods</div>
-                          <div className="pin-point" />
-                        </div>
-
-                        {/* Connection Line */}
-                        <svg
-                          className="map-route-svg"
-                          viewBox="0 0 100 100"
-                          preserveAspectRatio="none"
-                          aria-hidden="true"
-                        >
-                          <path
-                            d="M 20 25 Q 40 35 55 50 T 78 72"
-                            fill="none"
-                            stroke="rgba(136, 117, 247, 0.45)"
-                            strokeWidth="2"
-                            strokeDasharray="4 4"
-                          />
-                        </svg>
-                      </div>
-
-                      <div className="map-privacy-overlay">
-                        <div className="privacy-badge">
-                          <span className="privacy-icon inline-flex items-center" aria-hidden="true">
-                            <Shield size={16} className="text-[#216A85]" />
-                          </span>
-                          <div>
-                            <strong>Point-in-Time GPS Verification Only</strong>
-                            <p className="text-xs text-muted" style={{ margin: 0 }}>
-                              Coordinates recorded strictly at check-in & checkout. Zero
-                              continuous tracking.
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
+                <section className="showcase-mockup-card">
+                  <h3>Store visit history</h3>
+                  <p className="card-meta">Illustrative itinerary · Sample records</p>
+                  <ol className="demo-visit-history">
+                    <li>
+                      <strong>Central store</strong>
+                      <span>Reviewed visit · 09:10–09:45</span>
+                    </li>
+                    <li>
+                      <strong>Market street</strong>
+                      <span>Checked in · 11:20</span>
+                    </li>
+                    <li>
+                      <strong>North district</strong>
+                      <span>Planned visit · 14:00</span>
+                    </li>
+                  </ol>
+                </section>
               )}
-
-              {/* Mockup 5: Reports & Analytics */}
               {activeTab === "reports" && (
                 <div className="showcase-mockup-card">
                   <div className="mockup-header-bar">

@@ -670,7 +670,59 @@ describe("PostgreSQL Schema, Migrations, RLS Policies, and Workflow Triggers", (
       })
     ).rejects.toThrow(/Cannot check in to a stop unless its parent trip is approved/);
 
-    // 2. Fiona checks in to `FIONA_DRAFT_STOP` (whose parent trip `FIONA_DRAFT_TRIP` is now 'approved') with denied location permission
+    for (const source of ["manual", "automatic_geofence"]) {
+      for (const [lat, accuracy, status, age, rejection] of [
+        [null, null, "unavailable", 0, /location is required/],
+        [41.899, 5, "captured_unverified", 0, /outside/],
+        [41.8837, 51, "captured_unverified", 0, /accuracy/],
+        [41.8837, null, "captured_unverified", 0, /accuracy/],
+        [41.8837, 5, "captured_unverified", 61, /timestamp/],
+        [41.8837, 5, "captured_unverified", -11, /timestamp/],
+        [41.8837, 5, "captured_unverified", null, /timestamp/],
+      ] as const) {
+        await expect(
+          runAsAuthenticatedUser(FIONA_FIELD_ORG_A, () =>
+            db.query(
+              `select id from public.check_in_trip_stop($1,$2,'invalid', $3, -87.6324, $4, $5, $6,
+            clock_timestamp() - ($7::double precision * interval '1 second'), 10000)`,
+              [ORG_A_ID, FIONA_DRAFT_STOP, lat, accuracy, status, source, age]
+            )
+          )
+        ).rejects.toThrow(rejection);
+      }
+    }
+    await db.query(
+      "update public.stores set latitude=null, longitude=null where id='40000000-0000-4000-8000-000000000001'"
+    );
+    await expect(
+      runAsAuthenticatedUser(FIONA_FIELD_ORG_A, () =>
+        db.query(
+          `select id from public.check_in_trip_stop($1,$2,'no-store-location',41.8837,-87.6324,5,'captured_unverified','manual',clock_timestamp())`,
+          [ORG_A_ID, FIONA_DRAFT_STOP]
+        )
+      )
+    ).rejects.toThrow(/no enabled geofence/);
+    await db.query(
+      "update public.stores set latitude=41.8837, longitude=-87.6324 where id='40000000-0000-4000-8000-000000000001'"
+    );
+    // Override the fallback fence, including its centre, for this store.
+    await db.query(
+      `insert into public.store_geofences (org_id,store_id,latitude,longitude,radius_m,enabled)
+      values ($1,'40000000-0000-4000-8000-000000000001',41.89,-87.6324,20,false)`,
+      [ORG_A_ID]
+    );
+    const configuredCheckIn = (lat: number) =>
+      runAsAuthenticatedUser(FIONA_FIELD_ORG_A, () =>
+        db.query(
+          `select id from public.check_in_trip_stop($1,$2,'configured-test',$3,-87.6324,5,'captured_unverified','manual',clock_timestamp(),1000)`,
+          [ORG_A_ID, FIONA_DRAFT_STOP, lat]
+        )
+      );
+    await expect(configuredCheckIn(41.89)).rejects.toThrow(/no enabled geofence/);
+    await db.query("update public.store_geofences set enabled=true where org_id=$1", [
+      ORG_A_ID,
+    ]);
+    await expect(configuredCheckIn(41.8905)).rejects.toThrow(/outside/);
     let newVisitId = "";
     await runAsAuthenticatedUser(FIONA_FIELD_ORG_A, async () => {
       const checkInRes = await db.query<{
@@ -678,15 +730,19 @@ describe("PostgreSQL Schema, Migrations, RLS Policies, and Workflow Triggers", (
         status: string;
         check_in_location_status: string;
         checked_in_at: string | null;
+        accepted_after_capture: boolean;
+        geofence_radius_meters: number;
       }>(
-        `select id, status, check_in_location_status, checked_in_at
-           from public.check_in_trip_stop($1, $2, 'idem-fiona-stop1', null, null, null, 'permission_denied')`,
+        `select id, status, check_in_location_status, checked_in_at, geofence_radius_meters, checked_in_at > check_in_device_timestamp as accepted_after_capture
+           from public.check_in_trip_stop($1, $2, 'idem-fiona-stop1', 41.89, -87.6324, 5, 'captured_unverified', 'manual', clock_timestamp() - interval '30 seconds')`,
         [ORG_A_ID, FIONA_DRAFT_STOP]
       );
 
       expect(checkInRes.rows[0]?.status).toBe("in_progress");
-      expect(checkInRes.rows[0]?.check_in_location_status).toBe("permission_denied");
+      expect(checkInRes.rows[0]?.check_in_location_status).toBe("captured_unverified");
       expect(checkInRes.rows[0]?.checked_in_at).toBeTruthy();
+      expect(checkInRes.rows[0]?.geofence_radius_meters).toBe(20);
+      expect(checkInRes.rows[0]?.accepted_after_capture).toBe(true);
       newVisitId = checkInRes.rows[0]?.id ?? "";
 
       // Parent trip `FIONA_DRAFT_TRIP` transitioned from `approved` to `in_progress` upon first stop check-in

@@ -3,16 +3,17 @@ import * as ImagePicker from "expo-image-picker";
 import { manipulateAsync, SaveFormat } from "expo-image-manipulator";
 import { File } from "expo-file-system";
 import { fetch as expoFetch } from "expo/fetch";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { copyPendingEvidence, removePendingEvidence } from "../services/pendingEvidence";
 import {
   outboxScope,
   queueVisitOperation,
   syncVisitOperations,
+  subscribeToVisitOutbox,
 } from "../services/visitOutbox";
 import { VisitAction } from "./VisitAction";
-import { MOBILE_THEME as theme } from "../theme";
+import { createThemedStyles } from "../theme";
 import type { FieldTrackMobileApiClient } from "../services/api";
 
 export function VisitEvidence({
@@ -26,12 +27,29 @@ export function VisitEvidence({
   tripId: string;
   userId?: string;
 }) {
+  const { styles } = useStyles();
   const [selection, setSelection] = useState<DocumentPicker.DocumentPickerAsset | null>(
     null
   );
   const [storagePath, setStoragePath] = useState<string | null>(null);
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
+  const latestUploadId = useRef<string | null>(null);
+
+  useEffect(
+    () =>
+      subscribeToVisitOutbox((completedTripId, operationId) => {
+        if (
+          completedTripId === tripId &&
+          operationId &&
+          operationId === latestUploadId.current
+        ) {
+          latestUploadId.current = null;
+          setStatus("Evidence confirmed by server.");
+        }
+      }),
+    [tripId]
+  );
 
   useEffect(() => {
     if (!selection) return;
@@ -116,6 +134,7 @@ export function VisitEvidence({
         const scope = outboxScope(client, userId);
         const id = `pdf-${Date.now()}-${Math.random().toString(36).slice(2)}`;
         copyPendingEvidence(selection.uri, id);
+        latestUploadId.current = id;
         try {
           await queueVisitOperation(scope, id, tripId, {
             kind: "evidence",
@@ -129,7 +148,8 @@ export function VisitEvidence({
           throw error;
         }
         setSelection(null);
-        setStatus("Evidence saved on this device. Upload will sync with the visit.");
+        if (latestUploadId.current === id)
+          setStatus("Evidence saved on device · upload pending");
         void syncVisitOperations(scope, client).catch(() => {});
         return;
       }
@@ -186,7 +206,7 @@ export function VisitEvidence({
         <VisitAction title="Choose PDF" disabled={busy} onPress={() => void pick()} />
       </View>
       {selection && (
-        <Text>
+        <Text style={styles.supportingText}>
           {selection.name}
           {selection.size ? ` · ${Math.ceil(selection.size / 1024)} KB` : ""}
         </Text>
@@ -199,18 +219,25 @@ export function VisitEvidence({
           onPress={() => void upload()}
         />
       )}
-      {!!status && <Text accessibilityLiveRegion="polite">{status}</Text>}
+      {!!status && (
+        <Text style={styles.supportingText} accessibilityLiveRegion="polite">
+          {status}
+        </Text>
+      )}
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  section: {
-    borderTopWidth: 1,
-    borderColor: theme.colors.borderSubtle,
-    paddingTop: 12,
-    gap: 8,
-  },
-  actions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  title: { color: theme.colors.forest950, fontWeight: "700" },
-});
+const useStyles = createThemedStyles((theme) =>
+  StyleSheet.create({
+    section: {
+      borderTopWidth: 1,
+      borderColor: theme.colors.borderSubtle,
+      paddingTop: 12,
+      gap: 8,
+    },
+    actions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    title: { color: theme.colors.textPrimary, fontWeight: "700", fontSize: 16 },
+    supportingText: { color: theme.colors.textSecondary },
+  })
+);

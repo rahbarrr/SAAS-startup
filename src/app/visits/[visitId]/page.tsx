@@ -1,10 +1,17 @@
+import {
+  formatDurationMinutes,
+  formatUtcTimestamp,
+} from "@/lib/ux/formatting-and-resilience";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { AlertTriangle, CheckCircle2, Radio, User } from "lucide-react";
 import { ErrorState } from "@/components/ui/States";
 import { getApprovalStatusDescriptor, StatusBadge } from "@/components/ui/StatusBadge";
 import { AiVisitReportDraftPanel } from "@/components/visits/AiVisitReportDraftPanel";
-import { VisitExecutionClient } from "@/components/visits/VisitExecutionClient";
+import {
+  ActiveVisitDuration,
+  VisitExecutionClient,
+} from "@/components/visits/VisitExecutionClient";
 import { requireActiveWorkspace } from "@/lib/auth/workspace-context";
 import type {
   AiFeatureAvailabilityStatus,
@@ -25,12 +32,8 @@ interface VisitDetailPageProps {
 function formatDuration(checkIn: string | null, checkOut: string | null): string | null {
   if (!checkIn || !checkOut) return null;
   const ms = new Date(checkOut).getTime() - new Date(checkIn).getTime();
-  if (ms < 0) return null;
-  const minutes = Math.round(ms / 60000);
-  if (minutes < 60) return `${minutes} min${minutes === 1 ? "" : "s"}`;
-  const hours = Math.floor(minutes / 60);
-  const remMinutes = minutes % 60;
-  return `${hours} hr${hours === 1 ? "" : "s"} ${remMinutes} min${remMinutes === 1 ? "" : "s"}`;
+  if (!Number.isFinite(ms) || ms <= 0 || Date.parse(checkOut) > Date.now()) return null;
+  return formatDurationMinutes(Math.round(ms / 60_000));
 }
 
 function formatTimeWithLatency(
@@ -38,7 +41,7 @@ function formatTimeWithLatency(
   deviceIso: string | null
 ): string {
   if (!serverIso) return "Not recorded";
-  const serverStr = new Date(serverIso).toLocaleString();
+  const serverStr = formatUtcTimestamp(serverIso);
   if (!deviceIso) return serverStr;
   const latencyMs = new Date(serverIso).getTime() - new Date(deviceIso).getTime();
   const latencySec = Math.round(latencyMs / 1000);
@@ -246,8 +249,14 @@ export default async function VisitDetailPage(
             </dd>
             <dt style={{ color: "var(--text-secondary)" }}>Visit Duration:</dt>
             <dd style={{ margin: 0, fontWeight: 600 }}>
-              {formatDuration(visit.checkedInAt, visit.checkedOutAt) ??
-                "In progress / Pending"}
+              {visit.status === "in_progress" && visit.checkedInAt ? (
+                <ActiveVisitDuration
+                  key={visit.checkedInAt}
+                  checkedInAt={visit.checkedInAt}
+                />
+              ) : (
+                (formatDuration(visit.checkedInAt, visit.checkedOutAt) ?? "Pending")
+              )}
             </dd>
             <dt style={{ color: "var(--text-secondary)" }}>Verification:</dt>
             <dd style={{ margin: 0 }}>

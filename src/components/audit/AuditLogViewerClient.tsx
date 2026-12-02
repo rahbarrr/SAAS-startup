@@ -214,11 +214,13 @@ export function AuditLogViewerClient({
       >
         <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
           <label
+            htmlFor="audit-selectedAction"
             style={{ fontSize: "0.75rem", fontWeight: 600, color: "var(--text-muted)" }}
           >
             Action Type
           </label>
           <select
+            id="audit-selectedAction"
             value={selectedAction}
             onChange={(e) => setSelectedAction(e.target.value)}
             className="input-field"
@@ -240,11 +242,13 @@ export function AuditLogViewerClient({
 
         <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
           <label
+            htmlFor="audit-selectedEntity"
             style={{ fontSize: "0.75rem", fontWeight: 600, color: "var(--text-muted)" }}
           >
             Entity Type
           </label>
           <select
+            id="audit-selectedEntity"
             value={selectedEntity}
             onChange={(e) => setSelectedEntity(e.target.value)}
             className="input-field"
@@ -262,12 +266,14 @@ export function AuditLogViewerClient({
 
         <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
           <label
+            htmlFor="audit-startDateFrom"
             style={{ fontSize: "0.75rem", fontWeight: 600, color: "var(--text-muted)" }}
           >
             From Date (UTC)
           </label>
           <input
             type="date"
+            id="audit-startDateFrom"
             value={startDateFrom}
             onChange={(e) => setStartDateFrom(e.target.value)}
             className="input-field"
@@ -277,12 +283,14 @@ export function AuditLogViewerClient({
 
         <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
           <label
+            htmlFor="audit-startDateTo"
             style={{ fontSize: "0.75rem", fontWeight: 600, color: "var(--text-muted)" }}
           >
             To Date (UTC)
           </label>
           <input
             type="date"
+            id="audit-startDateTo"
             value={startDateTo}
             onChange={(e) => setStartDateTo(e.target.value)}
             className="input-field"
@@ -300,6 +308,7 @@ export function AuditLogViewerClient({
           }}
         >
           <label
+            htmlFor="audit-actorIdFilter"
             style={{ fontSize: "0.75rem", fontWeight: 600, color: "var(--text-muted)" }}
           >
             Actor User ID
@@ -307,6 +316,7 @@ export function AuditLogViewerClient({
           <input
             type="text"
             placeholder="Filter by actor UUID…"
+            id="audit-actorIdFilter"
             value={actorIdFilter}
             onChange={(e) => setActorIdFilter(e.target.value)}
             className="input-field"

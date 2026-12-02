@@ -38,3 +38,7 @@ supabase/.temp/
 
 # Generated caches from the bundled UI/UX skill
 .agents/skills/ui-ux-pro-max/**/__pycache__/
+
+# Native projects generated for local Expo validation (CNG)
+/apps/mobile/android/
+/apps/mobile/ios/

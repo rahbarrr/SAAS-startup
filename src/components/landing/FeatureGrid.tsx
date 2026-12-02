@@ -66,17 +66,17 @@ export const CORE_FEATURES: readonly CoreFeatureItem[] = [
   },
   {
     id: "live-location",
-    title: "Live Location Visibility",
-    tagline: "Point-in-time check-in coordinates and manager map",
+    title: "Store visit history",
+    tagline: "Trip stops and recorded visits",
     description:
-      "Supervisors can visualize field team progress on an interactive territory map. View verified check-in coordinates and route milestones without battery-draining continuous tracking.",
+      "Review store assignments, recorded visits and submitted evidence for the trips in your workspace.",
     icon: Navigation,
     colorClass: "var(--brand-cyan, #38d9d6)",
     badge: "Available",
     linkHref: "#showcase",
     previewSnippet: {
-      label: "Field Territory Map",
-      value: "3 Active Reps • 12 Visits",
+      label: "Example visit history",
+      value: "2 of 3 stops visited",
       sub: "Latest Check-in: 14 mins ago",
     },
   },
