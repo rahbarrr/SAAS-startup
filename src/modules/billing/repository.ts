@@ -196,6 +196,8 @@ export class SupabaseBillingRepository implements BillingRepository {
     const existing = await this.getSubscriptionByOrgId(input.organizationId);
     const planTier = input.planTier ?? existing?.planTier ?? "pilot";
     const seatCount = input.seatCount ?? existing?.seatCount ?? 5;
+    const status = input.status ?? existing?.status ?? "trialing";
+    const newTrialStart = !existing && status === "trialing" ? new Date() : null;
     const entitlements =
       input.entitlements ?? getDefaultEntitlementsForTier(planTier, seatCount);
 
@@ -211,7 +213,7 @@ export class SupabaseBillingRepository implements BillingRepository {
           ? input.providerSubscriptionId
           : (existing?.providerSubscriptionId ?? null),
       plan_tier: planTier,
-      status: input.status ?? existing?.status ?? "trialing",
+      status,
       seat_count: seatCount,
       current_period_start:
         input.currentPeriodStart !== undefined
@@ -228,12 +230,16 @@ export class SupabaseBillingRepository implements BillingRepository {
       trial_start:
         input.trialStart !== undefined
           ? input.trialStart
-          : (existing?.trialStart ?? new Date().toISOString()),
+          : (existing?.trialStart ?? newTrialStart?.toISOString() ?? null),
       trial_end:
         input.trialEnd !== undefined
           ? input.trialEnd
           : (existing?.trialEnd ??
-            new Date(Date.now() + DEFAULT_PILOT_TRIAL_DAYS * 86_400_000).toISOString()),
+            (newTrialStart
+              ? new Date(
+                  newTrialStart.getTime() + DEFAULT_PILOT_TRIAL_DAYS * 86_400_000
+                ).toISOString()
+              : null)),
       grace_period_ends_at:
         input.gracePeriodEndsAt !== undefined
           ? input.gracePeriodEndsAt
