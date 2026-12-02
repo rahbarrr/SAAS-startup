@@ -441,6 +441,9 @@ try {
       await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
       true
     );
+    await page.getByLabel("More dashboard actions").click();
+    await page.getByRole("link", { name: "Detailed dashboard", exact: true }).click();
+    await page.waitForURL("**/dashboard?view=details");
     const androidLink = page.getByRole("link", { name: "Download Android APK" });
     await androidLink.waitFor({ state: "visible" });
     assert.equal(await androidLink.getAttribute("href"), androidDownloadPath);
