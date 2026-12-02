@@ -342,13 +342,6 @@ export function StoresDirectoryClient({
                 onPlaceSelect={handlePlaceSelect}
                 placeholder="Search supermarket, retail chain, or street address…"
               />
-              <span
-                className="card-meta"
-                style={{ fontSize: "0.75rem", display: "block", marginTop: "0.25rem" }}
-              >
-                Selecting a place automatically populates name, address, country, and
-                coordinates.
-              </span>
             </div>
 
             <div className="card-grid">
