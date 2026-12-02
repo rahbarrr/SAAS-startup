@@ -105,10 +105,20 @@ export interface TripAuditEvent {
   createdAt: string;
 }
 
+export interface TripJourneyMilestone {
+  id: string;
+  actorUserId: string;
+  kind: "departure" | "arrival";
+  source: "self_reported" | "verified_store_check_in";
+  placeLabel: string;
+  occurredAt: string;
+}
+
 export interface TripDetail {
   trip: Trip;
   stops: TripStop[];
   auditEvents: TripAuditEvent[];
+  journeyMilestones?: TripJourneyMilestone[];
 }
 
 export interface EmployeeDecisionHistoryItem {

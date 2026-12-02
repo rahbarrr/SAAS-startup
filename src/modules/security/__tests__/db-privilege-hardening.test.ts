@@ -126,6 +126,21 @@ describe("DB privileges and SECURITY DEFINER hardening (PGlite, emulated Supabas
     expect(exposed).toEqual([]);
   });
 
+  it("forces authenticated visit check-in through the validating RPC", async () => {
+    const { rows } = await db.query<{
+      can_insert_visit: boolean;
+      can_check_in: boolean;
+    }>(`
+      select has_table_privilege('authenticated', 'public.visits', 'INSERT') as can_insert_visit,
+             has_function_privilege(
+               'authenticated',
+               'public.check_in_trip_stop(uuid,uuid,text,double precision,double precision,double precision,text,text,timestamptz,double precision,text,text)',
+               'EXECUTE'
+             ) as can_check_in
+    `);
+    expect(rows).toEqual([{ can_insert_visit: false, can_check_in: true }]);
+  });
+
   it("every SECURITY DEFINER function pins a safe search_path (empty or ending in pg_temp)", async () => {
     const definers = (await publicFunctions()).filter((f) => f.definer);
     expect(definers.length).toBeGreaterThanOrEqual(10);

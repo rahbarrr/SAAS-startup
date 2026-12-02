@@ -1,9 +1,11 @@
 import { getIosInstallUrl } from "@/lib/env/mobile-downloads";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { PlusCircle, Map, ClipboardList, Info, Download, Route } from "lucide-react";
+import { DashboardOverview } from "@/components/dashboard/DashboardOverview";
 import { RefreshDashboard } from "@/components/dashboard/RefreshDashboard";
 import { ManagerDashboardClient } from "@/components/dashboard/ManagerDashboardClient";
+import { KpiCard } from "@/components/ui/KpiCard";
 import { GoalRingCard } from "@/components/ui/GoalRingCard";
 import { EmptyState, ErrorState } from "@/components/ui/States";
 import { getApprovalStatusDescriptor, StatusBadge } from "@/components/ui/StatusBadge";
@@ -14,10 +16,14 @@ import { listAuditEventsForOrg } from "@/modules/audit/service";
 import {
   DASHBOARD_METRIC_DEFINITIONS,
   type DashboardMetricsSummary,
+  type OperationsReportSummary,
   type PlannedVsActualStopRow,
 } from "@/modules/reporting/domain";
 import { SupabaseReportingRepository } from "@/modules/reporting/repository";
-import { getManagerDashboardForOrg } from "@/modules/reporting/service";
+import {
+  getManagerDashboardForOrg,
+  getOperationsReportForOrg,
+} from "@/modules/reporting/service";
 import type { OrganizationMembership } from "@/modules/tenancy/domain";
 import { listMembersForOrg } from "@/modules/tenancy/service";
 import type { Trip } from "@/modules/trips/domain";
@@ -75,7 +81,8 @@ export default async function DashboardPage(
   props: DashboardPageProps
 ): Promise<ReactNode> {
   const context = await requireActiveWorkspace();
-  const showAndroidUpgradeNotice = process.env.FIELDTRACK_ANDROID_APK_STORAGE === "vercel";
+  const showAndroidUpgradeNotice =
+    process.env.FIELDTRACK_ANDROID_APK_STORAGE === "vercel";
   const iosInstallUrl = getIosInstallUrl();
   const { user, activeOrgId, activeOrg, role, tenancyRepository, supabase } = context;
 
@@ -88,6 +95,18 @@ export default async function DashboardPage(
   const storeId = pickSingleParam(resolvedParams.storeId);
   const onlyExceptions = pickSingleParam(resolvedParams.onlyExceptions);
   const cursor = pickSingleParam(resolvedParams.cursor);
+  const detailed =
+    resolvedParams.view === "details" ||
+    Boolean(
+      startDateFrom ||
+      startDateTo ||
+      employeeUserId ||
+      tripStatus ||
+      visitStatus ||
+      storeId ||
+      onlyExceptions ||
+      cursor
+    );
 
   const referenceDateUtc = new Date().toISOString().slice(0, 10);
   let metrics: DashboardMetricsSummary = buildEmptyMetricsSummary(referenceDateUtc);
@@ -95,6 +114,7 @@ export default async function DashboardPage(
   let nextCursor: string | null = null;
   let accessNote: string | null = null;
   let dashboardError: string | null = null;
+  let overviewReport: OperationsReportSummary | null = null;
 
   let pendingApprovals: readonly Trip[] = [];
   let inProgressTrips: readonly Trip[] = [];
@@ -133,52 +153,68 @@ export default async function DashboardPage(
 
       const auditRepository = new SupabaseAuditRepository(supabase);
 
-      const [pendingResult, inProgressResult, visitsResult, auditResult, membersResult] =
-        await Promise.all([
-          listManagerApprovalInboxForOrg({
-            user,
-            candidateOrgId: activeOrgId,
-            rawQuery: { status: "submitted", limit: 10 },
-            tenancyRepository,
-            tripsRepository,
-          }),
-          listTripsForOrg({
-            user,
-            candidateOrgId: activeOrgId,
-            rawQuery: { status: "in_progress", limit: 10 },
-            tenancyRepository,
-            tripsRepository,
-          }),
-          listVisitsForOrg({
-            user,
-            candidateOrgId: activeOrgId,
-            rawQuery: { limit: 5 },
-            tenancyRepository,
-            visitsRepository,
-          }),
-          role === "admin"
-            ? listAuditEventsForOrg({
-                user,
-                candidateOrgId: activeOrgId,
-                rawQuery: { limit: 5 },
-                tenancyRepository,
-                auditRepository,
-              })
-            : Promise.resolve({ items: [] }),
-          listMembersForOrg({
-            user,
-            candidateOrgId: activeOrgId,
-            rawQuery: { limit: 100 },
-            repository: tenancyRepository,
-            scopeToAssignedTeam: role === "manager",
-          }),
-        ]);
+      const [
+        pendingResult,
+        inProgressResult,
+        visitsResult,
+        auditResult,
+        membersResult,
+        reportResult,
+      ] = await Promise.all([
+        listManagerApprovalInboxForOrg({
+          user,
+          candidateOrgId: activeOrgId,
+          rawQuery: { status: "submitted", limit: 10 },
+          tenancyRepository,
+          tripsRepository,
+        }),
+        listTripsForOrg({
+          user,
+          candidateOrgId: activeOrgId,
+          rawQuery: detailed ? { status: "in_progress", limit: 10 } : { limit: 6 },
+          tenancyRepository,
+          tripsRepository,
+        }),
+        listVisitsForOrg({
+          user,
+          candidateOrgId: activeOrgId,
+          rawQuery: { limit: 5 },
+          tenancyRepository,
+          visitsRepository,
+        }),
+        role === "admin" && detailed
+          ? listAuditEventsForOrg({
+              user,
+              candidateOrgId: activeOrgId,
+              rawQuery: { limit: 5 },
+              tenancyRepository,
+              auditRepository,
+            })
+          : Promise.resolve({ items: [] }),
+        listMembersForOrg({
+          user,
+          candidateOrgId: activeOrgId,
+          rawQuery: { limit: 100 },
+          repository: tenancyRepository,
+          scopeToAssignedTeam: role === "manager",
+        }),
+        !detailed
+          ? getOperationsReportForOrg({
+              user,
+              candidateOrgId: activeOrgId,
+              rawQuery: { range: "quarter" },
+              tenancyRepository,
+              reportingRepository,
+            }).catch(() => null)
+          : Promise.resolve(null),
+      ]);
 
       pendingApprovals = pendingResult.items;
       inProgressTrips = inProgressResult.items;
       recentVisits = visitsResult.items;
       recentAuditEvents = auditResult.items;
       scopedMembers = membersResult.items;
+      overviewReport = reportResult;
     } else {
       // Role is field_employee — load employee's own trips and visits
       accessNote =
@@ -224,6 +260,24 @@ export default async function DashboardPage(
   if (nextCursor) nextPageQuery.set("cursor", nextCursor);
   const exportHref = `/api/orgs/${activeOrgId}/dashboard/export${exportQuery.toString() ? `?${exportQuery.toString()}` : ""}`;
 
+  if (!detailed) {
+    return (
+      <DashboardOverview
+        role={role}
+        organization={activeOrg.name}
+        metrics={metrics}
+        pendingApprovals={pendingApprovals}
+        trips={role === "field_employee" ? employeeTrips : inProgressTrips}
+        visits={employeeVisits}
+        exceptions={items.filter((item) => item.requiresAttention)}
+        members={scopedMembers}
+        report={overviewReport}
+        error={dashboardError}
+        exportHref={exportHref}
+      />
+    );
+  }
+
   const totalTrips =
     metrics.tripsByStatus.draft +
     metrics.tripsByStatus.submitted +
@@ -232,16 +286,6 @@ export default async function DashboardPage(
     metrics.tripsByStatus.completed +
     metrics.tripsByStatus.changes_requested +
     metrics.tripsByStatus.rejected;
-
-  const totalVisitsVolume = Math.max(1, metrics.completedVisits + metrics.pendingVisits);
-  const completedVisitsPct = Math.round(
-    (metrics.completedVisits / totalVisitsVolume) * 100
-  );
-  const pendingVisitsPct = Math.round((metrics.pendingVisits / totalVisitsVolume) * 100);
-  const approvedTripsPct =
-    totalTrips > 0 ? Math.round((metrics.approvedTrips / totalTrips) * 100) : 100;
-  const awaitingApprovalPct =
-    totalTrips > 0 ? Math.round((metrics.tripsAwaitingApproval / totalTrips) * 100) : 0;
 
   const isEmployee = role === "field_employee";
   const visitTotal = isEmployee
@@ -281,7 +325,13 @@ export default async function DashboardPage(
       <header className="dashboard-overview-header">
         <div>
           <p className="dashboard-workspace-name">{activeOrg.name}</p>
-          <h1>{isEmployee ? "My field dashboard" : "Operations dashboard"}</h1>
+          <h1>
+            {isEmployee
+              ? "My fieldwork"
+              : role === "admin"
+                ? "Organization overview"
+                : "Operations overview"}
+          </h1>
           <p className="card-meta">
             {isEmployee
               ? "Your routes and store visits"
@@ -289,6 +339,9 @@ export default async function DashboardPage(
           </p>
         </div>
         <div className="dashboard-overview-actions">
+          <Link href="/dashboard" className="btn btn-secondary">
+            Overview
+          </Link>
           <RefreshDashboard />
           {isEmployee ? (
             <Link href="/stores" className="btn btn-secondary">
@@ -305,56 +358,74 @@ export default async function DashboardPage(
         </div>
       </header>
 
-      <section className="card" aria-labelledby="mobile-app-downloads">
-        <h2 id="mobile-app-downloads">FieldTrack mobile app</h2>
-        {process.env.FIELDTRACK_ANDROID_DOWNLOAD_ENABLED === "true" ? (
-          <>
-            <p className="card-meta">
-              Install FieldTrack on a supported Android phone.
-            </p>
-            <a
-              href="/dashboard/mobile-app/android"
-              className="btn btn-secondary"
-              aria-describedby={showAndroidUpgradeNotice ? "android-upgrade-help" : undefined}
-            >
-              <Download size={16} aria-hidden="true" /> Download Android APK
-            </a>
-            {showAndroidUpgradeNotice && (
-              <p id="android-upgrade-help" className="card-meta">
-                Upgrading from the test APK? Sync any pending work, then uninstall the test build before installing this release.
-              </p>
-            )}
-          </>
-        ) : (
-          <p className="card-meta">Android dashboard download is pending upload.</p>
-        )}
-        {iosInstallUrl ? (
-          <p>
-            <a href={iosInstallUrl} className="btn btn-secondary">
-              <Download size={16} aria-hidden="true" /> Install on iPhone with TestFlight
-            </a>
-          </p>
-        ) : (
-          <p className="card-meta">iPhone installation is not available yet.</p>
-        )}
-      </section>
+      {!dashboardError && !isEmployee && (
+        <section className="operations-metrics" aria-label="Operations summary">
+          <Link href="/dashboard?tripStatus=in_progress">
+            <KpiCard
+              title="Active trips"
+              value={metrics.tripsByStatus.in_progress}
+              subtitle="In progress in the selected scope"
+            />
+          </Link>
+          <Link href="/visits">
+            <KpiCard
+              title="Completed visits"
+              value={completedVisits}
+              subtitle="Checked out or reviewed"
+            />
+          </Link>
+          <KpiCard
+            title="Visit completion"
+            value={
+              visitTotal ? `${Math.round((100 * completedVisits) / visitTotal)}%` : "N/A"
+            }
+            subtitle={
+              visitTotal
+                ? `${completedVisits} of ${visitTotal} eligible stops`
+                : "No eligible stops"
+            }
+          />
+          <Link href="/approvals">
+            <KpiCard
+              title="Pending approvals"
+              value={metrics.tripsAwaitingApproval}
+              subtitle="Submitted trips in the selected scope"
+            />
+          </Link>
+        </section>
+      )}
 
       {!dashboardError && (
         <section className="dashboard-summary-grid" aria-label="Fieldwork overview">
           <article className="dashboard-visit-summary">
             <ClipboardList size={22} aria-hidden="true" />
             <h2>{isEmployee ? "My recent visits" : "Visit progress"}</h2>
-            <p className="dashboard-visit-count">
-              <strong>{completedVisits}</strong> of {visitTotal} completed
-            </p>
             {visitTotal > 0 ? (
-              <progress
-                aria-label="Completed visits"
-                max={visitTotal}
-                value={completedVisits}
-              />
+              <div className="dashboard-progress-detail">
+                <div
+                  className="dashboard-progress-ring"
+                  style={
+                    {
+                      "--visit-progress": `${(100 * completedVisits) / visitTotal}%`,
+                    } as CSSProperties
+                  }
+                  aria-hidden="true"
+                >
+                  <strong>{Math.round((100 * completedVisits) / visitTotal)}%</strong>
+                </div>
+                <dl className="dashboard-progress-counts">
+                  <div>
+                    <dt>Completed</dt>
+                    <dd>{completedVisits}</dd>
+                  </div>
+                  <div>
+                    <dt>Not completed</dt>
+                    <dd>{visitTotal - completedVisits}</dd>
+                  </div>
+                </dl>
+              </div>
             ) : (
-              <p className="dashboard-visit-empty">No visits to summarize.</p>
+              <p className="dashboard-visit-empty">No visits to summarize</p>
             )}
             <Link href="/visits">
               View visits <span aria-hidden="true">→</span>
@@ -833,153 +904,6 @@ export default async function DashboardPage(
             className="kpi-grid"
             aria-label="Documented operational metrics summary"
           >
-            <GoalRingCard
-              title={metrics.definitions.tripsAwaitingApproval.label}
-              subtitle="Awaiting manager review"
-              value={metrics.tripsAwaitingApproval}
-              totalLabel={`of ${totalTrips} scheduled trips`}
-              percentage={awaitingApprovalPct}
-              tone="obsidian"
-              icon={
-                <svg
-                  width="18"
-                  height="18"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <circle cx="12" cy="12" r="10" />
-                  <polyline points="12 6 12 12 16 14" />
-                </svg>
-              }
-              badge={
-                <Link href="/approvals" style={{ textDecoration: "none" }}>
-                  <StatusBadge descriptor={getApprovalStatusDescriptor("submitted")} />
-                </Link>
-              }
-              actionHref="/approvals"
-              actionLabel="Review →"
-              ruleSummary={metrics.definitions.tripsAwaitingApproval.formulaSummary}
-              primarySegmentLabel={`Submitted (${metrics.tripsAwaitingApproval})`}
-              secondarySegmentLabel={`Decided (${Math.max(0, totalTrips - metrics.tripsAwaitingApproval)})`}
-            />
-
-            <GoalRingCard
-              title={metrics.definitions.approvedTrips.label}
-              subtitle={`${metrics.approvedTripsBreakdown.approvedNotStarted} ready • ${metrics.approvedTripsBreakdown.inProgress} active`}
-              value={metrics.approvedTrips}
-              totalLabel={`of ${totalTrips} total trips`}
-              percentage={approvedTripsPct}
-              tone="blue"
-              icon={
-                <svg
-                  width="18"
-                  height="18"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
-                  <polyline points="22 4 12 14.01 9 11.01" />
-                </svg>
-              }
-              badge={
-                <Link
-                  href="/dashboard?tripStatus=approved"
-                  style={{ textDecoration: "none" }}
-                >
-                  <StatusBadge descriptor={getApprovalStatusDescriptor("approved")} />
-                </Link>
-              }
-              actionHref="/dashboard?tripStatus=approved"
-              actionLabel="Filter →"
-              ruleSummary={metrics.definitions.approvedTrips.completionRuleNote}
-              primarySegmentLabel={`Active/Done (${metrics.approvedTripsBreakdown.inProgress + metrics.approvedTripsBreakdown.completedAllStopsCheckedOut})`}
-              secondarySegmentLabel={`Not Started (${metrics.approvedTripsBreakdown.approvedNotStarted})`}
-            />
-
-            <GoalRingCard
-              title={metrics.definitions.completedVisits.label}
-              subtitle="Completed & submitted visits"
-              value={metrics.completedVisits}
-              totalLabel={`of ${totalVisitsVolume} store stops`}
-              percentage={completedVisitsPct}
-              tone="blue"
-              icon={
-                <svg
-                  width="18"
-                  height="18"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
-                  <circle cx="12" cy="10" r="3" />
-                </svg>
-              }
-              badge={
-                <Link
-                  href="/dashboard?visitStatus=submitted"
-                  style={{ textDecoration: "none" }}
-                >
-                  <StatusBadge descriptor={getApprovalStatusDescriptor("completed")} />
-                </Link>
-              }
-              actionHref="/dashboard?visitStatus=submitted"
-              actionLabel="Filter →"
-              ruleSummary={metrics.definitions.completedVisits.formulaSummary}
-              primarySegmentLabel={`Checked Out (${metrics.completedVisits})`}
-              secondarySegmentLabel={`Remaining (${metrics.pendingVisits})`}
-            />
-
-            <GoalRingCard
-              title={metrics.definitions.pendingVisits.label}
-              subtitle="Scheduled or active in field"
-              value={metrics.pendingVisits}
-              totalLabel={`of ${totalVisitsVolume} store stops`}
-              percentage={pendingVisitsPct}
-              tone="obsidian"
-              icon={
-                <svg
-                  width="18"
-                  height="18"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
-                  <line x1="16" y1="2" x2="16" y2="6" />
-                  <line x1="8" y1="2" x2="8" y2="6" />
-                  <line x1="3" y1="10" x2="21" y2="10" />
-                </svg>
-              }
-              badge={
-                <Link
-                  href="/dashboard?visitStatus=in_progress"
-                  style={{ textDecoration: "none" }}
-                >
-                  <StatusBadge descriptor={getApprovalStatusDescriptor("in_progress")} />
-                </Link>
-              }
-              actionHref="/dashboard?visitStatus=in_progress"
-              actionLabel="Filter →"
-              ruleSummary={metrics.definitions.pendingVisits.formulaSummary}
-              primarySegmentLabel={`In Field (${metrics.pendingVisits})`}
-              secondarySegmentLabel={`Done (${metrics.completedVisits})`}
-            />
-
             <article className="card dashboard-exception-card">
               <h3 className="card-title">
                 {metrics.definitions.exceptionsRequiringAttention.label}
@@ -1416,7 +1340,7 @@ export default async function DashboardPage(
                               {row.tripTitle}
                             </strong>
                             <span className="card-meta" style={{ fontSize: "0.75rem" }}>
-                              Rep: {row.ownerUserId}
+                              {row.storeRegion}
                             </span>
                           </div>
                         </td>
@@ -1498,6 +1422,40 @@ export default async function DashboardPage(
           </section>
         </>
       )}
+      <section className="card" aria-labelledby="mobile-app-downloads">
+        <h2 id="mobile-app-downloads">FieldTrack mobile app</h2>
+        {process.env.FIELDTRACK_ANDROID_DOWNLOAD_ENABLED === "true" ? (
+          <>
+            <p className="card-meta">Install FieldTrack on a supported Android phone.</p>
+            <a
+              href="/dashboard/mobile-app/android"
+              className="btn btn-secondary"
+              aria-describedby={
+                showAndroidUpgradeNotice ? "android-upgrade-help" : undefined
+              }
+            >
+              <Download size={16} aria-hidden="true" /> Download Android APK
+            </a>
+            {showAndroidUpgradeNotice && (
+              <p id="android-upgrade-help" className="card-meta">
+                Upgrading from the test APK? Sync any pending work, then uninstall the
+                test build before installing this release.
+              </p>
+            )}
+          </>
+        ) : (
+          <p className="card-meta">Android dashboard download is pending upload.</p>
+        )}
+        {iosInstallUrl ? (
+          <p>
+            <a href={iosInstallUrl} className="btn btn-secondary">
+              <Download size={16} aria-hidden="true" /> Install on iPhone with TestFlight
+            </a>
+          </p>
+        ) : (
+          <p className="card-meta">iPhone installation is not available yet.</p>
+        )}
+      </section>
     </div>
   );
 }

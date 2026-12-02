@@ -1,5 +1,5 @@
 import { Pressable, StyleSheet, Text } from "react-native";
-import { MOBILE_THEME as theme } from "../theme";
+import { createThemedStyles } from "../theme";
 
 export function VisitAction({
   title,
@@ -14,6 +14,7 @@ export function VisitAction({
   primary?: boolean;
   checked?: boolean;
 }) {
+  const { styles } = useStyles();
   const filled = primary || checked;
   return (
     <Pressable
@@ -32,21 +33,23 @@ export function VisitAction({
   );
 }
 
-const styles = StyleSheet.create({
-  button: {
-    minHeight: 48,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    justifyContent: "center",
-    borderRadius: theme.radii.input,
-    borderWidth: 1,
-    borderColor: theme.colors.borderStrong,
-  },
-  filled: {
-    backgroundColor: theme.colors.forest800,
-    borderColor: theme.colors.forest800,
-  },
-  dimmed: { opacity: 0.65 },
-  label: { color: theme.colors.forest950, fontWeight: "700", textAlign: "center" },
-  filledLabel: { color: theme.colors.ivory },
-});
+const useStyles = createThemedStyles((theme) =>
+  StyleSheet.create({
+    button: {
+      minHeight: 48,
+      paddingHorizontal: 16,
+      paddingVertical: 8,
+      justifyContent: "center",
+      borderRadius: theme.radii.input,
+      borderWidth: 1,
+      borderColor: theme.colors.borderStrong,
+    },
+    filled: {
+      backgroundColor: theme.colors.primary,
+      borderColor: theme.colors.primary,
+    },
+    dimmed: { opacity: 0.65 },
+    label: { color: theme.colors.textPrimary, fontWeight: "600", textAlign: "center" },
+    filledLabel: { color: theme.colors.onPrimary },
+  })
+);

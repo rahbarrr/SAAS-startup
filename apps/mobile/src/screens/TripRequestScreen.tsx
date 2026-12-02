@@ -1,3 +1,4 @@
+import { formatTripDates } from "../services/formatting";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   BackHandler,
@@ -17,7 +18,7 @@ import {
   saveTripFormDraft,
 } from "../services/visitDrafts";
 import { validateTripFields } from "../services/tripForm";
-import { MOBILE_THEME as theme } from "../theme";
+import { createThemedStyles } from "../theme";
 
 type Store = Awaited<
   ReturnType<FieldTrackMobileApiClient["listStoresPage"]>
@@ -36,6 +37,7 @@ export function TripRequestScreen({
   userId: string;
   canReview: boolean;
 }) {
+  const { styles } = useStyles();
   const saving = useRef(false);
   const draftScope = JSON.stringify([client.getBaseUrl(), client.getOrgId(), userId]);
   const [draftMessage, setDraftMessage] = useState<string | null>(null);
@@ -192,9 +194,7 @@ export function TripRequestScreen({
         {trip && detail && !editing ? (
           <>
             <Text style={styles.label}>{trip.status.replaceAll("_", " ")}</Text>
-            <Text>
-              {trip.startDate} to {trip.endDate}
-            </Text>
+            <Text>{formatTripDates(trip.startDate, trip.endDate)}</Text>
             <Text>{trip.purpose}</Text>
             {trip.decisionNote ? <Text>{trip.decisionNote}</Text> : null}
             {detail.stops.map((stop) => (
@@ -430,25 +430,27 @@ export function TripRequestScreen({
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1 },
-  page: {
-    padding: 20,
-    paddingBottom: 32,
-    gap: 12,
-    width: "100%",
-    maxWidth: 720,
-    alignSelf: "center",
-  },
-  heading: { fontSize: 26, fontWeight: "700", color: theme.colors.forest950 },
-  label: { fontWeight: "700", color: theme.colors.forest950 },
-  input: {
-    minHeight: 44,
-    borderWidth: 1,
-    borderColor: theme.colors.borderStrong,
-    backgroundColor: theme.colors.surfaceCard,
-    borderRadius: 8,
-    padding: 8,
-  },
-  error: { color: theme.colors.dangerText },
-});
+const useStyles = createThemedStyles((theme) =>
+  StyleSheet.create({
+    container: { flex: 1 },
+    page: {
+      padding: 20,
+      paddingBottom: 32,
+      gap: 12,
+      width: "100%",
+      maxWidth: 720,
+      alignSelf: "center",
+    },
+    heading: { fontSize: 26, fontWeight: "600", color: theme.colors.textPrimary },
+    label: { fontWeight: "600", color: theme.colors.textPrimary },
+    input: {
+      minHeight: 48,
+      borderWidth: 1,
+      borderColor: theme.colors.borderStrong,
+      backgroundColor: theme.colors.surfaceCard,
+      borderRadius: 8,
+      padding: 8,
+    },
+    error: { color: theme.colors.dangerText },
+  })
+);

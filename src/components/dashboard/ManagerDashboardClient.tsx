@@ -35,8 +35,8 @@ export function ManagerDashboardClient({
             Trips to review, trips in progress, and recent visits.
           </p>
         </div>
-        <Link href="/dashboard/live-tracking" className="btn btn-secondary">
-          Open live tracking
+        <Link href="/visits" className="btn btn-secondary">
+          View visits
         </Link>
       </div>
 
@@ -257,9 +257,7 @@ export function ManagerDashboardClient({
                       alignItems: "center",
                     }}
                   >
-                    <strong style={{ fontSize: "0.875rem" }}>
-                      Visit #{visit.id.slice(0, 8)}
-                    </strong>
+                    <strong style={{ fontSize: "0.875rem" }}>Store visit</strong>
                     <span
                       style={{
                         fontSize: "0.6875rem",

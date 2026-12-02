@@ -182,7 +182,6 @@ export class EventQueueManager {
           const response = await sendFn(event);
           if (
             response.success ||
-            response.status === "duplicate" ||
             response.status === "processed" ||
             response.status === "pending_review"
           ) {

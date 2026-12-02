@@ -700,7 +700,7 @@ function setupVisitFixtures() {
 }
 
 describe("Visit Execution: location permission policies, duplicate check-in, state transitions, and authorization", () => {
-  it("handles granted unverified coordinates, denied location permission (with explanation under default policy), and strict require_location policy", async () => {
+  it("handles denied permission and a successful visit with captured coordinates", async () => {
     const { tenancyRepository, visitsRepository } = setupVisitFixtures();
 
     // 1. When policy is 'require_location', denied location permission is blocked with a clear 400 error
@@ -721,38 +721,27 @@ describe("Visit Execution: location permission policies, duplicate check-in, sta
       status: 400,
     });
 
-    // 2. Under default policy ('allow_without_location_with_explanation'), denied location permission is allowed and explicitly recorded as 'permission_denied' with limitation explanation
-    const checkedInDeniedLocation = await checkInStopForOrg({
+    const checkedIn = await checkInStopForOrg({
       user: EMPLOYEE_A1,
       candidateOrgId: ORG_A_ID,
       rawInput: {
         tripStopId: STOP_APPROVED_1_ID,
         idempotencyKey: "checkin-stop1-key01",
-        location: { status: "permission_denied" },
+        deviceRecordedAt: "2026-10-22T09:04:59.000Z",
+        location: { latitude: 41.8837, longitude: -87.6324, accuracyMeters: 5, status: "captured_unverified" },
       },
       tenancyRepository,
       visitsRepository,
       now: new Date("2026-10-22T09:05:00.000Z"),
     });
-
-    expect(checkedInDeniedLocation.visit.status).toBe("in_progress");
-    expect(checkedInDeniedLocation.visit.checkedInAt).toBe("2026-10-22T09:05:00.000Z");
-    expect(checkedInDeniedLocation.visit.checkInLocation).toMatchObject({
-      latitude: null,
-      longitude: null,
-      accuracyMeters: null,
-      status: "permission_denied",
-      verificationNotice: "unverified_device_reported",
-    });
-    expect(checkedInDeniedLocation.visit.checkInLocation.limitationExplanation).toContain(
-      "permission was denied"
-    );
+    expect(checkedIn.visit.status).toBe("in_progress");
+    expect(checkedIn.visit.checkInLocation.accuracyMeters).toBe(5);
 
     // 3. Complete required checklist items and check out with unverified device-reported coordinates & accuracy
     await updateVisitExecutionForOrg({
       user: EMPLOYEE_A1,
       candidateOrgId: ORG_A_ID,
-      candidateVisitId: checkedInDeniedLocation.visit.id,
+      candidateVisitId: checkedIn.visit.id,
       rawInput: {
         notes: "Completed shelf audit and restocked cooler",
         checklistItems: [
@@ -775,7 +764,7 @@ describe("Visit Execution: location permission policies, duplicate check-in, sta
     const checkedOut = await checkOutVisitForOrg({
       user: EMPLOYEE_A1,
       candidateOrgId: ORG_A_ID,
-      candidateVisitId: checkedInDeniedLocation.visit.id,
+      candidateVisitId: checkedIn.visit.id,
       rawInput: {
         idempotencyKey: "checkout-stop1-key01",
         location: {

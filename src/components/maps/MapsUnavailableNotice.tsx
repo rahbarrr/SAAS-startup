@@ -106,7 +106,7 @@ export function MapsUnavailableNotice({
             fontSize: "0.75rem",
             padding: "0.1rem 0.3rem",
             borderRadius: "4px",
-            backgroundColor: "#e2e8f0",
+            backgroundColor: "var(--bg-surface)",
           }}
         >
           NEXT_PUBLIC_GOOGLE_MAPS_API_KEY

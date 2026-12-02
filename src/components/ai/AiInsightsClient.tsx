@@ -342,8 +342,8 @@ export function AiInsightsClient({
                 fontVariantNumeric: "tabular-nums",
                 color:
                   briefing.metrics.overdueVisitsCount > 0
-                    ? "var(--error-red)"
-                    : "var(--success-green)",
+                    ? "var(--status-danger-text)"
+                    : "var(--status-success-text)",
               }}
             >
               {briefing.metrics.overdueVisitsCount}
@@ -378,7 +378,7 @@ export function AiInsightsClient({
                 color:
                   briefing.metrics.pendingApprovalsCount > 0
                     ? "var(--brand-accent)"
-                    : "var(--success-green)",
+                    : "var(--status-success-text)",
               }}
             >
               {briefing.metrics.pendingApprovalsCount}
@@ -413,7 +413,7 @@ export function AiInsightsClient({
                 color:
                   briefing.metrics.missingEvidenceCount > 0
                     ? "var(--brand-accent)"
-                    : "var(--success-green)",
+                    : "var(--status-success-text)",
               }}
             >
               {briefing.metrics.missingEvidenceCount}
@@ -539,7 +539,9 @@ export function AiInsightsClient({
             }}
           >
             <AlertTriangle size={18} style={{ color: "#dc2626" }} aria-hidden="true" />
-            <span>Critical Operational Exceptions ({briefing.criticalExceptions.length})</span>
+            <span>
+              Critical Operational Exceptions ({briefing.criticalExceptions.length})
+            </span>
           </h3>
           <div style={{ display: "flex", flexDirection: "column", gap: "0.625rem" }}>
             {briefing.criticalExceptions.map((exc) => (
@@ -548,7 +550,10 @@ export function AiInsightsClient({
                 style={{
                   padding: "0.875rem 1rem",
                   borderRadius: "var(--radius-md)",
-                  background: exc.severity === "high" ? "#FEF2F2" : "#FFFBEB",
+                  background:
+                    exc.severity === "high"
+                      ? "var(--status-danger-bg)"
+                      : "var(--status-warning-bg)",
                   border:
                     exc.severity === "high" ? "1px solid #FECACA" : "1px solid #FDE68A",
                   display: "flex",
@@ -571,7 +576,10 @@ export function AiInsightsClient({
                       style={{
                         fontWeight: 700,
                         fontSize: "0.75rem",
-                        color: exc.severity === "high" ? "#B91C1C" : "#B45309",
+                        color:
+                          exc.severity === "high"
+                            ? "var(--status-danger-text)"
+                            : "var(--status-warning-text)",
                       }}
                     >
                       [{exc.severity.toUpperCase()}] {exc.title}
@@ -616,7 +624,9 @@ export function AiInsightsClient({
             }}
           >
             <Zap size={18} style={{ color: "var(--brand-primary)" }} aria-hidden="true" />
-            <span>Recommended Manager Actions ({briefing.recommendedActions.length})</span>
+            <span>
+              Recommended Manager Actions ({briefing.recommendedActions.length})
+            </span>
           </h3>
           <div
             style={{
@@ -636,7 +646,7 @@ export function AiInsightsClient({
                     padding: "1rem",
                     borderRadius: "var(--radius-md)",
                     border: "1px solid var(--border-color)",
-                    background: isHandled ? "#F8FAFC" : "#FFFFFF",
+                    background: isHandled ? "var(--bg-subtle)" : "var(--bg-surface)",
                     display: "flex",
                     flexDirection: "column",
                     justifyContent: "space-between",
@@ -669,7 +679,7 @@ export function AiInsightsClient({
                                 : "rgba(79, 70, 229, 0.12)",
                           color:
                             currentStatus === "accepted"
-                              ? "var(--success-green)"
+                              ? "var(--status-success-text)"
                               : currentStatus === "dismissed"
                                 ? "var(--text-secondary)"
                                 : "var(--brand-primary)",
@@ -768,7 +778,11 @@ export function AiInsightsClient({
               gap: "0.5rem",
             }}
           >
-            <Users size={18} style={{ color: "var(--brand-primary)" }} aria-hidden="true" />
+            <Users
+              size={18}
+              style={{ color: "var(--brand-primary)" }}
+              aria-hidden="true"
+            />
             <span>Representative Workload Distribution</span>
           </h3>
           <div style={{ overflowX: "auto" }}>
@@ -817,10 +831,10 @@ export function AiInsightsClient({
                                 : "rgba(5, 150, 105, 0.12)",
                           color:
                             wl.status === "overloaded"
-                              ? "var(--error-red)"
+                              ? "var(--status-danger-text)"
                               : wl.status === "underutilized"
                                 ? "var(--text-secondary)"
-                                : "var(--success-green)",
+                                : "var(--status-success-text)",
                           fontSize: "0.7rem",
                           marginRight: "0.5rem",
                         }}

@@ -45,7 +45,7 @@ import { TripSelectorScreen } from "./screens/TripSelectorScreen";
 import { FieldTrackMobileApiClient, MobileConnectionError } from "./services/api";
 import { MobileAuthService } from "./services/auth";
 import { GeofenceManager } from "./services/geofencing";
-import { MOBILE_THEME } from "./theme";
+import { createThemedStyles } from "./theme";
 import type { MobileAuthSession, MobileTrip } from "./types";
 
 export interface FieldTrackMobileAppProps {
@@ -57,6 +57,7 @@ function WorkspaceApp({
   activeTrip = null,
   apiClient = null,
 }: FieldTrackMobileAppProps): React.JSX.Element {
+  const { styles, theme } = useStyles();
   const [usingCachedTrip, setUsingCachedTrip] = useState(false);
   const [notificationTrip, setNotificationTrip] = useState<{
     scope: string;
@@ -174,7 +175,11 @@ function WorkspaceApp({
     const data = notificationResponse.notification.request.content.data;
     if (data?.kind === "fieldtrack-workspace") {
       clearLastNotificationResponse();
-      if (notificationResponse.actionIdentifier === DEFAULT_ACTION_IDENTIFIER && orgId && userId) {
+      if (
+        notificationResponse.actionIdentifier === DEFAULT_ACTION_IDENTIFIER &&
+        orgId &&
+        userId
+      ) {
         setInboxRequest(notificationResponse.notification.request.identifier);
         setTab("Home");
       }
@@ -404,14 +409,13 @@ function WorkspaceApp({
           apiClient={selectedApiClient}
           currentUserId={session?.user.id}
           usingCachedTrip={usingCachedTrip}
-          onBackToTrips={activeTrip && apiClient ? undefined : handleBackToTrips}
-          onSignOut={activeTrip && apiClient ? undefined : handleSignOut}
+          onBackToTrips={session ? handleBackToTrips : undefined}
           onTripUnavailable={session ? handleTripUnavailable : undefined}
           onTripUpdated={handleTripUpdated}
         />
       ) : isRestoringSession ? (
         <View style={styles.loadingState}>
-          <ActivityIndicator size="large" color={MOBILE_THEME.colors.electricBlue} />
+          <ActivityIndicator size="large" color={theme.colors.primary} />
           <Text style={styles.loadingText}>Initializing FieldTrack Mobile…</Text>
         </View>
       ) : session && (tab === "Trips" || !session.activeOrgId) ? (
@@ -446,12 +450,18 @@ function WorkspaceApp({
           }}
           onSignOut={handleSignOut}
           onResumeTrip={() => setTab("Check In")}
+          onNotifications={() => setInboxRequest(String(Date.now()))}
         />
       ) : (
         <SignInScreen onSignedIn={handleSignedIn} />
       )}
       {session?.activeOrgId && !isRestoringSession && (
         <WorkspaceTabs
+          role={
+            session.organizations.find(
+              (item) => item.organization.id === session.activeOrgId
+            )?.role
+          }
           selected={tab}
           onSelect={(next) => {
             if (next !== "Trips") setNotificationTrip(null);
@@ -465,10 +475,11 @@ function WorkspaceApp({
 }
 
 export function App(props: FieldTrackMobileAppProps) {
+  const { styles, theme } = useStyles();
   return (
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
       <SafeAreaView style={styles.safeArea}>
-        <StatusBar barStyle="dark-content" />
+        <StatusBar barStyle={theme.dark ? "light-content" : "dark-content"} />
         <DeviceLock>
           <WorkspaceApp {...props} />
         </DeviceLock>
@@ -478,21 +489,23 @@ export function App(props: FieldTrackMobileAppProps) {
 }
 export default App;
 
-const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: MOBILE_THEME.colors.canvasBg,
-  },
-  loadingState: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    padding: 24,
-  },
-  loadingText: {
-    fontSize: 13,
-    color: MOBILE_THEME.colors.textSecondary,
-    marginTop: 10,
-    fontWeight: "600",
-  },
-});
+const useStyles = createThemedStyles((theme) =>
+  StyleSheet.create({
+    safeArea: {
+      flex: 1,
+      backgroundColor: theme.colors.canvasBg,
+    },
+    loadingState: {
+      flex: 1,
+      justifyContent: "center",
+      alignItems: "center",
+      padding: 24,
+    },
+    loadingText: {
+      fontSize: 13,
+      color: theme.colors.textSecondary,
+      marginTop: 10,
+      fontWeight: "600",
+    },
+  })
+);

@@ -12,7 +12,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ConsentManager } from "../services/consent";
 import type { GeofenceConsentState } from "../types";
-import { MOBILE_THEME } from "../theme";
+import { createThemedStyles } from "../theme";
 
 export interface GeofenceConsentModalProps {
   visible: boolean;
@@ -25,6 +25,7 @@ export function GeofenceConsentModal({
   onClose,
   onConsentUpdated,
 }: GeofenceConsentModalProps): React.JSX.Element {
+  const { styles, theme } = useStyles();
   const insets = useSafeAreaInsets();
   const [consentGiven, setConsentGiven] = useState(false);
   const [isRequesting, setIsRequesting] = useState(false);
@@ -122,10 +123,6 @@ export function GeofenceConsentModal({
                 • Check-in always requires your confirmation.
               </Text>
               <Text style={styles.bulletPoint}>
-                • If you turn on live tracking during a trip, FieldTrack shares location
-                updates with authorized managers.
-              </Text>
-              <Text style={styles.bulletPoint}>
                 • You can revoke consent at any time and switch to manual check-in.
               </Text>
             </View>
@@ -138,7 +135,7 @@ export function GeofenceConsentModal({
                 accessibilityLabel="Allow location access for active trips"
                 value={consentGiven}
                 onValueChange={handleToggleConsent}
-                trackColor={{ false: "#cbd5e1", true: MOBILE_THEME.colors.electricBlue }}
+                trackColor={{ false: "#cbd5e1", true: theme.colors.primary }}
               />
             </View>
 
@@ -183,114 +180,116 @@ export function GeofenceConsentModal({
   );
 }
 
-const styles = StyleSheet.create({
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: "rgba(16, 41, 31, 0.72)",
-    justifyContent: "center",
-    padding: 16,
-  },
-  modalContainer: {
-    backgroundColor: MOBILE_THEME.colors.surfaceCard,
-    borderRadius: 24,
-    borderWidth: 1,
-    borderColor: MOBILE_THEME.colors.borderSubtle,
-    maxHeight: "85%",
-    overflow: "hidden",
-  },
-  scrollContent: {
-    padding: 22,
-  },
-  title: {
-    fontSize: 20,
-    fontWeight: "800",
-    color: MOBILE_THEME.colors.textPrimary,
-    marginBottom: 12,
-  },
-  infoBox: {
-    backgroundColor: MOBILE_THEME.colors.canvasBg,
-    borderColor: MOBILE_THEME.colors.borderSubtle,
-    borderWidth: 1,
-    borderRadius: 16,
-    padding: 14,
-    marginBottom: 16,
-  },
-  infoTitle: {
-    fontSize: 14,
-    fontWeight: "700",
-    color: "#021D24",
-    marginBottom: 6,
-  },
-  infoText: {
-    fontSize: 13,
-    color: MOBILE_THEME.colors.textSecondary,
-    lineHeight: 18,
-    marginBottom: 8,
-  },
-  bulletPoint: {
-    fontSize: 12,
-    color: "#021D24",
-    lineHeight: 16,
-    marginLeft: 4,
-    marginBottom: 4,
-  },
-  consentRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingVertical: 12,
-    borderTopWidth: 1,
-    borderTopColor: "#D8EAF2",
-  },
-  consentLabel: {
-    fontSize: 14,
-    fontWeight: "700",
-    color: "#021D24",
-    flex: 1,
-    marginRight: 12,
-  },
-  permissionSection: {
-    marginTop: 12,
-    padding: 14,
-    backgroundColor: "#C7E5F2",
-    borderRadius: 16,
-    borderColor: "#65A7C2",
-    borderWidth: 1,
-  },
-  permissionSectionTitle: {
-    fontSize: 13,
-    fontWeight: "700",
-    color: "#093F52",
-    marginBottom: 6,
-  },
-  permissionStatusText: {
-    fontSize: 12,
-    color: "#021D24",
-    marginBottom: 4,
-  },
-  primaryButton: {
-    backgroundColor: MOBILE_THEME.colors.electricBlue,
-    paddingVertical: 11,
-    borderRadius: 999,
-    alignItems: "center",
-    marginTop: 8,
-  },
-  disabledButton: {
-    opacity: 0.6,
-  },
-  buttonText: {
-    color: "#ffffff",
-    fontWeight: "700",
-    fontSize: 14,
-  },
-  closeButton: {
-    marginTop: 16,
-    paddingVertical: 10,
-    alignItems: "center",
-  },
-  closeButtonText: {
-    color: "#5A6275",
-    fontSize: 14,
-    fontWeight: "600",
-  },
-});
+const useStyles = createThemedStyles((theme) =>
+  StyleSheet.create({
+    modalOverlay: {
+      flex: 1,
+      backgroundColor: "rgba(17, 24, 39, 0.72)",
+      justifyContent: "center",
+      padding: 16,
+    },
+    modalContainer: {
+      backgroundColor: theme.colors.surfaceCard,
+      borderRadius: 24,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSubtle,
+      maxHeight: "85%",
+      overflow: "hidden",
+    },
+    scrollContent: {
+      padding: 22,
+    },
+    title: {
+      fontSize: 20,
+      fontWeight: "600",
+      color: theme.colors.textPrimary,
+      marginBottom: 12,
+    },
+    infoBox: {
+      backgroundColor: theme.colors.canvasBg,
+      borderColor: theme.colors.borderSubtle,
+      borderWidth: 1,
+      borderRadius: 16,
+      padding: 14,
+      marginBottom: 16,
+    },
+    infoTitle: {
+      fontSize: 14,
+      fontWeight: "600",
+      color: theme.colors.textPrimary,
+      marginBottom: 6,
+    },
+    infoText: {
+      fontSize: 13,
+      color: theme.colors.textSecondary,
+      lineHeight: 18,
+      marginBottom: 8,
+    },
+    bulletPoint: {
+      fontSize: 12,
+      color: theme.colors.textPrimary,
+      lineHeight: 16,
+      marginLeft: 4,
+      marginBottom: 4,
+    },
+    consentRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      paddingVertical: 12,
+      borderTopWidth: 1,
+      borderTopColor: theme.colors.borderSubtle,
+    },
+    consentLabel: {
+      fontSize: 14,
+      fontWeight: "600",
+      color: theme.colors.textPrimary,
+      flex: 1,
+      marginRight: 12,
+    },
+    permissionSection: {
+      marginTop: 12,
+      padding: 14,
+      backgroundColor: theme.colors.primarySoft,
+      borderRadius: 16,
+      borderColor: theme.colors.borderStrong,
+      borderWidth: 1,
+    },
+    permissionSectionTitle: {
+      fontSize: 13,
+      fontWeight: "600",
+      color: theme.colors.link,
+      marginBottom: 6,
+    },
+    permissionStatusText: {
+      fontSize: 12,
+      color: theme.colors.textPrimary,
+      marginBottom: 4,
+    },
+    primaryButton: {
+      backgroundColor: theme.colors.primary,
+      paddingVertical: 11,
+      borderRadius: 999,
+      alignItems: "center",
+      marginTop: 8,
+    },
+    disabledButton: {
+      opacity: 0.6,
+    },
+    buttonText: {
+      color: theme.colors.onPrimary,
+      fontWeight: "600",
+      fontSize: 14,
+    },
+    closeButton: {
+      marginTop: 16,
+      paddingVertical: 10,
+      alignItems: "center",
+    },
+    closeButtonText: {
+      color: theme.colors.textMuted,
+      fontSize: 14,
+      fontWeight: "600",
+    },
+  })
+);

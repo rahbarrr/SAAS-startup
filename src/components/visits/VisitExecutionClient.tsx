@@ -24,6 +24,33 @@ import {
 import type { ChecklistAnswerType, VisitStatus } from "@/modules/visits/domain";
 import type { ChecklistAnswerItemInput } from "@/modules/visits/schemas";
 
+export function ActiveVisitDuration({ checkedInAt }: { checkedInAt: string }) {
+  const [elapsedSeconds, setElapsedSeconds] = useState<number | null>(null);
+
+  useEffect(() => {
+    const acceptedAt = Date.parse(checkedInAt);
+    if (!Number.isFinite(acceptedAt)) return;
+
+    const update = () =>
+      setElapsedSeconds(Math.max(0, Math.floor((Date.now() - acceptedAt) / 1000)));
+    update();
+    const timer = window.setInterval(update, 1000);
+    return () => window.clearInterval(timer);
+  }, [checkedInAt]);
+
+  if (elapsedSeconds === null) return "In progress";
+
+  const hours = Math.floor(elapsedSeconds / 3600);
+  const minutes = Math.floor(elapsedSeconds / 60) % 60;
+  const seconds = elapsedSeconds % 60;
+
+  return (
+    <time dateTime={`PT${elapsedSeconds}S`}>
+      {[hours, minutes, seconds].map((value) => String(value).padStart(2, "0")).join(":")}
+    </time>
+  );
+}
+
 export interface InteractiveChecklistItem {
   id: string;
   questionKey: string;
@@ -75,7 +102,7 @@ export function VisitExecutionClient({
   initialNotes,
 }: VisitExecutionClientProps): ReactNode {
   const router = useRouter();
-  const actionGuard = createInFlightActionGuard();
+  const [actionGuard] = useState(createInFlightActionGuard);
 
   const [visitStatus, setVisitStatus] = useState<VisitStatus>(initialVisitStatus);
   const [notes, setNotes] = useState<string>(initialNotes);
@@ -491,7 +518,7 @@ export function VisitExecutionClient({
       await saveChecklistInternal();
 
       // On-demand device location capture with user consent
-      const loc = await captureDeviceLocationWithConsent();
+      const { recordedAt, ...location } = await captureDeviceLocationWithConsent();
       const idempotencyKey = crypto.randomUUID();
 
       const isOffline = typeof navigator !== "undefined" && !navigator.onLine;
@@ -506,7 +533,8 @@ export function VisitExecutionClient({
             payload: {
               notes: notes.trim() || undefined,
               idempotencyKey,
-              location: loc,
+              location,
+              deviceRecordedAt: recordedAt,
             },
           },
         });
@@ -525,7 +553,8 @@ export function VisitExecutionClient({
         body: JSON.stringify({
           notes: notes.trim() || undefined,
           idempotencyKey,
-          location: loc,
+          location,
+          deviceRecordedAt: recordedAt,
         }),
       });
 
@@ -935,7 +964,8 @@ export function VisitExecutionClient({
 
               <input
                 type="text"
-                placeholder="Caption (e.g., Endcap cooler display, aisle 3)"
+                aria-label="Evidence caption"
+                placeholder="Optional evidence caption"
                 value={evidenceCaption}
                 onChange={(e) => setEvidenceCaption(e.target.value)}
                 style={{
@@ -1103,7 +1133,8 @@ export function VisitExecutionClient({
               rows={3}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="Summary of store visit execution, manager interactions, and product merchandising…"
+              aria-label="Checkout notes"
+              placeholder="Summarize the visit"
               style={{
                 width: "100%",
                 padding: "0.5rem",

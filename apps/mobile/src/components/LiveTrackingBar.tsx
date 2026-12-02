@@ -1,7 +1,7 @@
 import React from "react";
 import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import type { LiveTrackingState } from "../types";
-import { MOBILE_THEME } from "../theme";
+import { createThemedStyles } from "../theme";
 
 export interface LiveTrackingBarProps {
   trackingState: LiveTrackingState;
@@ -14,6 +14,7 @@ export function LiveTrackingBar({
   onToggleTracking,
   isLoading,
 }: LiveTrackingBarProps): React.JSX.Element {
+  const { styles } = useStyles();
   const isTracking = trackingState.isTracking;
 
   return (
@@ -58,82 +59,84 @@ export function LiveTrackingBar({
   );
 }
 
-const styles = StyleSheet.create({
-  bar: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    borderRadius: 16,
-    marginBottom: 10,
-    borderWidth: 1,
-  },
-  barActive: {
-    backgroundColor: MOBILE_THEME.colors.electricBlueSoft,
-    borderColor: MOBILE_THEME.colors.borderStrong,
-  },
-  barInactive: {
-    backgroundColor: "#FFFFFF",
-    borderColor: MOBILE_THEME.colors.borderSubtle,
-  },
-  left: {
-    flexDirection: "row",
-    alignItems: "center",
-    flex: 1,
-    marginRight: 10,
-  },
-  dot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    marginRight: 10,
-  },
-  dotPulse: {
-    backgroundColor: MOBILE_THEME.colors.emeraldLive,
-  },
-  dotInactive: {
-    backgroundColor: MOBILE_THEME.colors.forest400,
-  },
-  statusTitle: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: MOBILE_THEME.colors.textPrimary,
-  },
-  statusSubtitle: {
-    fontSize: 11,
-    color: MOBILE_THEME.colors.textSecondary,
-    marginTop: 2,
-  },
-  button: {
-    paddingVertical: 7,
-    paddingHorizontal: 14,
-    borderRadius: 999,
-    borderWidth: 1,
-  },
-  buttonStart: {
-    backgroundColor: MOBILE_THEME.colors.electricBlue,
-    borderColor: MOBILE_THEME.colors.electricBlue,
-  },
-  buttonStartText: {
-    color: "#ffffff",
-    fontWeight: "700",
-    fontSize: 12,
-  },
-  buttonStop: {
-    backgroundColor: "#ffffff",
-    borderColor: "#dc2626",
-  },
-  buttonStopText: {
-    color: "#dc2626",
-    fontWeight: "700",
-    fontSize: 12,
-  },
-  buttonDisabled: {
-    opacity: 0.5,
-  },
-  buttonText: {
-    fontSize: 12,
-    fontWeight: "700",
-  },
-});
+const useStyles = createThemedStyles((theme) =>
+  StyleSheet.create({
+    bar: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      borderRadius: 16,
+      marginBottom: 10,
+      borderWidth: 1,
+    },
+    barActive: {
+      backgroundColor: theme.colors.primarySoft,
+      borderColor: theme.colors.borderStrong,
+    },
+    barInactive: {
+      backgroundColor: theme.colors.surfaceCard,
+      borderColor: theme.colors.borderSubtle,
+    },
+    left: {
+      flexDirection: "row",
+      alignItems: "center",
+      flex: 1,
+      marginRight: 10,
+    },
+    dot: {
+      width: 10,
+      height: 10,
+      borderRadius: 5,
+      marginRight: 10,
+    },
+    dotPulse: {
+      backgroundColor: theme.colors.emeraldLive,
+    },
+    dotInactive: {
+      backgroundColor: theme.colors.periwinkle,
+    },
+    statusTitle: {
+      fontSize: 12,
+      fontWeight: "600",
+      color: theme.colors.textPrimary,
+    },
+    statusSubtitle: {
+      fontSize: 11,
+      color: theme.colors.textSecondary,
+      marginTop: 2,
+    },
+    button: {
+      paddingVertical: 7,
+      paddingHorizontal: 14,
+      borderRadius: 999,
+      borderWidth: 1,
+    },
+    buttonStart: {
+      backgroundColor: theme.colors.primary,
+      borderColor: theme.colors.primary,
+    },
+    buttonStartText: {
+      color: theme.colors.onPrimary,
+      fontWeight: "600",
+      fontSize: 12,
+    },
+    buttonStop: {
+      backgroundColor: theme.colors.surfaceCard,
+      borderColor: theme.colors.dangerText,
+    },
+    buttonStopText: {
+      color: theme.colors.dangerText,
+      fontWeight: "600",
+      fontSize: 12,
+    },
+    buttonDisabled: {
+      opacity: 0.5,
+    },
+    buttonText: {
+      fontSize: 12,
+      fontWeight: "600",
+    },
+  })
+);

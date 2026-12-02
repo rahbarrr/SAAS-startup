@@ -15,6 +15,7 @@ import { GoalRingCard } from "@/components/ui/GoalRingCard";
 import { EmptyState } from "@/components/ui/States";
 import { getApprovalStatusDescriptor, StatusBadge } from "@/components/ui/StatusBadge";
 import { useCurrentRole } from "@/components/ui/RoleContext";
+import { formatUtcDateRange } from "@/lib/ux/formatting-and-resilience";
 import type { Trip } from "@/modules/trips/domain";
 
 export interface TripsListClientProps {
@@ -66,14 +67,10 @@ export function TripsListClient({
       {/* Header */}
       <section className="page-header" aria-labelledby="trips-heading">
         <div className="page-header-text">
-          <p className="page-eyebrow">Field Travel Logistics</p>
+          <p className="page-eyebrow">{activeOrgName}</p>
           <h1 id="trips-heading" className="page-title">
-            Field Trips
+            Trips
           </h1>
-          <p className="page-subtitle">
-            Workspace: <strong>{activeOrgName}</strong> • Plan multi-store itineraries,
-            submit for manager approval, and review outcomes.
-          </p>
         </div>
         <div className="page-actions">
           <Link href="/trips/new" className="btn btn-primary">
@@ -316,8 +313,8 @@ export function TripsListClient({
                       }}
                     >
                       <Calendar size={13} aria-hidden="true" />
-                      <strong>{trip.startDate}</strong> → <strong>{trip.endDate}</strong>{" "}
-                      • Rep: <code>{trip.ownerUserId.slice(0, 8)}</code>
+                      <strong>{trip.startDate}</strong> →{" "}
+                      <strong>{trip.endDate}</strong>{" "}
                     </p>
                   </div>
                 </div>
@@ -407,9 +404,7 @@ export function TripsListClient({
                       aria-hidden="true"
                       style={{ color: "var(--text-muted)" }}
                     />
-                    <span>
-                      {trip.startDate} → {trip.endDate} • {trip.ownerUserId}
-                    </span>
+                    <span>{formatUtcDateRange(trip.startDate, trip.endDate)}</span>
                   </div>
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>

@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, type ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
+import { Dialog, DialogClose, DialogContent, DialogTitle } from "./Dialog";
 
 export interface ModalProps {
   isOpen: boolean;
@@ -20,43 +21,32 @@ export function Modal({
   footer,
   maxWidth = "34rem",
 }: ModalProps) {
-  useEffect(() => {
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape" && isOpen) {
-        onClose();
-      }
-    }
-    if (isOpen) {
-      document.body.style.overflow = "hidden";
-      window.addEventListener("keydown", handleKeyDown);
-    }
-    return () => {
-      document.body.style.overflow = "";
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [isOpen, onClose]);
-
-  if (!isOpen) return null;
+  const previousFocus = useRef<HTMLElement | null>(null);
 
   return (
-    <div
-      className="modal-backdrop"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+    <Dialog
+      open={isOpen}
+      onOpenChange={(open) => {
+        if (!open) onClose();
       }}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="modal-title"
     >
-      <div className="modal-card" style={{ maxWidth }}>
+      <DialogContent
+        aria-describedby={undefined}
+        style={{ maxWidth, overflowY: "auto" }}
+        onOpenAutoFocus={() => {
+          previousFocus.current =
+            document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        }}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          if (previousFocus.current?.isConnected) previousFocus.current.focus();
+        }}
+      >
         <div className="modal-header">
-          <h2 id="modal-title" className="card-title" style={{ fontSize: "1.125rem" }}>
-            {title}
-          </h2>
-          <button
+          <DialogTitle>{title}</DialogTitle>
+          <DialogClose
             type="button"
             className="icon-btn"
-            onClick={onClose}
             aria-label="Close modal dialog"
             style={{
               width: "var(--touch-target-min, 2.75rem)",
@@ -70,13 +60,13 @@ export function Modal({
             }}
           >
             <X size={18} aria-hidden="true" />
-          </button>
+          </DialogClose>
         </div>
 
         <div className="modal-body">{children}</div>
 
         {footer ? <div className="modal-footer">{footer}</div> : null}
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }

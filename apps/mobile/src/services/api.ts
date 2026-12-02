@@ -1,5 +1,6 @@
 import type {
   GeofenceEventSyncResponse,
+  MobileJourneyMilestone,
   MobileOrganizationMembership,
   MobileTrip,
   MobileTripStop,
@@ -37,6 +38,7 @@ export interface RawTripDetailResponse {
     status: MobileTripSummary["status"];
   };
   stops: RawTripStopRecord[];
+  journeyMilestones?: MobileJourneyMilestone[];
   auditEvents?: Array<{
     id: string;
     eventType: string;
@@ -58,6 +60,8 @@ export interface MobileVisitSummary {
   id: string;
   tripStopId: string;
   checkedInAt: string | null;
+  checkInDeviceTimestamp?: string | null;
+  verificationStatus?: "verified" | "pending_review" | "manual_override";
   checkedOutAt: string | null;
   status: "in_progress" | "submitted" | "reviewed";
   notes: string;
@@ -90,6 +94,7 @@ export interface MobileDashboardMetrics {
   completedVisits: number;
   pendingVisits: number;
   exceptionsRequiringAttention: number;
+  tripsByStatus?: { in_progress: number };
 }
 
 export interface MobileNotification {
@@ -288,7 +293,9 @@ export class FieldTrackMobileApiClient {
 
   updatePushDevice(token: string, enabled: boolean) {
     return this.request<{ registered: boolean }>(
-      "notifications/device", { token }, enabled ? "PUT" : "DELETE"
+      "notifications/device",
+      { token },
+      enabled ? "PUT" : "DELETE"
     );
   }
 
@@ -496,8 +503,18 @@ export class FieldTrackMobileApiClient {
       startDate: detail.trip.startDate,
       endDate: detail.trip.endDate,
       purpose: detail.trip.purpose,
+      startLocation: detail.trip.startLocation,
+      destinationCity: detail.trip.destinationCity,
+      journeyMilestones: detail.journeyMilestones,
       stops,
     };
+  }
+
+  recordJourneyMilestone(tripId: string, kind: MobileJourneyMilestone["kind"]) {
+    return this.request<MobileJourneyMilestone>(
+      `trips/${encodeURIComponent(tripId)}/milestones`,
+      { kind }
+    );
   }
 
   /**
@@ -539,7 +556,7 @@ export class FieldTrackMobileApiClient {
     }
 
     return {
-      success: true,
+      success: body?.data?.success === true,
       visitId: body?.data?.visitId,
       status: body?.data?.status ?? "processed",
       serverReceivedAt: body?.data?.serverReceivedAt ?? new Date().toISOString(),
@@ -568,7 +585,7 @@ export class FieldTrackMobileApiClient {
       body: JSON.stringify({
         tripStopId: params.tripStopId,
         idempotencyKey: params.idempotencyKey,
-        deviceRecordedAt: params.deviceRecordedAt ?? new Date().toISOString(),
+        deviceRecordedAt: params.deviceRecordedAt,
         geofenceRadiusMeters: params.geofenceRadiusMeters ?? 150,
         eventSource: "manual",
         location: {

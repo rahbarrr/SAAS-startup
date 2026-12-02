@@ -84,19 +84,13 @@ export default async function ReportsPage(): Promise<ReactNode> {
       {/* Page Heading Section */}
       <section className="page-header" aria-labelledby="reports-heading">
         <div className="page-header-text">
-          <p className="page-eyebrow">
-            {isOrgReports ? "Organization Analytics" : "Team Operations Analytics"}
-          </p>
+          <p className="page-eyebrow">{activeOrg.name}</p>
           <h1 id="reports-heading" className="page-title">
-            {isOrgReports
-              ? "Reports & Analytics — Organization Overview"
-              : "Team Reports & Analytics"}
+            Visit performance
           </h1>
           <p className="page-subtitle">
-            Workspace: <strong>{activeOrg.name}</strong> •{" "}
-            {isOrgReports
-              ? "Organization-wide field trip velocity, store visit audit scores, and representative performance analytics."
-              : "Assigned team performance, territory coverage, and store visit completion analytics."}
+            {isOrgReports ? "Organization" : "Assigned team"} activity by trip start date
+            in UTC.
           </p>
         </div>
       </section>

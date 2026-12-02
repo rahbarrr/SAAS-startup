@@ -30,8 +30,8 @@ export function KpiCard({
           style={{
             fontWeight: 600,
             fontSize: "0.8125rem",
-            textTransform: "uppercase",
-            letterSpacing: "0.04em",
+            textTransform: "none",
+            letterSpacing: "normal",
           }}
         >
           {title}

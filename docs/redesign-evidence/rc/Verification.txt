@@ -1,0 +1,65 @@
+Journey and mobile navigation
+PASS signed-in dashboard bottom navigation clearance at 320, 375, 390 and 430 px for all three roles.
+PASS authorized journey actions, attribution, idempotency, authorized reads, out-of-fence rejection and verified arrival timestamp.
+Synthetic itinerary available for Android QA.
+
+Signed-in analytics and accessibility
+PASS employee keyboard overview menu and detailed dashboard round trip
+AXE {"role":"employee","theme":"light","width":390,"misses":[]}
+AXE {"role":"employee","theme":"light","width":1440,"misses":[]}
+AXE {"role":"employee","theme":"dark","width":390,"misses":[]}
+AXE {"role":"employee","theme":"dark","width":1440,"misses":[]}
+PASS employee wide desktop overview uses 1478 px
+PASS employee cannot fetch team report
+PASS manager keyboard overview menu and detailed dashboard round trip
+AXE {"role":"manager","theme":"light","width":390,"misses":[]}
+AXE {"role":"manager","theme":"light","width":1440,"misses":[]}
+AXE {"role":"manager","theme":"dark","width":390,"misses":[]}
+AXE {"role":"manager","theme":"dark","width":1440,"misses":[]}
+PASS manager wide desktop overview uses 1478 px
+PASS manager authorized totals, settled chart, tooltip, weekly drill-down, table, territory filter and matching CSV
+PASS manager report failed request retained applied data, disabled stale export and recovered on retry
+PASS admin keyboard overview menu and detailed dashboard round trip
+AXE {"role":"admin","theme":"light","width":390,"misses":[]}
+AXE {"role":"admin","theme":"light","width":1440,"misses":[]}
+AXE {"role":"admin","theme":"dark","width":390,"misses":[]}
+AXE {"role":"admin","theme":"dark","width":1440,"misses":[]}
+PASS admin wide desktop overview uses 1478 px
+PASS admin authorized totals, settled chart, tooltip, weekly drill-down, table, territory filter and matching CSV
+PASS admin report failed request retained applied data, disabled stale export and recovered on retry
+
+Approval and evidence
+Trip validation, submission, review dialog, self-approval denial, and private evidence upload/download verified.
+
+Android screenshots without developer overlay
+PASS manager overview light
+PASS manager overview dark
+PASS manager notification-inbox light
+PASS manager notification-inbox dark
+PASS employee home light
+PASS employee home dark
+PASS employee trips light
+PASS employee trips dark
+PASS employee active-visit light
+PASS employee active-visit dark
+PASS employee journey-milestones light
+PASS employee journey-milestones dark
+PASS candidate emulator screenshots refreshed with the dev tools overlay hidden
+
+Android admin controls
+PASS admin Trips
+PASS admin Visits
+PASS admin History
+PASS admin Profile
+PASS admin overview light
+PASS admin overview dark
+PASS admin notification-inbox light
+PASS admin notification-inbox dark
+PASS admin toggles inbox filter and returns to unread
+
+Web test totals
+Test Files  70 passed (70)
+Tests  636 passed (636)
+
+Android TalkBack
+TalkBack was bound with spoken feedback capability. Android reported accessibility focus in the active FieldTrack window after swipe gestures. Spoken output was not assessed.

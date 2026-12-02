@@ -242,7 +242,6 @@ describe("Complete RBAC System — Centralized Permissions, Role Navigation, Sco
       const allLabels = sections.flatMap((s) => s.items.map((i) => i.label));
       expect(allLabels).toEqual([
         "Overview",
-        "Live Map",
         "Trips",
         "Approvals",
         "Store Visits",
@@ -356,7 +355,6 @@ describe("Complete RBAC System — Centralized Permissions, Role Navigation, Sco
       );
       expect(labels).toEqual([
         "Manager Dashboard",
-        "Live Map",
         "Team Trips",
         "Approvals",
         "Store Visits",

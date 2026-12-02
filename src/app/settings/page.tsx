@@ -22,14 +22,12 @@ export default async function SettingsPage(): Promise<ReactNode> {
             {canManageOrg ? "Workspace Configuration" : "Personal Account"}
           </p>
           <h1 id="settings-heading" className="page-title">
-            {canManageOrg
-              ? "Workspace & Organization Settings"
-              : "My Profile & Permitted Settings"}
+            {canManageOrg ? "Workspace settings" : "Profile and settings"}
           </h1>
           <p className="page-subtitle">
             {canManageOrg
-              ? "Configure company parameters, notification rules, territory defaults, security policies, and subscription tiers."
-              : "View your personal profile, role membership, display theme, and notification preferences."}
+              ? "View workspace details, privacy, billing, and your profile."
+              : "View your workspace role, notification inbox, and display theme."}
           </p>
         </div>
       </section>

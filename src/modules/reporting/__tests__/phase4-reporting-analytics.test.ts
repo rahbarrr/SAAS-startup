@@ -322,6 +322,9 @@ describe("Phase 4: Live Reports & Analytics Engine", () => {
       now: fixedNow,
     });
 
+    expect(report.weeklyVisitsTrend).toEqual([
+      { week: "2026-10-19", target: 2, visits: 2, compliance: 100 },
+    ]);
     // 1 trip, 2 stops, 2 visits completed
     expect(report.kpis.totalTrips).toBe(1);
     expect(report.kpis.completedTrips).toBe(1);
@@ -347,6 +350,75 @@ describe("Phase 4: Live Reports & Analytics Engine", () => {
     const downtown = report.territorySummary.find((t) => t.territory === "Downtown");
     expect(downtown?.visitedStores).toBe(1);
     expect(downtown?.coveragePercentage).toBe(100);
+  });
+
+  it.each([
+    null,
+    "invalid",
+    "2026-10-20T09:00:00Z",
+    "2026-10-20T10:00:00Z",
+    "2026-10-26T12:00:00Z",
+  ])(
+    "excludes an anomalous checkout (%s) and leaves the average unavailable",
+    async (checkedOutAt) => {
+      const { tenancyRepo, reportingRepo } = setupFixture();
+      const [completed, active] = reportingRepo.dataset.visits;
+      if (!completed || !active) throw new Error("Missing visit fixtures");
+      completed.checkedOutAt = checkedOutAt;
+      active.status = "in_progress";
+      const report = await getOperationsReportForOrg({
+        user: managerUser,
+        candidateOrgId: orgId,
+        rawQuery: { range: "30d" },
+        tenancyRepository: tenancyRepo,
+        reportingRepository: reportingRepo,
+        now: new Date("2026-10-25T12:00:00Z"),
+      });
+      expect(report.kpis.totalFieldHours).toBe(0);
+      expect(report.kpis.invalidVisitDurationCount).toBe(1);
+      expect(report.repPerformance[0]?.avgVisitDurationMin).toBeNull();
+    }
+  );
+
+  it("reconciles weekly totals across a Sunday/Monday boundary and territory filter", async () => {
+    const { tenancyRepo, reportingRepo } = setupFixture();
+    const [original] = reportingRepo.dataset.trips;
+    const [originalStop] = reportingRepo.dataset.tripStops;
+    if (!original || !originalStop)
+      throw new Error("Expected a trip and stop in the fixture");
+    reportingRepo.dataset.trips.push({
+      ...original,
+      id: "trip-02",
+      startDate: "2026-10-18",
+      status: "approved",
+    });
+    reportingRepo.dataset.tripStops.push({
+      ...originalStop,
+      id: "stop-03",
+      tripId: "trip-02",
+      status: "planned",
+    });
+    const report = await getOperationsReportForOrg({
+      user: managerUser,
+      candidateOrgId: orgId,
+      rawQuery: { range: "30d", territory: "Downtown" },
+      tenancyRepository: tenancyRepo,
+      reportingRepository: reportingRepo,
+      now: new Date("2026-10-25T12:00:00Z"),
+    });
+    expect(report.weeklyVisitsTrend).toEqual([
+      { week: "2026-10-12", target: 1, visits: 0, compliance: 0 },
+      { week: "2026-10-19", target: 1, visits: 1, compliance: 100 },
+    ]);
+    expect(report.weeklyVisitsTrend.reduce((sum, week) => sum + week.target, 0)).toBe(
+      report.rows.length
+    );
+    expect(report.weeklyVisitsTrend.reduce((sum, week) => sum + week.visits, 0)).toBe(
+      report.rows.filter(
+        (row) =>
+          row.actualVisitStatus === "submitted" || row.actualVisitStatus === "reviewed"
+      ).length
+    );
   });
 
   it("evaluates date range boundaries: 7d, 30d, quarter, and ytd", async () => {

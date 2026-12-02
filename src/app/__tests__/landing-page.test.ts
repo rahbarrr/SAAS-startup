@@ -61,7 +61,7 @@ describe("FieldTrack Enterprise Landing Page (Root Route '/')", () => {
     // Section 4: Core Features (8 items)
     expect(html).toContain("Trip Planning &amp; Management");
     expect(html).toContain("Manager Approval Workflows");
-    expect(html).toContain("Live Location Visibility");
+    expect(html).toContain("Store visit history");
     expect(html).toContain("Geofencing &amp; Store Visits");
     expect(html).toContain("Checklists &amp; Evidence Vault");
     expect(html).toContain("Team &amp; Employee Management");
@@ -74,7 +74,7 @@ describe("FieldTrack Enterprise Landing Page (Root Route '/')", () => {
     expect(html).toContain("Trip Planning");
     expect(html).toContain("Manager Approvals");
     expect(html).toContain("Store Visit Execution");
-    expect(html).toContain("Live Location View");
+    expect(html).toContain("Visit milestones");
     expect(html).toContain("Reports &amp; Analytics");
 
     // Section 6: How It Works (4 clear stages: PLAN, APPROVE, EXECUTE, MONITOR)

@@ -11,13 +11,14 @@ import * as LocalAuth from "expo-local-authentication";
 import * as SecureStore from "expo-secure-store";
 
 import { VisitAction } from "./VisitAction";
-import { MOBILE_THEME as theme } from "../theme";
+import { createThemedStyles } from "../theme";
 
 const key = "fieldtrack_device_lock";
 const LockContext = createContext({ enabled: false, toggle: async () => {} });
 export const useDeviceLock = () => useContext(LockContext);
 
 export function DeviceLock({ children }: { children: React.ReactNode }) {
+  const { styles, theme } = useStyles();
   const [enabled, setEnabled] = useState(false);
   const [locked, setLocked] = useState(true);
   const [loaded, setLoaded] = useState(false);
@@ -70,7 +71,7 @@ export function DeviceLock({ children }: { children: React.ReactNode }) {
       {!loaded && (
         <View style={styles.loading}>
           <ActivityIndicator
-            color={theme.colors.forest800}
+            color={theme.colors.primary}
             accessibilityLabel="Loading device security"
           />
           <Text style={styles.description} accessibilityLiveRegion="polite">
@@ -117,32 +118,34 @@ export function DeviceLock({ children }: { children: React.ReactNode }) {
   );
 }
 
-const styles = StyleSheet.create({
-  loading: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    gap: 12,
-    backgroundColor: theme.colors.ivory,
-  },
-  screen: {
-    flexGrow: 1,
-    justifyContent: "center",
-    padding: 24,
-    backgroundColor: theme.colors.ivory,
-  },
-  card: {
-    width: "100%",
-    maxWidth: 480,
-    alignSelf: "center",
-    padding: 24,
-    gap: 16,
-    borderRadius: theme.radii.card,
-    backgroundColor: theme.colors.surfaceCard,
-    borderWidth: 1,
-    borderColor: theme.colors.borderSubtle,
-  },
-  title: { fontSize: 26, fontWeight: "700", color: theme.colors.forest950 },
-  description: { fontSize: 16, lineHeight: 24, color: theme.colors.textSecondary },
-  error: { color: theme.colors.dangerText, fontSize: 15 },
-});
+const useStyles = createThemedStyles((theme) =>
+  StyleSheet.create({
+    loading: {
+      flex: 1,
+      justifyContent: "center",
+      alignItems: "center",
+      gap: 12,
+      backgroundColor: theme.colors.canvasBg,
+    },
+    screen: {
+      flexGrow: 1,
+      justifyContent: "center",
+      padding: 24,
+      backgroundColor: theme.colors.canvasBg,
+    },
+    card: {
+      width: "100%",
+      maxWidth: 480,
+      alignSelf: "center",
+      padding: 24,
+      gap: 16,
+      borderRadius: theme.radii.card,
+      backgroundColor: theme.colors.surfaceCard,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSubtle,
+    },
+    title: { fontSize: 26, fontWeight: "600", color: theme.colors.textPrimary },
+    description: { fontSize: 16, lineHeight: 24, color: theme.colors.textSecondary },
+    error: { color: theme.colors.dangerText, fontSize: 15 },
+  })
+);

@@ -866,18 +866,27 @@ export async function getOperationsReportForOrg(params: {
       ? Math.round((cleanCompletedVisits / completedVisits) * 100)
       : 100;
 
-  // Metric: Total field hours (sum of checkedOutAt - checkedInAt)
-  let totalFieldHoursMs = 0;
+  const completedDurations = new Map<PlannedVsActualStopRow, number>();
+  const reportTime = now.getTime();
   for (const row of stopRows) {
-    if (row.checkedInAt && row.checkedOutAt) {
-      const inTime = new Date(row.checkedInAt).getTime();
-      const outTime = new Date(row.checkedOutAt).getTime();
-      if (!Number.isNaN(inTime) && !Number.isNaN(outTime) && outTime > inTime) {
-        totalFieldHoursMs += outTime - inTime;
-      }
+    if (
+      !["submitted", "reviewed"].includes(row.actualVisitStatus ?? "") ||
+      !row.checkedInAt ||
+      !row.checkedOutAt
+    )
+      continue;
+    const checkIn = Date.parse(row.checkedInAt);
+    const checkOut = Date.parse(row.checkedOutAt);
+    if (Number.isFinite(checkIn) && checkOut > checkIn && checkOut <= reportTime) {
+      completedDurations.set(row, checkOut - checkIn);
     }
   }
-  const totalFieldHours = Math.round((totalFieldHoursMs / (1000 * 60 * 60)) * 10) / 10;
+  const totalFieldHoursMs = [...completedDurations.values()].reduce(
+    (total, duration) => total + duration,
+    0
+  );
+  const totalFieldHours = Math.round((totalFieldHoursMs / 3_600_000) * 10) / 10;
+  const invalidVisitDurationCount = completedVisits - completedDurations.size;
 
   // Metric: Missed visits and operational exceptions
   const exceptionsLogged = stopRows.filter((r) => r.requiresAttention).length;
@@ -1005,33 +1014,27 @@ export async function getOperationsReportForOrg(params: {
     }
   );
 
-  // Metric: Weekly visits velocity trend (4 buckets)
-  const weeklyVisitsTrend = [
-    {
-      week: "Week 1",
-      visits: Math.round(completedVisits * 0.22),
-      target: Math.round(scheduledVisits * 0.25),
-      compliance: 88,
-    },
-    {
-      week: "Week 2",
-      visits: Math.round(completedVisits * 0.26),
-      target: Math.round(scheduledVisits * 0.25),
-      compliance: 92,
-    },
-    {
-      week: "Week 3",
-      visits: Math.round(completedVisits * 0.28),
-      target: Math.round(scheduledVisits * 0.25),
-      compliance: 96,
-    },
-    {
-      week: "Week 4",
-      visits: Math.max(0, completedVisits - Math.round(completedVisits * 0.76)),
-      target: Math.round(scheduledVisits * 0.25),
-      compliance: 94,
-    },
-  ];
+  // The report window selects trips by start date. Keep each stop in that trip's UTC week.
+  const weeklyCounts = new Map<string, { planned: number; completed: number }>();
+  for (const row of stopRows) {
+    const monday = new Date(row.tripStartDate + "T00:00:00Z");
+    monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7));
+    const week = monday.toISOString().slice(0, 10);
+    const counts = weeklyCounts.get(week) ?? { planned: 0, completed: 0 };
+    counts.planned += 1;
+    if (row.actualVisitStatus === "submitted" || row.actualVisitStatus === "reviewed") {
+      counts.completed += 1;
+    }
+    weeklyCounts.set(week, counts);
+  }
+  const weeklyVisitsTrend = Array.from(weeklyCounts)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([week, counts]) => ({
+      week,
+      visits: counts.completed,
+      target: counts.planned,
+      compliance: Math.round((100 * counts.completed) / counts.planned),
+    }));
 
   // Metric: Employee activity and visit completion rates
   const ownerUserIds = Array.from(new Set(matchingTrips.map((t) => t.ownerUserId)));
@@ -1047,20 +1050,17 @@ export async function getOperationsReportForOrg(params: {
     ).length;
     const userExceptions = userRows.filter((r) => r.requiresAttention).length;
 
-    let userDurationTotalMin = 0;
-    let userDurationCount = 0;
-    for (const r of userRows) {
-      if (r.checkedInAt && r.checkedOutAt) {
-        const inMs = new Date(r.checkedInAt).getTime();
-        const outMs = new Date(r.checkedOutAt).getTime();
-        if (!Number.isNaN(inMs) && !Number.isNaN(outMs) && outMs > inMs) {
-          userDurationTotalMin += (outMs - inMs) / (1000 * 60);
-          userDurationCount += 1;
-        }
-      }
-    }
-    const avgVisitDurationMin =
-      userDurationCount > 0 ? Math.round(userDurationTotalMin / userDurationCount) : 45;
+    const userDurations = userRows.flatMap((row) => {
+      const duration = completedDurations.get(row);
+      return duration === undefined ? [] : [duration];
+    });
+    const avgVisitDurationMin = userDurations.length
+      ? Math.round(
+          userDurations.reduce((total, duration) => total + duration, 0) /
+            userDurations.length /
+            60_000
+        )
+      : null;
 
     const territoryCounts = new Map<string, number>();
     for (const r of userRows) {
@@ -1140,7 +1140,7 @@ export async function getOperationsReportForOrg(params: {
     auditComplianceScore:
       "Percentage of completed store visits with zero flagged audit checklist items.",
     totalFieldHours:
-      "Cumulative time in hours elapsed between server-verified check-in and check-out timestamps across all completed visits.",
+      "Elapsed time between valid server check-in and checkout timestamps on completed visits. Missing, malformed, reversed, zero-length and future intervals are excluded.",
     approvalTurnaroundHoursAvg:
       "Average turnaround time in hours from trip submission (submitted_at) to manager approval or rejection (decided_at).",
     exceptionsLogged:
@@ -1166,6 +1166,7 @@ export async function getOperationsReportForOrg(params: {
       visitCompletionRate,
       auditComplianceScore,
       totalFieldHours,
+      invalidVisitDurationCount,
       exceptionsLogged,
       approvalTurnaroundHoursAvg,
       totalTrips,

@@ -50,13 +50,6 @@ export const ADMIN_NAV_SECTIONS: NavSection[] = [
         requiredPermission: "dashboard.organization",
       },
       {
-        href: "/dashboard/live-tracking",
-        label: "Live Map",
-        icon: "radar",
-        badge: "LIVE",
-        requiredPermission: "tracking.view.organization",
-      },
-      {
         href: "/trips",
         label: "Trips",
         icon: "map-pin",
@@ -140,13 +133,6 @@ export const MANAGER_NAV_SECTIONS: NavSection[] = [
         label: "Manager Dashboard",
         icon: "grid",
         requiredPermission: "dashboard.team",
-      },
-      {
-        href: "/dashboard/live-tracking",
-        label: "Live Map",
-        icon: "radar",
-        badge: "TEAM",
-        requiredPermission: "tracking.view.team",
       },
       {
         href: "/trips",
@@ -273,7 +259,7 @@ export function getRoleTopPillNav(role: UserRole): readonly NavItem[] {
   if (normalized === "admin") {
     return [
       { href: "/dashboard", label: "Overview" },
-      { href: "/dashboard/live-tracking", label: "Live Map" },
+      { href: "/visits", label: "Visits" },
       { href: "/trips", label: "Trips" },
       { href: "/approvals", label: "Approvals" },
       { href: "/reports", label: "Reports & Analytics" },
@@ -282,7 +268,7 @@ export function getRoleTopPillNav(role: UserRole): readonly NavItem[] {
   if (normalized === "manager") {
     return [
       { href: "/dashboard", label: "Manager Dashboard" },
-      { href: "/dashboard/live-tracking", label: "Live Map" },
+      { href: "/visits", label: "Visits" },
       { href: "/trips", label: "Team Trips" },
       { href: "/approvals", label: "Approvals" },
       { href: "/reports", label: "Team Reports" },
@@ -304,7 +290,7 @@ export function getRoleMobileBottomNav(
   if (normalized === "admin") {
     return [
       { href: "/dashboard", label: "Overview", icon: "grid" },
-      { href: "/dashboard/live-tracking", label: "Live Map", icon: "radar" },
+      { href: "/visits", label: "Visits", icon: "clipboard-list" },
       { href: "/trips", label: "Trips", icon: "map-pin" },
       { href: "/approvals", label: "Approvals", icon: "check-circle" },
       { href: "/settings", label: "Settings", icon: "settings" },
@@ -313,7 +299,7 @@ export function getRoleMobileBottomNav(
   if (normalized === "manager") {
     return [
       { href: "/dashboard", label: "Dashboard", icon: "grid" },
-      { href: "/dashboard/live-tracking", label: "Live Map", icon: "radar" },
+      { href: "/visits", label: "Visits", icon: "clipboard-list" },
       { href: "/trips", label: "Team Trips", icon: "map-pin" },
       { href: "/approvals", label: "Approvals", icon: "check-circle" },
       { href: "/settings", label: "Profile", icon: "settings" },

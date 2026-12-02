@@ -27,7 +27,7 @@ export function InviteMemberPanel({ orgId }: InviteMemberPanelProps): ReactNode 
   const [copied, setCopied] = useState(false);
   const [isRetrying, setIsRetrying] = useState(false);
 
-  const actionGuard = createInFlightActionGuard();
+  const [actionGuard] = useState(createInFlightActionGuard);
 
   async function handleInviteSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();

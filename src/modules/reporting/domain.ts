@@ -201,6 +201,7 @@ export interface OperationsReportSummary {
     visitCompletionRate: number;
     auditComplianceScore: number;
     totalFieldHours: number;
+    invalidVisitDurationCount?: number;
     exceptionsLogged: number;
     approvalTurnaroundHoursAvg: number | null;
     totalTrips: number;
@@ -242,7 +243,7 @@ export interface OperationsReportSummary {
     plannedStops: number;
     completedVisits: number;
     completionRate: number;
-    avgVisitDurationMin: number;
+    avgVisitDurationMin: number | null;
     exceptionsFlagged: number;
     outstandingAssignments?: number;
     overdueStops?: number;

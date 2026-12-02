@@ -8,8 +8,8 @@ export default function manifest(): MetadataRoute.Manifest {
       "Field trip planning, manager approvals, store visit execution, and audit evidence capture.",
     start_url: "/",
     display: "standalone",
-    background_color: "#0f172a",
-    theme_color: "#2563eb",
+    background_color: "#f7f8fa",
+    theme_color: "#4338ca",
     orientation: "any",
     categories: ["business", "productivity"],
     icons: [

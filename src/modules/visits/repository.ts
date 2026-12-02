@@ -496,6 +496,9 @@ export class SupabaseVisitsRepository implements VisitsRepository {
           403
         );
       }
+      if (rpcError?.code === "22023") {
+        throw new AppError("VALIDATION_ERROR", rpcError.message, 400);
+      }
       if (rpcError?.code === "P0002") {
         throw new AppError(
           "NOT_FOUND",

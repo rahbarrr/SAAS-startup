@@ -353,7 +353,7 @@ describe("FieldTrack — Core Retail Workflow & Access Control End-to-End Accept
       }>(
         `select id, status, check_in_location_status
            from public.check_in_trip_stop(
-             $1, $2, 'idem-checkin-001', 41.8837, -87.6278, 8.5, 'captured_unverified'
+             $1, $2, 'idem-checkin-001', 41.8837, -87.6278, 8.5, 'captured_unverified', 'manual', clock_timestamp()
            )`,
         [activeOrgId, activeStopId]
       );

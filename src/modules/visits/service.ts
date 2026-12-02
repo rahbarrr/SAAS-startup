@@ -276,58 +276,6 @@ export async function checkInStopForOrg(params: {
     actionLabel: "check-in",
   });
 
-  // GPS Rule Verification:
-  // Default store radius: 150m, acceptable GPS accuracy: 50m.
-  // Evaluate distance + GPS accuracy against geofence boundary.
-  let verificationStatus: "verified" | "pending_review" = "verified";
-  let verificationNotes: string | null = null;
-
-  if (
-    location.status === "captured_unverified" &&
-    location.latitude !== null &&
-    location.longitude !== null
-  ) {
-    // If accuracy is poor (> 50m)
-    const accuracy = location.accuracyMeters ?? 0;
-    if (accuracy > 50) {
-      verificationStatus = "pending_review";
-      verificationNotes = `GPS accuracy was poor (${Math.round(accuracy)}m > 50m threshold)`;
-    }
-
-    // Check store coordinates if available
-    let storeLat: number | null = null;
-    let storeLng: number | null = null;
-    if (params.storesRepository) {
-      const store = await params.storesRepository.getStoreById(
-        context.orgId,
-        stopContext.stop.storeId
-      );
-      if (store) {
-        storeLat = store.latitude;
-        storeLng = store.longitude;
-      }
-    }
-
-    if (storeLat !== null && storeLng !== null) {
-      const dist = calculateHaversineMeters(
-        { latitude: location.latitude, longitude: location.longitude },
-        { latitude: storeLat, longitude: storeLng }
-      );
-      const effectiveRadius = input.geofenceRadiusMeters ?? 150;
-      // Outside boundary: distance - accuracy > radius
-      if (dist > effectiveRadius) {
-        verificationStatus = "pending_review";
-        const reason = `Check-in detected at ${Math.round(dist)}m from store (exceeds ${effectiveRadius}m radius; GPS accuracy: ±${Math.round(accuracy)}m)`;
-        verificationNotes = verificationNotes
-          ? `${verificationNotes}; ${reason}`
-          : reason;
-      }
-    }
-  } else if (location.status !== "captured_unverified") {
-    verificationStatus = "pending_review";
-    verificationNotes = `Check-in occurred without verified device GPS coordinates (status: '${location.status}')`;
-  }
-
   const nowIso = (params.now ?? new Date()).toISOString();
 
   return params.visitsRepository.checkInStopAtomic({
@@ -339,9 +287,6 @@ export async function checkInStopForOrg(params: {
     location,
     source: input.eventSource ?? "manual",
     deviceTimestamp: input.deviceRecordedAt ?? null,
-    radiusMeters: input.geofenceRadiusMeters ?? null,
-    verificationStatus,
-    verificationNotes,
   });
 }
 
@@ -810,6 +755,17 @@ export async function processGeofenceEventForOrg(params: {
     input.clientEventId
   );
   if (existingEvent) {
+    if (
+      existingEvent.employeeUserId !== context.user.id ||
+      existingEvent.tripStopId !== input.tripStopId ||
+      existingEvent.eventType !== input.eventType
+    ) {
+      throw new AppError(
+        "CONFLICT",
+        "This event identifier belongs to a different operation.",
+        409
+      );
+    }
     return {
       success: existingEvent.status !== "rejected",
       visitId: existingEvent.visitId ?? undefined,
@@ -904,7 +860,7 @@ export async function processGeofenceEventForOrg(params: {
     );
   }
 
-  // 3. Location evidence validation
+  // Departure has different distance semantics from arrival.
   let isAmbiguous = false;
   const ambiguityReasons: string[] = [];
 
@@ -919,7 +875,7 @@ export async function processGeofenceEventForOrg(params: {
     );
   }
 
-  if (params.storesRepository) {
+  if (input.eventType === "geofence_exit" && params.storesRepository) {
     const store = await params.storesRepository.getStoreById(
       context.orgId,
       input.storeId
@@ -1008,71 +964,93 @@ export async function processGeofenceEventForOrg(params: {
         accuracyMeters: input.accuracyMeters ?? null,
         geofenceRadiusMeters: input.geofenceRadiusMeters,
         dwellTimeSeconds: input.dwellTimeSeconds ?? null,
-        status: "pending_review",
+        status: "rejected",
         rejectionReason: `Another visit (${existingActiveVisit.id}) is currently in progress at stop ${existingActiveVisit.tripStopId}`,
       });
 
       return {
         success: false,
-        status: "pending_review",
+        status: "rejected",
         serverReceivedAt,
         syncDelayMs,
         message:
-          "Arrival recorded as pending review: employee currently has another active stop visit.",
+          "Check-in rejected because another visit is already in progress.",
         geofenceEvent: ge,
       };
     }
 
-    const visitDetail = await params.visitsRepository.checkInStopAtomic({
-      orgId: context.orgId,
-      tripStopId: input.tripStopId,
-      employeeUserId: context.user.id,
-      checkedInAt: serverReceivedAt,
-      idempotencyKey: input.clientEventId,
-      location: buildUnverifiedDeviceLocation({
-        lat: input.latitude,
-        lng: input.longitude,
-        accuracyMeters: input.accuracyMeters ?? null,
-        status: "captured_unverified",
-      }),
-      source: "automatic_geofence",
-      deviceTimestamp: input.deviceRecordedAt,
-      radiusMeters: input.geofenceRadiusMeters,
-      verificationStatus,
-      verificationNotes,
-    });
+    let visitDetail: VisitDetail;
+    try {
+      visitDetail = await params.visitsRepository.checkInStopAtomic({
+        orgId: context.orgId,
+        tripStopId: input.tripStopId,
+        employeeUserId: context.user.id,
+        checkedInAt: serverReceivedAt,
+        idempotencyKey: input.clientEventId,
+        location: buildUnverifiedDeviceLocation({
+          lat: input.latitude,
+          lng: input.longitude,
+          accuracyMeters: input.accuracyMeters ?? null,
+          status: "captured_unverified",
+        }),
+        source: "automatic_geofence",
+        deviceTimestamp: input.deviceRecordedAt,
+      });
+    } catch (error) {
+      if (!(error instanceof AppError) || error.code !== "VALIDATION_ERROR") throw error;
+      const geofenceEvent = await recordArrival(null, "rejected", error.message, null);
+      return {
+        success: false,
+        status: "rejected",
+        serverReceivedAt,
+        syncDelayMs,
+        message: error.message,
+        geofenceEvent,
+      };
+    }
 
-    const ge = await params.visitsRepository.recordGeofenceEvent({
-      orgId: context.orgId,
-      tripId: input.tripId,
-      tripStopId: input.tripStopId,
-      storeId: input.storeId,
-      employeeUserId: context.user.id,
-      visitId: visitDetail.visit.id,
-      eventType: "geofence_entry",
-      clientEventId: input.clientEventId,
-      deviceRecordedAt: input.deviceRecordedAt,
-      serverReceivedAt,
-      latitude: input.latitude,
-      longitude: input.longitude,
-      accuracyMeters: input.accuracyMeters ?? null,
-      geofenceRadiusMeters: input.geofenceRadiusMeters,
-      dwellTimeSeconds: input.dwellTimeSeconds ?? null,
-      status: isAmbiguous ? "pending_review" : "processed",
-      rejectionReason: isAmbiguous ? verificationNotes : null,
-    });
-
+    const geofenceEvent = await recordArrival(
+      visitDetail.visit.id,
+      "processed",
+      null,
+      visitDetail.visit.geofenceRadiusMeters ?? null
+    );
     return {
       success: true,
       visitId: visitDetail.visit.id,
-      status: isAmbiguous ? "pending_review" : "processed",
+      status: "processed",
       serverReceivedAt,
       syncDelayMs,
-      message: isAmbiguous
-        ? `Automatic check-in recorded as pending review: ${verificationNotes}`
-        : "Automatic geofence check-in verified successfully.",
-      geofenceEvent: ge,
+      message: "Automatic geofence check-in verified successfully.",
+      geofenceEvent,
     };
+
+    function recordArrival(
+      visitId: string | null,
+      status: "rejected" | "processed",
+      rejectionReason: string | null,
+      radius: number | null
+    ) {
+      return params.visitsRepository.recordGeofenceEvent({
+        orgId: context.orgId,
+        tripId: input.tripId,
+        tripStopId: input.tripStopId,
+        storeId: input.storeId,
+        employeeUserId: context.user.id,
+        visitId,
+        eventType: "geofence_entry",
+        clientEventId: input.clientEventId,
+        deviceRecordedAt: input.deviceRecordedAt,
+        serverReceivedAt,
+        latitude: input.latitude,
+        longitude: input.longitude,
+        accuracyMeters: input.accuracyMeters ?? null,
+        geofenceRadiusMeters: radius ?? 150,
+        dwellTimeSeconds: input.dwellTimeSeconds ?? null,
+        status,
+        rejectionReason,
+      });
+    }
   }
 
   // 5. Handle departure (geofence_exit)

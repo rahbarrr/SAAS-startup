@@ -35,34 +35,20 @@ export function calculateDistanceMeters(
   return Math.round(earthRadiusMeters * c);
 }
 
-/**
- * Parses region identifier format: `${tripId}:${tripStopId}:${storeId}`
- */
+/** Accept the previous iOS registration format until existing regions are replaced. */
 export function parseRegionIdentifier(identifier: string): {
   tripId: string;
   tripStopId: string;
-  storeId: string;
+  storeId?: string;
 } | null {
-  const parts = identifier.split(":");
-  if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) {
-    return null;
-  }
-  return {
-    tripId: parts[0],
-    tripStopId: parts[1],
-    storeId: parts[2],
-  };
+  const [tripId, tripStopId, storeId, ...extra] = identifier.split(":");
+  if (!tripId || !tripStopId || storeId === "" || extra.length > 0) return null;
+  return storeId ? { tripId, tripStopId, storeId } : { tripId, tripStopId };
 }
 
-/**
- * Builds standard region identifier format.
- */
-export function buildRegionIdentifier(
-  tripId: string,
-  tripStopId: string,
-  storeId: string
-): string {
-  return `${tripId}:${tripStopId}:${storeId}`;
+/** Two UUIDs plus a separator stay below Android's geofence request ID limit. */
+export function buildRegionIdentifier(tripId: string, tripStopId: string): string {
+  return `${tripId}:${tripStopId}`;
 }
 
 export interface GeofenceTaskPayload {
@@ -88,7 +74,7 @@ export async function handleGeofenceTaskEvent({
   const stop = trip.stops.find(
     (item) =>
       item.id === parsed.tripStopId &&
-      item.storeId === parsed.storeId &&
+      (parsed.storeId === undefined || item.storeId === parsed.storeId) &&
       item.status === "planned"
   );
   if (!stop || stop.latitude === null || stop.longitude === null) return;
@@ -222,7 +208,7 @@ export class GeofenceManager {
     }
 
     const regions: GeofenceRegion[] = validStops.map((stop: MobileTripStop) => ({
-      identifier: buildRegionIdentifier(trip.id, stop.id, stop.storeId),
+      identifier: buildRegionIdentifier(trip.id, stop.id),
       latitude: stop.latitude as number,
       longitude: stop.longitude as number,
       radius: DEFAULT_GEOFENCE_RADIUS_METERS,

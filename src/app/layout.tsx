@@ -14,7 +14,7 @@ import "./globals.css";
 import "./fieldtrack-brand.css";
 
 export const viewport: Viewport = {
-  themeColor: "#174B35",
+  themeColor: "#4338CA",
   width: "device-width",
   initialScale: 1,
 };

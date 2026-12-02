@@ -19,7 +19,7 @@ import {
   normalizeApiBaseUrl,
   resolveDefaultApiBaseUrl,
 } from "../services/auth";
-import { MOBILE_THEME } from "../theme";
+import { createThemedStyles } from "../theme";
 import type { MobileAuthSession } from "../types";
 
 export interface SignInScreenProps {
@@ -31,8 +31,10 @@ export function SignInScreen({
   initialBaseUrl,
   onSignedIn,
 }: SignInScreenProps): React.JSX.Element {
+  const { styles } = useStyles();
+  const staging = process.env.EXPO_PUBLIC_FIELDTRACK_CHANNEL === "staging";
   const [baseUrl, setBaseUrl] = useState(() => {
-    if (initialBaseUrl) return initialBaseUrl;
+    if (initialBaseUrl && !staging) return initialBaseUrl;
     const metroScriptUrl = (
       NativeModules as Record<string, { scriptURL?: string } | undefined>
     )?.SourceCode?.scriptURL;
@@ -81,14 +83,11 @@ export function SignInScreen({
             <Text style={styles.brandBadgeLetter}>F</Text>
           </View>
           <Text style={styles.title}>FieldTrack</Text>
-          <Text style={styles.subtitle}>Sign in to manage trips and store visits.</Text>
         </View>
 
         <View style={styles.card}>
           <Text style={styles.cardTitle}>Sign in to your account</Text>
-          <Text style={styles.cardMeta}>
-            Access your organization’s approved field itineraries and store geofences.
-          </Text>
+          <Text style={styles.cardMeta}>Use your workspace account.</Text>
 
           {errorMessage ? (
             <View
@@ -149,42 +148,47 @@ export function SignInScreen({
             />
           </View>
 
-          <View style={styles.serverSection}>
-            <TouchableOpacity
-              accessibilityRole="button"
-              accessibilityState={{ expanded: showServerConfig, disabled: isSubmitting }}
-              style={styles.serverToggleBtn}
-              onPress={() => setShowServerConfig((prev) => !prev)}
-              disabled={isSubmitting}
-            >
-              <Text style={styles.serverToggleText}>
-                {showServerConfig ? "▼" : "▶"} FieldTrack Server:{" "}
-                <Text style={styles.serverUrlPreview}>{baseUrl}</Text>
-              </Text>
-            </TouchableOpacity>
-
-            {showServerConfig ? (
-              <View style={styles.serverConfigBox}>
-                <Text style={styles.label}>FieldTrack API Base URL</Text>
-                <TextInput
-                  style={styles.input}
-                  accessibilityLabel="FieldTrack API base URL"
-                  autoComplete="off"
-                  value={baseUrl}
-                  onChangeText={setBaseUrl}
-                  placeholder="http://192.168.1.10:3000 or https://your-app.vercel.app"
-                  placeholderTextColor="#94a3b8"
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  keyboardType="url"
-                  editable={!isSubmitting}
-                />
-                <Text style={styles.helperText}>
-                  Enter the server URL provided by your workspace administrator.
+          {!staging && (
+            <View style={styles.serverSection}>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityState={{
+                  expanded: showServerConfig,
+                  disabled: isSubmitting,
+                }}
+                style={styles.serverToggleBtn}
+                onPress={() => setShowServerConfig((prev) => !prev)}
+                disabled={isSubmitting}
+              >
+                <Text style={styles.serverToggleText}>
+                  {showServerConfig ? "▼" : "▶"} FieldTrack Server:{" "}
+                  <Text style={styles.serverUrlPreview}>{baseUrl}</Text>
                 </Text>
-              </View>
-            ) : null}
-          </View>
+              </TouchableOpacity>
+
+              {showServerConfig ? (
+                <View style={styles.serverConfigBox}>
+                  <Text style={styles.label}>FieldTrack API Base URL</Text>
+                  <TextInput
+                    style={styles.input}
+                    accessibilityLabel="FieldTrack API base URL"
+                    autoComplete="off"
+                    value={baseUrl}
+                    onChangeText={setBaseUrl}
+                    placeholder="http://192.168.1.10:3000 or https://your-app.vercel.app"
+                    placeholderTextColor="#94a3b8"
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    keyboardType="url"
+                    editable={!isSubmitting}
+                  />
+                  <Text style={styles.helperText}>
+                    Enter the server URL provided by your workspace administrator.
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+          )}
 
           <TouchableOpacity
             style={[styles.submitBtn, isSubmitting ? styles.submitBtnDisabled : null]}
@@ -202,7 +206,7 @@ export function SignInScreen({
               <Text style={styles.submitBtnText}>Sign In to Workspace</Text>
             )}
           </TouchableOpacity>
-          {supportsGoogleSignIn(baseUrl) && (
+          {!staging && supportsGoogleSignIn(baseUrl) && (
             <VisitAction
               title="Continue with Google"
               disabled={isSubmitting}
@@ -249,174 +253,177 @@ export function SignInScreen({
   );
 }
 
-const styles = StyleSheet.create({
-  keyboardWrapper: {
-    flex: 1,
-    backgroundColor: MOBILE_THEME.colors.canvasBg,
-  },
-  scrollContent: {
-    flexGrow: 1,
-    justifyContent: "center",
-    paddingHorizontal: 20,
-    paddingTop: 24,
-    paddingBottom: 32,
-  },
-  brandHeader: {
-    alignItems: "center",
-    marginBottom: 22,
-  },
-  brandBadge: {
-    width: 48,
-    height: 48,
-    borderRadius: 15,
-    backgroundColor: MOBILE_THEME.colors.electricBlue,
-    justifyContent: "center",
-    alignItems: "center",
-    marginBottom: 12,
-  },
-  brandBadgeLetter: {
-    color: "#ffffff",
-    fontSize: 22,
-    fontWeight: "800",
-  },
-  title: {
-    fontSize: 22,
-    fontWeight: "800",
-    color: MOBILE_THEME.colors.textPrimary,
-    marginBottom: 6,
-    textAlign: "center",
-  },
-  subtitle: {
-    fontSize: 13,
-    color: MOBILE_THEME.colors.textSecondary,
-    textAlign: "center",
-    lineHeight: 19,
-  },
-  card: {
-    backgroundColor: MOBILE_THEME.colors.surfaceCard,
-    borderRadius: MOBILE_THEME.radii.card,
-    padding: 22,
-    borderWidth: 1,
-    borderColor: MOBILE_THEME.colors.borderSubtle,
-  },
-  cardTitle: {
-    fontSize: 18,
-    fontWeight: "800",
-    color: MOBILE_THEME.colors.textPrimary,
-    marginBottom: 4,
-  },
-  cardMeta: {
-    fontSize: 13,
-    color: MOBILE_THEME.colors.textSecondary,
-    marginBottom: 18,
-    lineHeight: 18,
-  },
-  errorBox: {
-    backgroundColor: MOBILE_THEME.colors.dangerSoft,
-    borderColor: "#fecaca",
-    borderWidth: 1,
-    borderRadius: 12,
-    padding: 12,
-    marginBottom: 14,
-  },
-  errorTitle: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: MOBILE_THEME.colors.dangerText,
-    marginBottom: 2,
-  },
-  errorText: {
-    fontSize: 12,
-    color: "#b91c1c",
-    lineHeight: 17,
-  },
-  fieldGroup: {
-    marginBottom: 14,
-  },
-  labelRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
-  label: {
-    fontSize: 13,
-    fontWeight: "700",
-    color: MOBILE_THEME.colors.textPrimary,
-    marginBottom: 6,
-  },
-  passwordToggle: {
-    minHeight: 48,
-    minWidth: 48,
-    justifyContent: "center",
-    alignItems: "flex-end",
-  },
-  toggleText: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: MOBILE_THEME.colors.electricBlue,
-  },
-  input: {
-    borderWidth: 1,
-    borderColor: MOBILE_THEME.colors.borderStrong,
-    borderRadius: MOBILE_THEME.radii.input,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    fontSize: 14,
-    color: MOBILE_THEME.colors.textPrimary,
-    backgroundColor: "#FAFAFC",
-  },
-  serverSection: {
-    marginBottom: 18,
-    borderTopWidth: 1,
-    borderTopColor: MOBILE_THEME.colors.borderSubtle,
-    paddingTop: 12,
-  },
-  serverToggleBtn: {
-    minHeight: 48,
-    justifyContent: "center",
-    paddingVertical: 8,
-  },
-  serverToggleText: {
-    fontSize: 12,
-    color: MOBILE_THEME.colors.textSecondary,
-    fontWeight: "600",
-  },
-  serverUrlPreview: {
-    color: MOBILE_THEME.colors.electricBlue,
-    fontWeight: "600",
-  },
-  serverConfigBox: {
-    marginTop: 8,
-    backgroundColor: MOBILE_THEME.colors.canvasBg,
-    padding: 12,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: MOBILE_THEME.colors.borderSubtle,
-  },
-  helperText: {
-    fontSize: 11,
-    color: MOBILE_THEME.colors.textSecondary,
-    marginTop: 6,
-    lineHeight: 16,
-  },
-  submitBtn: {
-    backgroundColor: MOBILE_THEME.colors.electricBlue,
-    borderRadius: MOBILE_THEME.radii.pill,
-    paddingVertical: 13,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  submitBtnDisabled: {
-    opacity: 0.7,
-  },
-  loadingRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  submitBtnText: {
-    color: "#ffffff",
-    fontSize: 14,
-    fontWeight: "700",
-  },
-});
+const useStyles = createThemedStyles((theme) =>
+  StyleSheet.create({
+    keyboardWrapper: {
+      flex: 1,
+      backgroundColor: theme.colors.canvasBg,
+    },
+    scrollContent: {
+      flexGrow: 1,
+      justifyContent: "center",
+      paddingHorizontal: 20,
+      paddingTop: 24,
+      paddingBottom: 32,
+    },
+    brandHeader: {
+      flexDirection: "row",
+      gap: 10,
+      alignItems: "center",
+      marginBottom: 20,
+    },
+    brandBadge: {
+      width: 48,
+      height: 48,
+      borderRadius: 15,
+      backgroundColor: theme.colors.primary,
+      justifyContent: "center",
+      alignItems: "center",
+    },
+    brandBadgeLetter: {
+      color: theme.colors.onPrimary,
+      fontSize: 22,
+      fontWeight: "600",
+    },
+    title: {
+      fontSize: 22,
+      fontWeight: "600",
+      color: theme.colors.textPrimary,
+      marginBottom: 6,
+      textAlign: "center",
+    },
+    subtitle: {
+      fontSize: 13,
+      color: theme.colors.textSecondary,
+      textAlign: "center",
+      lineHeight: 19,
+    },
+    card: {
+      backgroundColor: theme.colors.surfaceCard,
+      borderRadius: theme.radii.card,
+      padding: 22,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSubtle,
+    },
+    cardTitle: {
+      fontSize: 18,
+      fontWeight: "600",
+      color: theme.colors.textPrimary,
+      marginBottom: 4,
+    },
+    cardMeta: {
+      fontSize: 13,
+      color: theme.colors.textSecondary,
+      marginBottom: 18,
+      lineHeight: 18,
+    },
+    errorBox: {
+      backgroundColor: theme.colors.dangerSoft,
+      borderColor: theme.colors.borderStrong,
+      borderWidth: 1,
+      borderRadius: 12,
+      padding: 12,
+      marginBottom: 14,
+    },
+    errorTitle: {
+      fontSize: 12,
+      fontWeight: "600",
+      color: theme.colors.dangerText,
+      marginBottom: 2,
+    },
+    errorText: {
+      fontSize: 12,
+      color: theme.colors.dangerText,
+      lineHeight: 17,
+    },
+    fieldGroup: {
+      marginBottom: 14,
+    },
+    labelRow: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+    },
+    label: {
+      fontSize: 13,
+      fontWeight: "600",
+      color: theme.colors.textPrimary,
+      marginBottom: 6,
+    },
+    passwordToggle: {
+      minHeight: 48,
+      minWidth: 48,
+      justifyContent: "center",
+      alignItems: "flex-end",
+    },
+    toggleText: {
+      fontSize: 12,
+      fontWeight: "600",
+      color: theme.colors.link,
+    },
+    input: {
+      borderWidth: 1,
+      borderColor: theme.colors.borderStrong,
+      borderRadius: theme.radii.input,
+      paddingHorizontal: 14,
+      paddingVertical: 11,
+      fontSize: 14,
+      color: theme.colors.textPrimary,
+      backgroundColor: theme.colors.surfaceCard,
+    },
+    serverSection: {
+      marginBottom: 18,
+      borderTopWidth: 1,
+      borderTopColor: theme.colors.borderSubtle,
+      paddingTop: 12,
+    },
+    serverToggleBtn: {
+      minHeight: 48,
+      justifyContent: "center",
+      paddingVertical: 8,
+    },
+    serverToggleText: {
+      fontSize: 12,
+      color: theme.colors.textSecondary,
+      fontWeight: "600",
+    },
+    serverUrlPreview: {
+      color: theme.colors.link,
+      fontWeight: "600",
+    },
+    serverConfigBox: {
+      marginTop: 8,
+      backgroundColor: theme.colors.canvasBg,
+      padding: 12,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSubtle,
+    },
+    helperText: {
+      fontSize: 11,
+      color: theme.colors.textSecondary,
+      marginTop: 6,
+      lineHeight: 16,
+    },
+    submitBtn: {
+      backgroundColor: theme.colors.primary,
+      borderRadius: theme.radii.pill,
+      paddingVertical: 13,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    submitBtnDisabled: {
+      opacity: 0.7,
+    },
+    loadingRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+    },
+    submitBtnText: {
+      color: theme.colors.onPrimary,
+      fontSize: 14,
+      fontWeight: "600",
+    },
+  })
+);

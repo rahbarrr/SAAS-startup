@@ -1,8 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { GoalRingCard } from "@/components/ui/GoalRingCard";
+import { VisitActivityChart } from "./VisitActivityChart";
+import { TripStatusDistribution } from "./TripStatusDistribution";
+import { KpiCard } from "@/components/ui/KpiCard";
 import { EmptyState, ErrorState } from "@/components/ui/States";
+import { formatDurationMinutes } from "@/lib/ux/formatting-and-resilience";
 import { useToast } from "@/components/ui/Toast";
 import { buildManagerReportCsv } from "@/modules/reporting/csv";
 import type { OperationsReportSummary } from "@/modules/reporting/domain";
@@ -31,7 +34,10 @@ export function ReportsClient({ initialReport, orgId }: ReportsClientProps) {
   const [isExporting, setIsExporting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const currentRequest = useRef<AbortController | null>(null);
-  const isFirstMountRef = useRef(true);
+  const [appliedTerritory, setAppliedTerritory] = useState("all");
+  const [territories, setTerritories] = useState(() =>
+    initialReport.territorySummary.map((item) => item.territory)
+  );
 
   const fetchReport = useCallback(
     async (range: string, territory: string) => {
@@ -51,14 +57,29 @@ export function ReportsClient({ initialReport, orgId }: ReportsClientProps) {
           ...(territory !== "all" ? { territory } : {}),
         });
 
-        const res = await fetch(`/api/orgs/${orgId}/reports?${query.toString()}`, { signal: controller.signal });
+        const res = await fetch(`/api/orgs/${orgId}/reports?${query.toString()}`, {
+          signal: controller.signal,
+        });
         const envelope = await res.json();
 
         if (!res.ok || !envelope.data) {
           throw new Error(envelope.error?.message || "Failed to load operations report.");
         }
 
-        if (!controller.signal.aborted) setReport(envelope.data);
+        if (!controller.signal.aborted) {
+          setReport(envelope.data);
+          setAppliedTerritory(territory);
+          setTerritories((existing) =>
+            Array.from(
+              new Set([
+                ...existing,
+                ...envelope.data.territorySummary.map(
+                  (item: { territory: string }) => item.territory
+                ),
+              ])
+            )
+          );
+        }
       } catch (err) {
         if (controller.signal.aborted) return;
         const msg =
@@ -73,14 +94,7 @@ export function ReportsClient({ initialReport, orgId }: ReportsClientProps) {
     [orgId]
   );
 
-  useEffect(() => {
-    if (isFirstMountRef.current) {
-      isFirstMountRef.current = false;
-      return;
-    }
-    void fetchReport(selectedRange, selectedTerritory);
-    return () => currentRequest.current?.abort();
-  }, [selectedRange, selectedTerritory, fetchReport, orgId]);
+  useEffect(() => () => currentRequest.current?.abort(), []);
 
   const handleExportCsv = () => {
     setIsExporting(true);
@@ -99,10 +113,7 @@ export function ReportsClient({ initialReport, orgId }: ReportsClientProps) {
       document.body.removeChild(link);
       URL.revokeObjectURL(url);
 
-      showToast(
-        "CSV generated and downloaded with RFC 4180 and OWASP formula safety.",
-        "success"
-      );
+      showToast("Report downloaded", "success");
     } catch {
       showToast("Unable to assemble CSV report export.", "error");
     } finally {
@@ -110,20 +121,15 @@ export function ReportsClient({ initialReport, orgId }: ReportsClientProps) {
     }
   };
 
-  const filteredReps =
-    selectedTerritory === "all"
-      ? report.repPerformance
-      : report.repPerformance.filter((r) =>
-          r.territory.toLowerCase().includes(selectedTerritory.toLowerCase())
-        );
+  const filteredReps = report.repPerformance;
 
-  const territories = Array.from(
-    new Set(report.territorySummary.map((t) => t.territory))
+  const hasCompletedVisits = report.rows.some(
+    (row) => row.actualVisitStatus === "submitted" || row.actualVisitStatus === "reviewed"
   );
 
   return (
     <div
-      className="mobile-page-stack"
+      className="mobile-page-stack reports-workspace"
       style={{ display: "flex", flexDirection: "column", gap: "1.75rem" }}
     >
       {/* Top Controls Bar */}
@@ -131,6 +137,7 @@ export function ReportsClient({ initialReport, orgId }: ReportsClientProps) {
         className="card reports-top-controls-bar"
         style={{
           display: "flex",
+          flexDirection: "row",
           flexWrap: "wrap",
           alignItems: "center",
           justifyContent: "space-between",
@@ -178,10 +185,12 @@ export function ReportsClient({ initialReport, orgId }: ReportsClientProps) {
               <button
                 key={tab.id}
                 type="button"
+                aria-pressed={selectedRange === tab.id}
+                disabled={!orgId}
                 className={`tab-btn ${selectedRange === tab.id ? "active" : ""}`}
                 onClick={() => {
                   setSelectedRange(tab.id);
-                  showToast(`Displaying metrics for ${tab.label}`, "info");
+                  void fetchReport(tab.id, selectedTerritory);
                 }}
                 style={{
                   padding: "0.35rem 0.6875rem",
@@ -217,11 +226,20 @@ export function ReportsClient({ initialReport, orgId }: ReportsClientProps) {
 
         <div
           className="reports-filter-actions-row"
-          style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "0.5rem",
+            flexWrap: "wrap",
+          }}
         >
           <select
             value={selectedTerritory}
-            onChange={(e) => setSelectedTerritory(e.target.value)}
+            onChange={(e) => {
+              setSelectedTerritory(e.target.value);
+              void fetchReport(selectedRange, e.target.value);
+            }}
+            disabled={!orgId}
             className="input-field"
             style={{ width: "auto", minWidth: "150px", flex: "1 1 auto", height: "38px" }}
             aria-label="Filter performance by territory"
@@ -237,9 +255,16 @@ export function ReportsClient({ initialReport, orgId }: ReportsClientProps) {
           <button
             type="button"
             onClick={handleExportCsv}
-            disabled={isLoading || !!errorMessage || isExporting || report.rows.length === 0}
+            disabled={
+              isLoading || !!errorMessage || isExporting || report.rows.length === 0
+            }
             className="btn btn-secondary"
-            style={{ display: "flex", alignItems: "center", gap: "0.375rem", flex: "0 0 auto" }}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "0.375rem",
+              flex: "0 0 auto",
+            }}
           >
             <svg
               width="15"
@@ -268,80 +293,49 @@ export function ReportsClient({ initialReport, orgId }: ReportsClientProps) {
         />
       ) : null}
 
-      {/* KPI Cards Strip */}
-      <div className="kpi-grid">
-        <GoalRingCard
-          title="Visit Execution Rate"
-          subtitle="Planned vs actual completed field visits"
-          value={`${report.kpis.visitCompletionRate}%`}
-          targetText={`${report.kpis.completedTrips} of ${report.kpis.totalTrips} trips complete`}
-          percentage={report.kpis.visitCompletionRate}
-          variant="primary"
-          primarySegment={{
-            label: "Completed",
-            value: `${report.kpis.completedTrips} trips`,
-          }}
-          secondarySegment={{
-            label: "Total",
-            value: `${report.kpis.totalTrips} trips`,
-          }}
+      <p className="card-meta" role="status" aria-live="polite">
+        Showing {report.timeWindow.label} ·{" "}
+        {appliedTerritory === "all" ? "All territories" : appliedTerritory} · UTC
+        {isLoading
+          ? " · Updating; previous results remain visible"
+          : errorMessage
+            ? " · Previous results; requested filters could not be applied"
+            : ""}
+      </p>
+      <section
+        className="operations-metrics"
+        aria-label="Report totals"
+        aria-busy={isLoading}
+      >
+        <KpiCard
+          title="Visit completion"
+          value={report.rows.length ? report.kpis.visitCompletionRate + "%" : "N/A"}
+          subtitle={report.rows.length + " planned stops"}
         />
-        <GoalRingCard
-          title="Audit Compliance Score"
-          subtitle="Stores passing clean 4-point checklist"
-          value={`${report.kpis.auditComplianceScore}%`}
-          targetText={`${report.kpis.activeStoresCount} active store doors`}
-          percentage={report.kpis.auditComplianceScore}
-          variant="success"
-          primarySegment={{
-            label: "Compliance",
-            value: `${report.kpis.auditComplianceScore}%`,
-          }}
-          secondarySegment={{
-            label: "Active Doors",
-            value: `${report.kpis.activeStoresCount}`,
-          }}
+        <KpiCard
+          title="Audit compliance"
+          value={hasCompletedVisits ? report.kpis.auditComplianceScore + "%" : "N/A"}
+          subtitle="Completed visits without flagged items"
         />
-        <GoalRingCard
-          title="Total Field Hours"
-          subtitle="Cumulative on-site execution duration"
-          value={`${report.kpis.totalFieldHours}h`}
-          targetText={`${report.rows.length} planned stops`}
-          percentage={Math.min(
-            100,
-            Math.max(18, Math.round(report.kpis.totalFieldHours * 2.5))
-          )}
-          variant="dark"
-          primarySegment={{
-            label: "Field Hours",
-            value: `${report.kpis.totalFieldHours}h`,
-          }}
-          secondarySegment={{
-            label: "Stops",
-            value: `${report.rows.length}`,
-          }}
-        />
-        <GoalRingCard
-          title="Evidence Capture Rate"
-          subtitle="Completed visits with verified photo/sign evidence"
-          value={`${report.kpis.evidenceCompletionRate ?? 100}%`}
-          targetText={
-            report.kpis.approvalTurnaroundHoursAvg !== null
-              ? `Avg approval: ${report.kpis.approvalTurnaroundHoursAvg}h`
-              : "Audit-ready evidence attachments"
+        <KpiCard
+          title="Field hours"
+          value={report.kpis.totalFieldHours}
+          subtitle={
+            report.kpis.invalidVisitDurationCount
+              ? `${report.kpis.invalidVisitDurationCount} excluded from duration totals`
+              : "Recorded time on site"
           }
-          percentage={report.kpis.evidenceCompletionRate ?? 100}
-          variant={(report.kpis.overdueVisitsCount ?? 0) > 0 ? "warning" : "primary"}
-          primarySegment={{
-            label: "Evidence",
-            value: `${report.kpis.evidenceCompletionRate ?? 100}%`,
-          }}
-          secondarySegment={{
-            label: "Overdue",
-            value: `${report.kpis.overdueVisitsCount ?? 0}`,
-          }}
         />
-      </div>
+        <KpiCard
+          title="Evidence capture"
+          value={
+            hasCompletedVisits && report.kpis.evidenceCompletionRate != null
+              ? report.kpis.evidenceCompletionRate + "%"
+              : "N/A"
+          }
+          subtitle="Completed visits with evidence"
+        />
+      </section>
 
       {report.rows.length === 0 ? (
         <EmptyState
@@ -353,206 +347,14 @@ export function ReportsClient({ initialReport, orgId }: ReportsClientProps) {
       ) : (
         <>
           {/* Charts Section: Trips by Status + Weekly Execution Trend */}
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 20rem), 1fr))",
-              gap: "1.25rem",
-            }}
-          >
-            {/* Trips by Status */}
-            <div className="card" style={{ padding: "1.25rem" }}>
-              <div className="card-header" style={{ marginBottom: "1rem" }}>
-                <div>
-                  <h2
-                    style={{
-                      fontSize: "1.125rem",
-                      fontFamily: "var(--font-heading)",
-                      color: "var(--brand-dark)",
-                      margin: "0 0 0.25rem",
-                    }}
-                  >
-                    Trips by Operational Status
-                  </h2>
-                  <p
-                    style={{
-                      fontSize: "0.8125rem",
-                      color: "var(--text-secondary)",
-                      margin: 0,
-                    }}
-                  >
-                    Total {report.kpis.totalTrips} field trips in active scope
-                  </p>
-                </div>
-              </div>
-
-              <div
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "0.875rem",
-                }}
-              >
-                {report.tripsByStatus.map((item) => (
-                  <div
-                    key={item.status}
-                    style={{
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: "0.25rem",
-                    }}
-                  >
-                    <div
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        fontSize: "0.8125rem",
-                      }}
-                    >
-                      <span
-                        style={{
-                          fontWeight: 600,
-                          color: "var(--text-primary)",
-                        }}
-                      >
-                        {item.label}
-                      </span>
-                      <span style={{ color: "var(--text-secondary)" }}>
-                        {item.count} trips ({item.percentage}%)
-                      </span>
-                    </div>
-                    <div
-                      style={{
-                        height: "8px",
-                        width: "100%",
-                        background: "var(--border-subtle)",
-                        borderRadius: "4px",
-                        overflow: "hidden",
-                      }}
-                    >
-                      <div
-                        style={{
-                          height: "100%",
-                          width: `${item.percentage}%`,
-                          background: item.color,
-                          borderRadius: "4px",
-                          transition: "width 0.3s ease",
-                        }}
-                      />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Weekly Store Visit Velocity */}
-            <div className="card" style={{ padding: "1.25rem" }}>
-              <div className="card-header" style={{ marginBottom: "1rem" }}>
-                <div>
-                  <h2
-                    style={{
-                      fontSize: "1.125rem",
-                      fontFamily: "var(--font-heading)",
-                      color: "var(--brand-dark)",
-                      margin: "0 0 0.25rem",
-                    }}
-                  >
-                    Store Visit Velocity (Pacing)
-                  </h2>
-                  <p
-                    style={{
-                      fontSize: "0.8125rem",
-                      color: "var(--text-secondary)",
-                      margin: 0,
-                    }}
-                  >
-                    Completed visits vs organizational target pacing
-                  </p>
-                </div>
-              </div>
-
-              <div
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "1rem",
-                }}
-              >
-                {report.weeklyVisitsTrend.map((w) => (
-                  <div
-                    key={w.week}
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      padding: "0.75rem",
-                      background: "var(--bg-canvas)",
-                      borderRadius: "var(--radius-md)",
-                      border: "1px solid var(--border-subtle)",
-                    }}
-                  >
-                    <div>
-                      <div
-                        style={{
-                          fontWeight: 600,
-                          fontSize: "0.875rem",
-                          color: "var(--brand-dark)",
-                        }}
-                      >
-                        {w.week}
-                      </div>
-                      <div
-                        style={{
-                          fontSize: "0.75rem",
-                          color: "var(--text-secondary)",
-                        }}
-                      >
-                        Target: {w.target} visits
-                      </div>
-                    </div>
-
-                    <div
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: "1rem",
-                      }}
-                    >
-                      <div style={{ textAlign: "right" }}>
-                        <span
-                          style={{
-                            fontSize: "1.125rem",
-                            fontWeight: 700,
-                            color: "var(--brand-primary)",
-                          }}
-                        >
-                          {w.visits}
-                        </span>
-                        <span
-                          style={{
-                            fontSize: "0.75rem",
-                            color: "var(--text-muted)",
-                          }}
-                        >
-                          {" "}
-                          completed
-                        </span>
-                      </div>
-                      <span
-                        className="status-badge"
-                        style={{
-                          background: "rgba(5, 150, 105, 0.12)",
-                          color: "var(--success-green)",
-                          border: "1px solid rgba(5, 150, 105, 0.25)",
-                        }}
-                      >
-                        {w.compliance}% Score
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
+          <div className="report-chart-grid">
+            <VisitActivityChart
+              key={`${report.timeWindow.startDateFrom}:${report.timeWindow.startDateTo}:${appliedTerritory}`}
+              weeks={report.weeklyVisitsTrend}
+              rows={report.rows}
+              loading={isLoading}
+            />
+            <TripStatusDistribution statuses={report.tripsByStatus} />
           </div>
 
           {/* Field Rep Performance Table */}
@@ -573,7 +375,7 @@ export function ReportsClient({ initialReport, orgId }: ReportsClientProps) {
                     margin: "0 0 0.25rem",
                   }}
                 >
-                  Representative Execution &amp; Audit Summary
+                  Team execution
                 </h2>
                 <p
                   style={{
@@ -606,6 +408,11 @@ export function ReportsClient({ initialReport, orgId }: ReportsClientProps) {
                   </tr>
                 </thead>
                 <tbody>
+                  {!filteredReps.length && (
+                    <tr>
+                      <td colSpan={7}>No representative records in this selection</td>
+                    </tr>
+                  )}
                   {filteredReps.map((rep) => (
                     <tr key={rep.userId}>
                       <td data-label="Representative">
@@ -626,7 +433,7 @@ export function ReportsClient({ initialReport, orgId }: ReportsClientProps) {
                               display: "flex",
                               alignItems: "center",
                               justifyContent: "center",
-                              fontWeight: 700,
+                              fontWeight: 600,
                               fontSize: "0.75rem",
                             }}
                           >
@@ -733,7 +540,9 @@ export function ReportsClient({ initialReport, orgId }: ReportsClientProps) {
                             color: "var(--text-secondary)",
                           }}
                         >
-                          {rep.avgVisitDurationMin} mins
+                          {rep.avgVisitDurationMin === null
+                            ? "—"
+                            : formatDurationMinutes(rep.avgVisitDurationMin)}
                         </span>
                       </td>
                       <td data-label="Exceptions">
@@ -742,7 +551,7 @@ export function ReportsClient({ initialReport, orgId }: ReportsClientProps) {
                             className="status-badge"
                             style={{
                               background: "rgba(217, 119, 6, 0.12)",
-                              color: "var(--warning-amber)",
+                              color: "var(--status-warning-text)",
                               border: "1px solid rgba(217, 119, 6, 0.25)",
                             }}
                           >
@@ -753,7 +562,7 @@ export function ReportsClient({ initialReport, orgId }: ReportsClientProps) {
                             className="status-badge"
                             style={{
                               background: "rgba(5, 150, 105, 0.12)",
-                              color: "var(--success-green)",
+                              color: "var(--status-success-text)",
                               border: "1px solid rgba(5, 150, 105, 0.25)",
                             }}
                           >
@@ -780,7 +589,7 @@ export function ReportsClient({ initialReport, orgId }: ReportsClientProps) {
                     margin: "0 0 0.25rem",
                   }}
                 >
-                  Territory Coverage &amp; Operational Health
+                  Regional store coverage
                 </h2>
                 <p
                   style={{
@@ -795,117 +604,49 @@ export function ReportsClient({ initialReport, orgId }: ReportsClientProps) {
             </div>
 
             <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 14rem), 1fr))",
-                gap: "1rem",
-              }}
+              className="table-responsive"
+              role="region"
+              aria-label="Regional coverage data"
+              tabIndex={0}
             >
-              {report.territorySummary.map((t) => (
-                <div
-                  key={t.territory}
-                  style={{
-                    padding: "1rem",
-                    borderRadius: "var(--radius-md)",
-                    border: "1px solid var(--border-subtle)",
-                    background: "var(--surface)",
-                  }}
-                >
-                  <div
-                    style={{
-                      fontWeight: 600,
-                      fontSize: "0.9375rem",
-                      color: "var(--brand-dark)",
-                      marginBottom: "0.5rem",
-                    }}
-                  >
-                    {t.territory}
-                  </div>
-                  <div
-                    style={{
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: "0.375rem",
-                      fontSize: "0.8125rem",
-                    }}
-                  >
-                    <div
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                      }}
-                    >
-                      <span style={{ color: "var(--text-muted)" }}>Active Doors:</span>
-                      <span style={{ fontWeight: 600 }}>{t.storeCount} stores</span>
-                    </div>
-                    <div
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                      }}
-                    >
-                      <span style={{ color: "var(--text-muted)" }}>Visits Done:</span>
-                      <span style={{ fontWeight: 600 }}>
-                        {t.completedVisits} / {t.scheduledVisits}
-                      </span>
-                    </div>
-                    <div
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                      }}
-                    >
-                      <span style={{ color: "var(--text-muted)" }}>Coverage:</span>
-                      <span
-                        style={{
-                          fontWeight: 700,
-                          color: "var(--brand-primary)",
-                        }}
-                      >
-                        {t.coveragePercentage}%
-                      </span>
-                    </div>
-                    <div
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                      }}
-                    >
-                      <span style={{ color: "var(--text-muted)" }}>
-                        Audit Compliance:
-                      </span>
-                      <span
-                        style={{
-                          fontWeight: 700,
-                          color: "var(--success-green)",
-                        }}
-                      >
-                        {t.compliance}
-                      </span>
-                    </div>
-                    <div
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                      }}
-                    >
-                      <span style={{ color: "var(--text-muted)" }}>Missed Visits:</span>
-                      <span
-                        style={{
-                          fontWeight: 600,
-                          color:
-                            (t.missedVisits ?? 0) > 0
-                              ? "var(--warning-amber, #d97706)"
-                              : "inherit",
-                        }}
-                      >
-                        {t.missedVisits ?? 0}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              ))}
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th scope="col">Region</th>
+                    <th scope="col">Stores</th>
+                    <th scope="col">Assigned visits</th>
+                    <th scope="col">Completed</th>
+                    <th scope="col">Store coverage</th>
+                    <th scope="col">Compliance</th>
+                    <th scope="col">Missed</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {report.territorySummary.map((territory) => (
+                    <tr key={territory.territory}>
+                      <th scope="row">{territory.territory}</th>
+                      <td>{territory.storeCount}</td>
+                      <td>{territory.scheduledVisits}</td>
+                      <td>{territory.completedVisits}</td>
+                      <td>
+                        {territory.storeCount
+                          ? `${territory.coveragePercentage}%`
+                          : "N/A"}
+                        <span className="report-coverage-track" aria-hidden="true">
+                          <span style={{ width: `${territory.coveragePercentage}%` }} />
+                        </span>
+                      </td>
+                      <td>{territory.compliance}</td>
+                      <td>{territory.missedVisits ?? 0}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
+            <p className="card-meta">
+              Store coverage is visited stores / assigned stores. Completion counts are
+              visits.
+            </p>
           </div>
 
           {/* Store Visit Frequency Table */}
@@ -921,7 +662,7 @@ export function ReportsClient({ initialReport, orgId }: ReportsClientProps) {
                       margin: "0 0 0.25rem",
                     }}
                   >
-                    Store Visit Frequency &amp; Missed Visits
+                    Store visit frequency
                   </h2>
                   <p
                     style={{
@@ -962,7 +703,7 @@ export function ReportsClient({ initialReport, orgId }: ReportsClientProps) {
                         <td data-label="Planned Visits">{s.plannedVisitsCount}</td>
                         <td
                           data-label="Completed"
-                          style={{ fontWeight: 600, color: "var(--success-green)" }}
+                          style={{ fontWeight: 600, color: "var(--status-success-text)" }}
                         >
                           {s.completedVisitsCount}
                         </td>
@@ -972,7 +713,7 @@ export function ReportsClient({ initialReport, orgId }: ReportsClientProps) {
                             fontWeight: 600,
                             color:
                               s.missedVisitsCount > 0
-                                ? "var(--warning-amber)"
+                                ? "var(--status-warning-text)"
                                 : "var(--text-muted)",
                           }}
                         >
@@ -1028,10 +769,8 @@ export function ReportsClient({ initialReport, orgId }: ReportsClientProps) {
           />
         </svg>
         <span>
-          <strong>Operational Reporting Governance:</strong> All timestamps and date
-          boundaries are evaluated in UTC according to enterprise reporting
-          specifications. Coordinates and visit evidence are point-in-time check-in/out
-          records, protected by Row Level Security and role-based permissions.
+          Reports use trip start dates in UTC. Visit totals and CSV exports share the same
+          selected period and territory. Only records available to your role are included.
         </span>
       </div>
     </div>

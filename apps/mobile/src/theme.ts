@@ -1,50 +1,68 @@
-/**
- * FieldTrack Forest & Ivory design tokens (iOS and Android).
- * Keep semantic status colors distinct from brand colors.
- */
-export const MOBILE_THEME = {
+import { useColorScheme } from "react-native";
+
+const light = {
+  dark: false,
   colors: {
-    forest950: "#10291F",
-    forest900: "#174B35",
-    forest800: "#0F5132",
-    forest700: "#236746",
-    forest600: "#2E7D59",
-    forest400: "#78A88D",
-    forest100: "#E7EFE8",
-    ivory: "#F8F6EF",
+    canvasBg: "#F7F8FA",
     shellBg: "#FFFFFF",
-    canvasBg: "#F8F6EF",
     surfaceCard: "#FFFFFF",
-    obsidianHero: "#10291F",
-    obsidianSurface: "#174B35",
-    electricBlue: "#0F5132",
-    electricBlueHover: "#0B3D26",
-    electricBlueSoft: "#E7EFE8",
-    periwinkle: "#78A88D",
-    emeraldLive: "#15803D",
-    emeraldSoft: "#F0FDF4",
-    emeraldText: "#166534",
-    warningAmber: "#D4A655",
-    warningSoft: "#FBF4E5",
-    warningText: "#805A1D",
-    dangerRed: "#DC2626",
+    textPrimary: "#111827",
+    textSecondary: "#475569",
+    textMuted: "#64748B",
+    borderSubtle: "#E2E8F0",
+    borderStrong: "#94A3B8",
+    primary: "#4338CA",
+    primarySoft: "#EEF2FF",
+    onPrimary: "#FFFFFF",
+    link: "#4338CA",
+    obsidianHero: "#3730A3",
+    periwinkle: "#E0E7FF",
+    emeraldLive: "#047857",
+    emeraldSoft: "#ECFDF5",
+    emeraldText: "#047857",
+    warningAmber: "#92400E",
+    warningSoft: "#FFFBEB",
+    warningText: "#92400E",
     dangerSoft: "#FEF2F2",
-    dangerText: "#991B1B",
-    textPrimary: "#172B21",
-    textSecondary: "#405B4A",
-    textMuted: "#64786B",
-    borderSubtle: "#DCE5DA",
-    borderStrong: "#A8BEAA",
-    accentGold: "#D4A655",
-    gradientStart: "#0F5132",
-    gradientEnd: "#10291F",
-    gradientSoftStart: "#E7EFE8",
-    gradientSoftEnd: "#F8F6EF",
+    dangerText: "#B91C1C",
   },
-  radii: {
-    card: 16,
-    hero: 18,
-    pill: 999,
-    input: 12,
+  radii: { card: 10, hero: 12, pill: 8, input: 8 },
+};
+
+const dark: typeof light = {
+  ...light,
+  dark: true,
+  colors: {
+    ...light.colors,
+    canvasBg: "#10131B",
+    shellBg: "#191E29",
+    surfaceCard: "#191E29",
+    textPrimary: "#F1F5F9",
+    textSecondary: "#CBD5E1",
+    textMuted: "#A1AEC1",
+    borderSubtle: "#343D4F",
+    borderStrong: "#64748B",
+    primary: "#A5B4FC",
+    onPrimary: "#1E1B4B",
+    primarySoft: "#30345B",
+    link: "#A5B4FC",
+    emeraldLive: "#047857",
+    emeraldSoft: "#12362D",
+    emeraldText: "#6EE7B7",
+    warningSoft: "#342A16",
+    warningText: "#FCD34D",
+    warningAmber: "#FCD34D",
+    dangerSoft: "#3C2027",
+    dangerText: "#FCA5A5",
   },
-} as const;
+};
+
+export function createThemedStyles<T>(create: (theme: typeof light) => T) {
+  const variants = {
+    light: { theme: light, styles: create(light) },
+    dark: { theme: dark, styles: create(dark) },
+  };
+  return function useStyles() {
+    return useColorScheme() === "dark" ? variants.dark : variants.light;
+  };
+}

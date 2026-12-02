@@ -76,7 +76,7 @@ describe("Phase 3: Visit Execution Client Resilience, Geolocation Consent, and U
         getCurrentPosition: vi.fn((success) => {
           success({
             coords: mockCoords,
-            timestamp: Date.now(),
+            timestamp: Date.UTC(2026, 11, 1),
           });
         }),
       };
@@ -93,6 +93,7 @@ describe("Phase 3: Visit Execution Client Resilience, Geolocation Consent, and U
         latitude: 37.7749,
         longitude: -122.4194,
         accuracyMeters: 6.2,
+        recordedAt: "2026-12-01T00:00:00.000Z",
       });
       expect(mockGeolocation.getCurrentPosition).toHaveBeenCalledTimes(1);
     });

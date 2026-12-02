@@ -1,7 +1,8 @@
 import React from "react";
 import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { NativeIcon } from "./NativeIcon";
 import type { GeofenceConsentState } from "../types";
-import { MOBILE_THEME } from "../theme";
+import { createThemedStyles } from "../theme";
 
 export interface GeofenceStatusBannerProps {
   isMonitoring: boolean;
@@ -18,147 +19,64 @@ export function GeofenceStatusBanner({
   onOpenSettings,
   onRevokeConsent,
 }: GeofenceStatusBannerProps): React.JSX.Element {
-  if (!consentState.consented) {
-    return (
-      <View style={[styles.banner, styles.bannerInactive]}>
-        <View style={styles.textContainer}>
-          <Text style={styles.title}>Nearby Store Prompts Disabled</Text>
-          <Text style={styles.description}>
-            Consent not provided. Using manual check-in &amp; check-out.
-          </Text>
-        </View>
-        <TouchableOpacity style={styles.actionButton} onPress={onOpenSettings}>
-          <Text style={styles.actionButtonText}>Enable</Text>
-        </TouchableOpacity>
-      </View>
-    );
-  }
-
-  if (!consentState.foregroundGranted || !consentState.backgroundGranted) {
-    return (
-      <View style={[styles.banner, styles.bannerWarning]}>
-        <View style={styles.textContainer}>
-          <Text style={[styles.title, styles.textWarning]}>
-            Missing Location Permissions
-          </Text>
-          <Text style={styles.description}>
-            Foreground: {consentState.foregroundGranted ? "Granted" : "Denied"} •
-            Background: {consentState.backgroundGranted ? "Granted" : "Denied"}.
-          </Text>
-        </View>
-        <TouchableOpacity
-          style={[styles.actionButton, styles.buttonWarning]}
-          onPress={onOpenSettings}
-        >
-          <Text style={styles.actionButtonText}>Grant</Text>
-        </TouchableOpacity>
-      </View>
-    );
-  }
-
-  if (isMonitoring) {
-    return (
-      <View style={[styles.banner, styles.bannerActive]}>
-        <View style={styles.textContainer}>
-          <Text style={[styles.title, styles.textActive]}>
-            ● Active Trip Geofencing ({monitoredRegionsCount} Stops)
-          </Text>
-          <Text style={styles.description}>
-            Nearby store prompts enabled within 150 m of planned stops.
-          </Text>
-        </View>
-        <TouchableOpacity style={styles.revokeButton} onPress={onRevokeConsent}>
-          <Text style={styles.revokeButtonText}>Revoke</Text>
-        </TouchableOpacity>
-      </View>
-    );
-  }
-
+  const { styles, theme } = useStyles();
+  const missingPermission =
+    consentState.consented &&
+    (!consentState.foregroundGranted || !consentState.backgroundGranted);
+  const label = isMonitoring
+    ? `Nearby reminders · ${monitoredRegionsCount} stops`
+    : missingPermission
+      ? "Location permissions needed"
+      : consentState.consented
+        ? "Nearby reminders paused"
+        : "Nearby reminders off";
   return (
-    <View style={[styles.banner, styles.bannerInactive]}>
-      <View style={styles.textContainer}>
-        <Text style={styles.title}>Geofencing Ready (Paused)</Text>
-        <Text style={styles.description}>
-          No in-progress trip stop regions currently registered.
-        </Text>
-      </View>
-      <TouchableOpacity style={styles.actionButton} onPress={onOpenSettings}>
-        <Text style={styles.actionButtonText}>Manage</Text>
+    <View
+      style={[
+        styles.banner,
+        isMonitoring && styles.active,
+        missingPermission && styles.warning,
+      ]}
+    >
+      <NativeIcon name="settings" color={theme.colors.textSecondary} size={18} />
+      <Text style={styles.title}>{label}</Text>
+      <TouchableOpacity
+        accessibilityRole="button"
+        style={styles.action}
+        accessibilityLabel={
+          isMonitoring ? "Revoke nearby reminders" : "Manage nearby reminders"
+        }
+        onPress={isMonitoring ? onRevokeConsent : onOpenSettings}
+      >
+        <Text style={styles.actionText}>{isMonitoring ? "Revoke" : "Manage"}</Text>
       </TouchableOpacity>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  banner: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    padding: 14,
-    borderRadius: 16,
-    marginVertical: 6,
-  },
-  bannerActive: {
-    backgroundColor: MOBILE_THEME.colors.emeraldSoft,
-    borderColor: MOBILE_THEME.colors.emeraldLive,
-    borderWidth: 1,
-  },
-  bannerWarning: {
-    backgroundColor: "#FFFBEB",
-    borderColor: "#FDE68A",
-    borderWidth: 1,
-  },
-  bannerInactive: {
-    backgroundColor: MOBILE_THEME.colors.surfaceCard,
-    borderColor: MOBILE_THEME.colors.borderSubtle,
-    borderWidth: 1,
-  },
-  textContainer: {
-    flex: 1,
-    marginRight: 8,
-  },
-  title: {
-    fontSize: 13,
-    fontWeight: "700",
-    color: MOBILE_THEME.colors.textPrimary,
-    marginBottom: 2,
-  },
-  textActive: {
-    color: "#065F46",
-  },
-  textWarning: {
-    color: "#92400E",
-  },
-  description: {
-    fontSize: 11,
-    color: MOBILE_THEME.colors.textSecondary,
-    lineHeight: 15,
-  },
-  actionButton: {
-    backgroundColor: MOBILE_THEME.colors.electricBlue,
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 999,
-  },
-  buttonWarning: {
-    backgroundColor: "#D97706",
-  },
-  actionButtonText: {
-    color: "#ffffff",
-    fontSize: 12,
-    fontWeight: "700",
-  },
-  revokeButton: {
-    borderColor: MOBILE_THEME.colors.borderStrong,
-    borderWidth: 1,
-    backgroundColor: "#ffffff",
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 999,
-  },
-  revokeButtonText: {
-    color: "#dc2626",
-    fontSize: 11,
-    fontWeight: "700",
-  },
-});
+const useStyles = createThemedStyles((theme) =>
+  StyleSheet.create({
+    banner: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      paddingLeft: 10,
+      marginVertical: 6,
+      backgroundColor: theme.colors.surfaceCard,
+      borderRadius: theme.radii.card,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSubtle,
+    },
+    active: { backgroundColor: theme.colors.emeraldSoft },
+    warning: { backgroundColor: theme.colors.warningSoft },
+    title: {
+      flex: 1,
+      minWidth: 0,
+      color: theme.colors.textPrimary,
+      fontWeight: "600",
+      fontSize: 13,
+    },
+    action: { minHeight: 48, justifyContent: "center", paddingHorizontal: 11 },
+    actionText: { color: theme.colors.link, fontWeight: "700", fontSize: 13 },
+  })
+);

@@ -42,6 +42,13 @@
       },
       "environment": "preview"
     },
+    "staging-android": {
+      "extends": "preview",
+      "env": {
+        "FIELDTRACK_APP_VARIANT": "staging",
+        "EXPO_PUBLIC_FIELDTRACK_CHANNEL": "staging"
+      }
+    },
     "production-apk": {
       "extends": "production",
       "distribution": "internal",
