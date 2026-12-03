@@ -1,4 +1,5 @@
 import { createHash, timingSafeEqual } from "node:crypto";
+import { AppError, jsonError } from "@/lib/http/envelope";
 import { createAdminServerSupabaseClient } from "@/lib/supabase/server";
 
 export async function POST(request: Request) {
@@ -6,7 +7,9 @@ export async function POST(request: Request) {
   const bearer = request.headers.get("authorization");
   const digest = (s: string) => createHash("sha256").update(s).digest();
   if (!secret || !bearer || !timingSafeEqual(digest(bearer), digest("Bearer " + secret)))
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+    return jsonError(
+      new AppError("UNAUTHENTICATED", "Invalid scheduler credentials", 401)
+    );
   const token = process.env.EXPO_PUSH_ACCESS_TOKEN;
   if (!token)
     return Response.json({ error: "Expo delivery is not configured" }, { status: 503 });
