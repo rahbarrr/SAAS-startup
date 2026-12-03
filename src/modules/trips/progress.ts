@@ -1,4 +1,11 @@
 import type { TripStop, TripStatus } from "./domain";
+import type { DistanceMeasurementType } from "@/modules/routing/domain";
+
+export type TravelEstimate = {
+  minutes: number;
+  source: DistanceMeasurementType;
+  providerName?: string;
+};
 
 export function calculateTripProgress(
   status: TripStatus,
@@ -11,7 +18,8 @@ export function calculateTripProgress(
     checkedInAt: string | null;
     checkedOutAt: string | null;
   }[],
-  now = Date.now()
+  now = Date.now(),
+  travelTo: ReadonlyMap<string, TravelEstimate> = new Map()
 ) {
   const visitsByStop = new Map(visits.map((v) => [v.tripStopId, v]));
   const rows = [...stops]
@@ -64,9 +72,7 @@ export function calculateTripProgress(
           : null,
       };
     });
-  const remaining = rows.filter(
-    (row) => row.state === "active" || row.state === "pending"
-  );
+  const { remaining, previous } = remainderWithTravel(rows);
   const last = remaining.at(-1);
   const first = remaining[0];
   const estimatedServiceMinutes = remaining.every((r) => r.serviceMinutes !== null)
@@ -101,6 +107,42 @@ export function calculateTripProgress(
     hasTimeline && last?.plannedAt
       ? Date.parse(last.plannedAt) + (last.serviceMinutes ?? 0) * 60000 + delay
       : null;
+  const followingStops = previous ? remaining : remaining.slice(1);
+  const legs = followingStops.map((row) => travelTo.get(row.id));
+  const firstArrival = first?.checkedInAt
+    ? now
+    : previous?.checkedOutAt
+      ? Date.parse(previous.checkedOutAt)
+      : first?.plannedAt
+        ? Date.parse(first.plannedAt)
+        : null;
+  let finish = estimatedFinish;
+  let travelMinutes: number | null = null;
+  let estimateSource: "schedule" | "road" | "straight_line" | null =
+    finish === null ? null : "schedule";
+  if (
+    firstArrival !== null &&
+    estimatedServiceMinutes !== null &&
+    legs.length > 0 &&
+    legs.every((leg) => leg !== undefined)
+  ) {
+    travelMinutes = legs.reduce((sum, leg) => sum + leg.minutes, 0);
+    estimateSource = legs.every((leg) => leg.source === "road_network_driving")
+      ? "road"
+      : "straight_line";
+    let cursor = firstArrival;
+    for (const [index, row] of remaining.entries()) {
+      const travel = index > 0 || previous ? (travelTo.get(row.id)?.minutes ?? 0) : 0;
+      cursor = Math.max(
+        now,
+        cursor + travel * 60000,
+        row.plannedAt && !row.checkedInAt ? Date.parse(row.plannedAt) : 0
+      );
+      cursor +=
+        Math.max(0, (row.serviceMinutes ?? 0) - (row.elapsedMinutes ?? 0)) * 60000;
+    }
+    finish = cursor;
+  }
   const completed = rows.filter((r) => r.state === "completed").length;
   return {
     active: rows.filter((r) => r.state === "active").length,
@@ -113,7 +155,33 @@ export function calculateTripProgress(
     skipped: rows.filter((r) => r.state === "skipped" || r.state === "missed").length,
     nextStopId: remaining.find((r) => r.state === "pending")?.id ?? null,
     estimatedServiceMinutes,
-    estimatedFinish:
-      estimatedFinish === null ? null : new Date(estimatedFinish).toISOString(),
+    estimatedTravelMinutes: travelMinutes,
+    estimateSource,
+    routingProviders:
+      travelMinutes === null
+        ? []
+        : [
+            ...new Set(
+              legs.flatMap((leg) => (leg?.providerName ? [leg.providerName] : []))
+            ),
+          ],
+    estimatedFinish: finish === null ? null : new Date(finish).toISOString(),
   };
+}
+
+export function remainderWithTravel<
+  T extends { state: string; checkedOutAt: string | null },
+>(rows: readonly T[]) {
+  const remaining = rows.filter(
+    (row) => row.state === "active" || row.state === "pending"
+  );
+  const first = remaining[0];
+  const previous =
+    first?.state === "pending"
+      ? rows
+          .slice(0, rows.indexOf(first))
+          .reverse()
+          .find((row) => row.state === "completed" && row.checkedOutAt)
+      : undefined;
+  return { remaining, previous };
 }

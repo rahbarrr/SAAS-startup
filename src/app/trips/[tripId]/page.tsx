@@ -1,4 +1,5 @@
-import { calculateTripProgress } from "@/modules/trips/progress";
+import { calculateRoutedTripProgress } from "@/modules/trips/routed-progress";
+import type { calculateTripProgress } from "@/modules/trips/progress";
 import { SupabaseVisitsRepository } from "@/modules/visits/repository";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -70,7 +71,12 @@ export default async function TripDetailPage(
       activeOrgId,
       stopIds
     );
-    progress = calculateTripProgress(tripDetail.trip.status, tripDetail.stops, visits);
+    progress = await calculateRoutedTripProgress(
+      tripDetail,
+      visits,
+      user.id,
+      async () => storesMap
+    );
     for (const visit of visits)
       visitsMap[visit.tripStopId] = { id: visit.id, status: visit.status };
   } catch (err) {

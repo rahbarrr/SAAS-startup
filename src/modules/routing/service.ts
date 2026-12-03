@@ -1,4 +1,6 @@
 import "server-only";
+import { createAdminServerSupabaseClient } from "@/lib/supabase/server";
+import { GeoapifyStoreRouter } from "./geoapify";
 import { AppError } from "@/lib/http/envelope";
 import type { StoresRepository } from "@/modules/stores/repository";
 import {
@@ -18,6 +20,20 @@ import {
   ResilientRoadRoutingProvider,
   resolveRouteDistanceProvider,
 } from "./provider";
+
+export function resolveTripRoadProvider(userId: string): RouteDistanceProvider {
+  const apiKey = process.env.GEOAPIFY_API_KEY;
+  if (process.env.ROUTING_PROVIDER || !apiKey) return resolveRouteDistanceProvider();
+  return new ResilientRoadRoutingProvider(
+    new GeoapifyStoreRouter(apiKey, async () => {
+      const { data, error } = await createAdminServerSupabaseClient().rpc(
+        "reserve_store_location_credit",
+        { p_user_id: userId }
+      );
+      return !error && data === true;
+    })
+  );
+}
 
 export async function generateRouteOptimizationProposalForTrip(params: {
   user: AuthenticatedUser | null;
@@ -85,29 +101,11 @@ export async function generateRouteOptimizationProposalForTrip(params: {
     };
   });
 
-  let provider = params.distanceProvider ?? resolveRouteDistanceProvider();
-  if (
-    !params.distanceProvider &&
-    !process.env.ROUTING_PROVIDER &&
-    process.env.GEOAPIFY_API_KEY
-  ) {
-    const { createAdminServerSupabaseClient } = await import("@/lib/supabase/server");
-    const { GeoapifyStoreRouter } = await import("./geoapify");
-    provider = new ResilientRoadRoutingProvider(
-      new GeoapifyStoreRouter(process.env.GEOAPIFY_API_KEY, async () => {
-        const { data, error } = await createAdminServerSupabaseClient().rpc(
-          "reserve_store_location_credit",
-          { p_user_id: context.user.id }
-        );
-        return !error && data === true;
-      })
-    );
-  }
   return optimizeTripRoute({
     stops: candidates,
     startLocation: params.startLocation,
     preserveFirstStop: params.preserveFirstStop ?? false,
-    distanceProvider: provider,
+    distanceProvider: params.distanceProvider ?? resolveTripRoadProvider(context.user.id),
     tripId: detail.trip.id,
   });
 }

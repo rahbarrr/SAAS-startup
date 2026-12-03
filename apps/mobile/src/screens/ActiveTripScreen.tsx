@@ -763,9 +763,19 @@ export function ActiveTripScreen({
                         (trip.progress.rows.find(
                           (s) => s.id === trip.progress?.nextStopId
                         )?.schedule ?? "Unscheduled")}
+                    {trip.progress.estimatedTravelMinutes != null &&
+                      ` · Travel ~${trip.progress.estimatedTravelMinutes} min`}
                     {trip.progress.estimatedFinish &&
                       " · Estimated finish " +
-                        new Date(trip.progress.estimatedFinish).toLocaleString()}
+                        new Date(trip.progress.estimatedFinish).toLocaleString() +
+                        (trip.progress.estimateSource === "road"
+                          ? " (road routing)"
+                          : trip.progress.estimateSource === "straight_line"
+                            ? " (includes straight-line estimates)"
+                            : " (schedule)")}
+                    {trip.progress.estimatedFinish &&
+                      trip.progress.asOf &&
+                      " · Updated " + formatTimestamp(trip.progress.asOf)}
                   </Text>
                 )}
               </View>
