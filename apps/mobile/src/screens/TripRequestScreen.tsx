@@ -415,6 +415,10 @@ export function TripRequestScreen({
                         stops: stops.map((storeId, index) => ({
                           storeId,
                           sequenceNumber: index + 1,
+                          plannedAt: detail?.stops.find((s) => s.storeId === storeId)
+                            ?.plannedAt,
+                          serviceMinutes: detail?.stops.find((s) => s.storeId === storeId)
+                            ?.serviceMinutes,
                         })),
                       },
                       trip?.id
