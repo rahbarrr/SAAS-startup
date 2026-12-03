@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 import { AlertTriangle, CheckCircle2, Radio, User } from "lucide-react";
 import { TripPlannerMap } from "@/components/maps/TripPlannerMap";
 import type { UnverifiedDeviceLocation } from "@/modules/visits/domain";
+import { getVisitVerificationDisplay } from "@/modules/visits/verification-display";
 import { ErrorState } from "@/components/ui/States";
 import { getApprovalStatusDescriptor, StatusBadge } from "@/components/ui/StatusBadge";
 import { AiVisitReportDraftPanel } from "@/components/visits/AiVisitReportDraftPanel";
@@ -149,21 +150,7 @@ export default async function VisitDetailPage(
   const profiles = await tenancyRepository.getProfilesByUserIds([visit.employeeUserId]);
   const profile = profiles[visit.employeeUserId];
   const timeZone = store?.countryCode === "IN" ? "Asia/Kolkata" : "UTC";
-  const hasGps = (location: UnverifiedDeviceLocation) =>
-    location.status === "captured_unverified" &&
-    location.latitude !== null &&
-    location.longitude !== null;
-  const verified =
-    visit.verificationStatus === "verified" &&
-    hasGps(visit.checkInLocation) &&
-    (!visit.checkedOutAt || hasGps(visit.checkOutLocation));
-  const verificationLabel = verified
-    ? "Location checks passed"
-    : visit.verificationStatus === "manual_override"
-      ? "Manual override"
-      : visit.verificationStatus === "pending_review"
-        ? "Pending review"
-        : "Not verified";
+  const { verified, label: verificationLabel } = getVisitVerificationDisplay(visit);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
