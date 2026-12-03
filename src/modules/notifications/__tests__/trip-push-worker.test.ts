@@ -31,7 +31,7 @@ it("acknowledges accepted Expo tickets and retains retryable ticket errors", asy
         attempts: 1,
       })),
     }),
-    from: vi.fn().mockReturnValue({ delete: () => ({ eq }) }),
+    from: vi.fn().mockReturnValue({ update: () => ({ eq }) }),
   };
   admin.mockReturnValue(db);
   const send = vi.fn().mockResolvedValue(
@@ -50,4 +50,27 @@ it("acknowledges accepted Expo tickets and retains retryable ticket errors", asy
     ["attempts", 1],
   ]);
   expect(db.from).toHaveBeenCalledTimes(1);
+});
+
+it("checks accepted tickets without resending the notification", async () => {
+  vi.stubEnv("CRON_SECRET", "test");
+  vi.stubEnv("EXPO_PUSH_ACCESS_TOKEN", "fixture");
+  const eq = vi.fn().mockReturnThis();
+  admin.mockReturnValue({
+    rpc: vi.fn().mockResolvedValue({
+      data: [{ ticket_id: "a", event_id: "event", device_token: "device" }],
+    }),
+    from: () => ({ delete: () => ({ eq }) }),
+  });
+  const lookup = vi
+    .fn()
+    .mockResolvedValue(Response.json({ data: { a: { status: "ok" } } }));
+  vi.stubGlobal("fetch", lookup);
+  expect(await (await POST(request("test"))).json()).toEqual({ accepted: 0 });
+  expect(lookup).toHaveBeenCalledTimes(1);
+  expect(lookup).toHaveBeenCalledWith(
+    expect.stringContaining("/getReceipts"),
+    expect.any(Object)
+  );
+  expect(eq).toHaveBeenCalledWith("ticket_id", "a");
 });
