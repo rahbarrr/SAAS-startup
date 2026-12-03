@@ -6,8 +6,14 @@ const { db, clearVisitNoteDraft } = vi.hoisted(() => ({
   clearVisitNoteDraft: vi.fn(),
   db: { getAllAsync: vi.fn(), getFirstAsync: vi.fn(), runAsync: vi.fn() },
 }));
-vi.mock("../services/visitDrafts", () => ({ getDatabase: async () => db, clearVisitNoteDraft, clearCompletedVisitSnapshots: vi.fn() }));
-vi.mock("@react-native-community/netinfo", () => ({default: {fetch: async () => ({isConnected: true})}}));
+vi.mock("../services/visitDrafts", () => ({
+  getDatabase: async () => db,
+  clearVisitNoteDraft,
+  clearCompletedVisitSnapshots: vi.fn(),
+}));
+vi.mock("@react-native-community/netinfo", () => ({
+  default: { fetch: async () => ({ isConnected: true }) },
+}));
 vi.mock("expo/fetch", () => ({ fetch: vi.fn() }));
 vi.mock("../services/pendingEvidence", () => ({}));
 vi.mock("expo-secure-store", () => ({}));
@@ -18,6 +24,52 @@ describe("visit outbox", () => {
     expect(visitRetryDelay(new MobileRequestError("rate limited", 429), 4)).toBe(16_000);
     expect(visitRetryDelay(new TypeError("offline"), 5)).toBeNull();
     expect(visitRetryDelay(new MobileRequestError("required answer", 400), 1)).toBeNull();
+  });
+
+  it("replays a queued self-reported departure through the authenticated journey endpoint", async () => {
+    const client = new FieldTrackMobileApiClient({
+      baseUrl: "https://fieldtrack.example",
+      authToken: "test-token",
+      orgId: "org",
+    });
+    const departure = {
+      id: "server-event",
+      actorUserId: "employee",
+      kind: "departure" as const,
+      source: "self_reported" as const,
+      placeLabel: "Origin",
+      occurredAt: "2026-12-03T10:30:00Z",
+    };
+    const report = vi
+      .spyOn(client, "recordJourneyMilestone")
+      .mockRejectedValueOnce(new TypeError("offline"))
+      .mockResolvedValueOnce(departure);
+    const operation = {
+      id: "milestone:trip:departure",
+      trip_id: "trip",
+      payload: JSON.stringify({ kind: "journey-milestone", milestone: "departure" }),
+      attempts: 0,
+      next_attempt: 0,
+      failure: null,
+    };
+    db.getAllAsync.mockResolvedValue([operation]);
+    await syncVisitOperations("journey-test", client);
+    expect(db.runAsync).toHaveBeenCalledWith(
+      expect.stringContaining("UPDATE visit_outbox"),
+      1,
+      expect.any(Number),
+      null,
+      "journey-test",
+      operation.id
+    );
+    await syncVisitOperations("journey-test", client);
+    expect(report).toHaveBeenCalledWith("trip", "departure");
+    expect(report).toHaveBeenCalledTimes(2);
+    expect(db.runAsync).toHaveBeenCalledWith(
+      expect.stringContaining("DELETE FROM visit_outbox"),
+      "journey-test",
+      operation.id
+    );
   });
 
   it("deduplicates concurrent drains and preserves the operation order across an offline failure", async () => {
@@ -68,14 +120,17 @@ describe("visit outbox", () => {
       "test-scope",
       "in"
     );
-    db.getFirstAsync.mockResolvedValueOnce({server_id: "visit"});
+    db.getFirstAsync.mockResolvedValueOnce({ server_id: "visit" });
     checkIn.mockResolvedValueOnce({ visitId: "visit" });
     await syncVisitOperations("test-scope", client);
     expect(checkout).toHaveBeenCalledExactlyOnceWith({
       visitId: "visit",
       idempotencyKey: "checkout:visit",
     });
-    expect(clearVisitNoteDraft).toHaveBeenCalledExactlyOnceWith("test-scope", "local:stop");
+    expect(clearVisitNoteDraft).toHaveBeenCalledExactlyOnceWith(
+      "test-scope",
+      "local:stop"
+    );
     expect(db.runAsync).toHaveBeenCalledWith(
       expect.stringContaining("DELETE FROM visit_outbox"),
       "test-scope",

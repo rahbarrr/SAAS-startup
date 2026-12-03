@@ -15,6 +15,7 @@ import {
 } from "./visitDrafts";
 
 export type VisitOperation =
+  | { kind: "journey-milestone"; milestone: "departure" | "arrival" }
   | {
       kind: "check-in";
       params: Parameters<FieldTrackMobileApiClient["manualCheckIn"]>[0];
@@ -224,6 +225,9 @@ async function drainVisitOperations(scope: string, client: FieldTrackMobileApiCl
     const operation = JSON.parse(row.payload) as VisitOperation;
     try {
       switch (operation.kind) {
+        case "journey-milestone":
+          await client.recordJourneyMilestone(row.trip_id, operation.milestone);
+          break;
         case "check-in": {
           const { visitId, detail } = await client.manualCheckIn(operation.params);
           await db.runAsync(
