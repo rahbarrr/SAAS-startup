@@ -74,3 +74,27 @@ it("checks accepted tickets without resending the notification", async () => {
   );
   expect(eq).toHaveBeenCalledWith("ticket_id", "a");
 });
+
+it("sends newly claimed events even when receipt lookup is down", async () => {
+  vi.stubEnv("CRON_SECRET", "test");
+  vi.stubEnv("EXPO_PUSH_ACCESS_TOKEN", "fixture");
+  const eq = vi.fn().mockReturnThis();
+  admin.mockReturnValue({
+    rpc: vi.fn().mockResolvedValue({
+      data: [
+        { ticket_id: "pending", event_id: "older", device_token: "a" },
+        { ticket_id: null, event_id: "new", device_token: "b", attempts: 1 },
+      ],
+    }),
+    from: () => ({ update: () => ({ eq }) }),
+  });
+  const provider = vi.fn(async (url: string) =>
+    url.endsWith("getReceipts")
+      ? new Response(null, { status: 503 })
+      : Response.json({ data: [{ status: "ok", id: "new-ticket" }] })
+  );
+  vi.stubGlobal("fetch", provider);
+  expect((await POST(request("test"))).status).toBe(503);
+  expect(provider).toHaveBeenCalledTimes(2);
+  expect(eq).toHaveBeenCalledWith("event_id", "new");
+});

@@ -24,7 +24,8 @@ export async function POST(request: Request) {
   };
   const pending = data.filter((item) => item.ticket_id);
   const sends = data.filter((item) => !item.ticket_id);
-  if (pending.length) {
+  async function reconcileReceipts() {
+    if (!pending.length) return;
     const response = await fetch("https://exp.host/--/api/v2/push/getReceipts", {
       method: "POST",
       headers,
@@ -52,49 +53,62 @@ export async function POST(request: Request) {
           { status: 503 }
         );
     }
+    return undefined;
   }
-  if (!sends.length) return Response.json({ accepted: 0 });
-  const res = await fetch("https://exp.host/--/api/v2/push/send", {
-    method: "POST",
-    headers,
-    signal: AbortSignal.timeout(10000),
-    body: JSON.stringify(
-      sends.map((item) => ({
-        to: item.device_token,
-        channelId: "workspace",
-        title: "FieldTrack",
-        body: "Open your workspace inbox for a trip update.",
-        data: { kind: "fieldtrack-workspace", eventId: item.event_id },
-        ttl: 900,
-      }))
-    ),
-  });
-  if (!res.ok)
-    return Response.json({ error: "Expo temporarily unavailable" }, { status: 503 });
-  const result = await res.json();
-  if (!Array.isArray(result.data) || result.data.length !== sends.length)
-    return Response.json({ error: "Incomplete Expo response" }, { status: 503 });
-  let accepted = 0;
-  for (const [i, item] of sends.entries()) {
-    const ticket = result.data[i];
-    const validTicket =
-      ticket?.status === "ok" && typeof ticket.id === "string" && ticket.id.length > 0;
-    if (validTicket || ticket?.details?.error === "DeviceNotRegistered") {
-      const queue = db.from("trip_push_outbox");
-      const write = validTicket
-        ? queue.update({
-            ticket_id: ticket.id,
-            next_attempt: new Date(Date.now() + 15 * 60_000).toISOString(),
-          })
-        : queue.delete();
-      const { error: ackError } = await write
-        .eq("event_id", item.event_id)
-        .eq("device_token", item.device_token)
-        .eq("attempts", item.attempts);
-      if (ackError)
-        return Response.json({ error: "Queue acknowledgement failed" }, { status: 503 });
-      if (ticket.status === "ok") accepted++;
+  async function sendNotifications() {
+    if (!sends.length) return Response.json({ accepted: 0 });
+    const res = await fetch("https://exp.host/--/api/v2/push/send", {
+      method: "POST",
+      headers,
+      signal: AbortSignal.timeout(10000),
+      body: JSON.stringify(
+        sends.map((item) => ({
+          to: item.device_token,
+          channelId: "workspace",
+          title: "FieldTrack",
+          body: "Open your workspace inbox for a trip update.",
+          data: { kind: "fieldtrack-workspace", eventId: item.event_id },
+          ttl: 900,
+        }))
+      ),
+    });
+    if (!res.ok)
+      return Response.json({ error: "Expo temporarily unavailable" }, { status: 503 });
+    const result = await res.json();
+    if (!Array.isArray(result.data) || result.data.length !== sends.length)
+      return Response.json({ error: "Incomplete Expo response" }, { status: 503 });
+    let accepted = 0;
+    for (const [i, item] of sends.entries()) {
+      const ticket = result.data[i];
+      const validTicket =
+        ticket?.status === "ok" && typeof ticket.id === "string" && ticket.id.length > 0;
+      if (validTicket || ticket?.details?.error === "DeviceNotRegistered") {
+        const queue = db.from("trip_push_outbox");
+        const write = validTicket
+          ? queue.update({
+              ticket_id: ticket.id,
+              next_attempt: new Date(Date.now() + 15 * 60_000).toISOString(),
+            })
+          : queue.delete();
+        const { error: ackError } = await write
+          .eq("event_id", item.event_id)
+          .eq("device_token", item.device_token)
+          .eq("attempts", item.attempts);
+        if (ackError)
+          return Response.json(
+            { error: "Queue acknowledgement failed" },
+            { status: 503 }
+          );
+        if (ticket.status === "ok") accepted++;
+      }
     }
+    return Response.json({ accepted });
   }
-  return Response.json({ accepted });
+  const [receiptError, sendResult] = await Promise.allSettled([
+    reconcileReceipts(),
+    sendNotifications(),
+  ]);
+  if (receiptError.status === "rejected" || sendResult.status === "rejected")
+    return Response.json({ error: "Expo temporarily unavailable" }, { status: 503 });
+  return receiptError.value ?? sendResult.value;
 }
