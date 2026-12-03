@@ -1,9 +1,19 @@
 "use client";
 
-import { type ReactNode, useEffect, useRef } from "react";
+import type { ReactNode } from "react";
+import { useMemo } from "react";
+import dynamic from "next/dynamic";
 import { Map, AlertTriangle } from "lucide-react";
-import { MapsUnavailableNotice } from "./MapsUnavailableNotice";
-import { useGoogleMaps } from "./useGoogleMaps";
+import { validPickerCoordinates } from "./pickerCoordinates";
+
+const LeafletTripMap = dynamic(() => import("./LeafletTripMap"), {
+  ssr: false,
+  loading: () => (
+    <p role="status" className="card-meta">
+      Loading OpenStreetMap…
+    </p>
+  ),
+});
 
 export interface TripMapStop {
   id?: string;
@@ -14,7 +24,10 @@ export interface TripMapStop {
   addressLine1?: string;
   latitude: number | null;
   longitude: number | null;
+  geofenceRadiusMeters?: number | null;
 }
+
+export type MappedTripStop = TripMapStop & { latitude: number; longitude: number };
 
 export interface TripPlannerMapProps {
   stops: readonly TripMapStop[];
@@ -22,153 +35,20 @@ export interface TripPlannerMapProps {
   title?: string;
 }
 
-/**
- * Interactive Google Map displaying trip stops with numbered markers,
- * sequenced polyline connection, and automatic bounds fitting.
- */
+function hasCoordinates(stop: TripMapStop): stop is MappedTripStop {
+  return validPickerCoordinates(stop.latitude, stop.longitude) !== null;
+}
+
 export function TripPlannerMap({
   stops,
   height = "340px",
   title = "Trip Route Map",
 }: TripPlannerMapProps): ReactNode {
-  const { status, error, google } = useGoogleMaps();
-  const mapContainerRef = useRef<HTMLDivElement>(null);
-  const mapInstanceRef = useRef<google.maps.Map | null>(null);
-  const markersRef = useRef<google.maps.Marker[]>([]);
-  const polylineRef = useRef<google.maps.Polyline | null>(null);
-  const infoWindowRef = useRef<google.maps.InfoWindow | null>(null);
-
-  const stopsMissingCoords = stops.filter(
-    (s) => s.latitude === null || s.longitude === null
+  const validStops = useMemo(
+    () => stops.filter(hasCoordinates).sort((a, b) => a.sequenceNumber - b.sequenceNumber),
+    [stops]
   );
-  const validStops = stops.filter(
-    (s): s is TripMapStop & { latitude: number; longitude: number } =>
-      s.latitude !== null && s.longitude !== null
-  );
-
-  // Initialize Map
-  useEffect(() => {
-    if (status !== "ready" || !google || !mapContainerRef.current) return;
-
-    if (!mapInstanceRef.current) {
-      mapInstanceRef.current = new google.maps.Map(mapContainerRef.current, {
-        center: { lat: 39.8283, lng: -98.5795 },
-        zoom: 4,
-        mapTypeControl: false,
-        streetViewControl: false,
-        fullscreenControl: false,
-      });
-      infoWindowRef.current = new google.maps.InfoWindow();
-    }
-  }, [status, google]);
-
-  // Update Markers and Polyline whenever stops change
-  useEffect(() => {
-    if (status !== "ready" || !google || !mapInstanceRef.current) return;
-
-    const map = mapInstanceRef.current;
-
-    // Clear old markers
-    for (const marker of markersRef.current) {
-      marker.setMap(null);
-    }
-    markersRef.current = [];
-
-    // Clear old polyline
-    if (polylineRef.current) {
-      polylineRef.current.setMap(null);
-      polylineRef.current = null;
-    }
-
-    if (validStops.length === 0) {
-      return;
-    }
-
-    const bounds = new google.maps.LatLngBounds();
-    const pathCoords: google.maps.LatLngLiteral[] = [];
-
-    validStops.forEach((stop) => {
-      const pos = { lat: stop.latitude, lng: stop.longitude };
-      pathCoords.push(pos);
-      bounds.extend(pos);
-
-      // SVG Pin with white number
-      const marker = new google.maps.Marker({
-        position: pos,
-        map,
-        title: `Stop #${stop.sequenceNumber}: ${stop.storeName}`,
-        label: {
-          text: String(stop.sequenceNumber),
-          color: "#ffffff",
-          fontWeight: "bold",
-          fontSize: "13px",
-        },
-        icon: {
-          path: "M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z",
-          fillColor: "#2563eb",
-          fillOpacity: 1,
-          strokeColor: "#1d4ed8",
-          strokeWeight: 1.5,
-          scale: 1.5,
-          anchor: new google.maps.Point(12, 22),
-          labelOrigin: new google.maps.Point(12, 9),
-        },
-      });
-
-      marker.addListener("click", () => {
-        if (infoWindowRef.current) {
-          const content = `
-            <div style="font-family: system-ui, sans-serif; font-size: 13px; line-height: 1.4; color: #1e293b; max-width: 220px; padding: 4px;">
-              <strong style="color: #2563eb;">Stop #${stop.sequenceNumber}</strong>
-              <div style="font-weight: 600; font-size: 14px; margin-top: 2px;">${stop.storeName}</div>
-              <div style="color: #64748b; margin-top: 2px;">${stop.addressLine1 || ""}${stop.addressLine1 ? ", " : ""}${stop.city}, ${stop.region}</div>
-              <div style="font-size: 11px; color: #94a3b8; margin-top: 4px;">(${stop.latitude.toFixed(5)}, ${stop.longitude.toFixed(5)})</div>
-            </div>
-          `;
-          infoWindowRef.current.setContent(content);
-          infoWindowRef.current.open(map, marker);
-        }
-      });
-
-      markersRef.current.push(marker);
-    });
-
-    // Draw sequenced polyline
-    if (pathCoords.length >= 2) {
-      const polyline = new google.maps.Polyline({
-        path: pathCoords,
-        geodesic: true,
-        strokeColor: "#3b82f6",
-        strokeOpacity: 0.85,
-        strokeWeight: 4,
-        map,
-      });
-      polylineRef.current = polyline;
-    }
-
-    // Auto-fit bounds
-    map.fitBounds(bounds, { top: 40, right: 40, bottom: 40, left: 40 });
-    if (validStops.length === 1) {
-      google.maps.event.addListenerOnce(map, "bounds_changed", () => {
-        const currentZoom = map.getZoom();
-        if (typeof currentZoom === "number" && currentZoom > 14) {
-          map.setZoom(14);
-        }
-      });
-    }
-  }, [status, google, validStops]);
-
-  if (status !== "ready") {
-    return (
-      <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-        <MapsUnavailableNotice
-          status={status}
-          errorMessage={error}
-          featureName="Interactive trip route map"
-        />
-      </div>
-    );
-  }
+  const stopsMissingCoords = stops.filter((stop) => !hasCoordinates(stop));
 
   return (
     <div
@@ -202,14 +82,18 @@ export function TripPlannerMap({
         </span>
       </div>
 
-      <div
-        ref={mapContainerRef}
-        style={{
-          width: "100%",
-          height,
-          backgroundColor: "#e5e7eb",
-        }}
-      />
+      {validStops.length > 0 ? (
+        <LeafletTripMap stops={validStops} height={height} />
+      ) : (
+        <p className="card-meta" style={{ padding: "0.75rem" }}>
+          No mapped store stops yet.
+        </p>
+      )}
+      {validStops.length > 1 ? (
+        <p className="card-meta" style={{ padding: "0 0.75rem" }}>
+          Dashed lines show planned stop order, not road directions or employee movements.
+        </p>
+      ) : null}
 
       {stopsMissingCoords.length > 0 ? (
         <div
