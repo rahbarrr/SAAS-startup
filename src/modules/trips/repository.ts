@@ -329,14 +329,15 @@ export class SupabaseTripsRepository implements TripsRepository {
         p_trip: tripId,
         p_stops: stops,
       })
-      .order("sequence_number")
-      .returns<DbTripStopRow[]>();
+      .order("sequence_number");
     if (error) {
       throwIfBillingEntitlementError(error);
       throw new AppError("INTERNAL_ERROR", "Failed to save trip stops", 500);
     }
 
-    return (data ?? []).map(mapTripStopRow);
+    if (!Array.isArray(data))
+      throw new AppError("INTERNAL_ERROR", "Trip stop response unavailable", 500);
+    return data.map(mapTripStopRow);
   }
 
   private async insertAuditEvent(input: CreateAuditEventInput): Promise<TripAuditEvent> {
