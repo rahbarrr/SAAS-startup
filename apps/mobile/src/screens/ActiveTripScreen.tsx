@@ -839,8 +839,9 @@ export function ActiveTripScreen({
             {pending.length > 0 && (
               <View accessibilityLiveRegion="polite" style={styles.syncNotice}>
                 <Text style={styles.tripMeta}>
-                  {pending.length} trip action(s) saved on this device and awaiting server
-                  confirmation.
+                  {failedOperation
+                    ? "A saved trip action needs attention before syncing can continue."
+                    : `${pending.length} trip action(s) saved on this device and awaiting server confirmation.`}
                 </Text>
                 {scope && failedOperation && (
                   <>
