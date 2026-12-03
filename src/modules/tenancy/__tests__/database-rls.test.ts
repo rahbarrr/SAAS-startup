@@ -289,6 +289,19 @@ describe("PostgreSQL Schema, Migrations, RLS Policies, and Workflow Triggers", (
     }
   });
 
+  it("reserves trip completion notifications for the checkout transaction", async () => {
+    await expect(
+      runAsAuthenticatedUser(FIONA_FIELD_ORG_A, () =>
+        db.query(
+          `
+      insert into public.trip_audit_events(organization_id,trip_id,actor_user_id,event_type,new_status)
+      values ($1,$2,$3,'trip_completed','completed')`,
+          [ORG_A_ID, FIONA_DRAFT_TRIP, FIONA_FIELD_ORG_A]
+        )
+      )
+    ).rejects.toThrow(/row-level security/);
+  });
+
   it("queues one notification per eligible device and leases each delivery once", async () => {
     await db.exec("begin");
     try {

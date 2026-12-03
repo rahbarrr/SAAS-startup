@@ -16,6 +16,10 @@ create policy location_notice_read_scope on public.trip_audit_events as restrict
 using (location_event_key is null or exists(select 1 from public.trips t where t.id=trip_audit_events.trip_id
   and t.organization_id=trip_audit_events.organization_id and public.can_access_employee_record(t.organization_id,t.owner_user_id)));
 
+-- Checkout records completion in a database routine. Client-written audit rows cannot trigger it.
+create policy trip_completion_is_server_only on public.trip_audit_events as restrictive
+for insert to authenticated with check (event_type <> 'trip_completed');
+
 create table public.trip_push_outbox(
   event_id uuid not null references public.trip_audit_events(id) on delete cascade,
   device_token text not null references public.mobile_push_devices(expo_token) on delete cascade,
