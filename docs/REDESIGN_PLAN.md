@@ -139,3 +139,9 @@ Store creation and editing use debounced, authorized Geoapify Places search by s
 The lookup uses a production-only server secret, a ten-minute in-memory cache for provider responses and a database-enforced budget of 2,700 credits/day, four calls per second and 18 calls per user per minute. The duplicate trigger serializes same-name registrations within each tenant and rejects matches by normalized address or near-identical coordinates. It does not rewrite existing stores, visit policies or geofence configuration. Roll back the web app independently if necessary. If the trigger needs correction, ship a reviewed forward migration that changes only the duplicate trigger or lookup budget.
 
 Local verification covered 668 web/database tests, 56 native tests, and Android/iOS bundle exports. Browser verification used disposable Supabase and labeled provider fixtures for role checks, map results, form autofill, pin drag, reverse lookup, 150 m preview, duplicate rejection and edit persistence.
+
+### December 4 location verification
+
+The geofence event schema now uses the shared 150 m store default when a device omits its radius. The automatic departure regression in `phase11-mobile-geofencing.test.ts` previously recorded 120 m for that input. All seven geofencing service tests passed after the change.
+
+A disposable four-store itinerary retained the chosen order, arrival times and service durations after manual reordering, optimization and reload. After two checkouts, the employee mobile web and admin desktop views showed 50% completion, two remaining stores and the expected next stop. The Android API 36 QA app showed the same visit counts and next store. The four-store run used straight-line estimates. Earlier road geometry evidence covers a separate three-store Geoapify run. The verification package includes the screenshots. Physical-device testing and remote push delivery remain open.

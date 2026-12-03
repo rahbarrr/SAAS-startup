@@ -58,7 +58,7 @@ This memo evaluates whether to:
 > In Phase 11, FieldTrack introduces automatic visit arrival and departure recording through native mobile geofencing (`apps/mobile`), while strictly avoiding untargeted all-day surveillance.
 >
 > - **Scoped Scope of Geofencing:** Native OS geofencing (`expo-location` and `expo-task-manager`) is activated **only** for the planned store stops of the employee's currently authorized, active work trip.
-> - **Region Limits:** Monitored regions are capped at a maximum of 20 concurrent geofences (standard iOS/Android native limit), with a default radius of 120 metres (configurable 50m–500m for testing).
+> - **Region Limits:** Monitored regions are capped at a maximum of 20 concurrent geofences (standard iOS/Android native limit), with a default radius of 150 metres (configurable 50m–500m for testing).
 > - **Two-Stage Consent & Permissions:** The mobile client requires explicit employee consent and strictly requests foreground location permissions before requesting background location access.
 > - **Lifecycle Teardown:** When an active trip is completed, cancelled, or when the employee revokes consent, all registered geofences are immediately deregistered and monitoring terminates.
 > - **Zero All-Day Surveillance:** Continuous GPS breadcrumb trails and monitoring of unassigned stores remain strictly prohibited. Point-in-time entry/exit timestamps, device accuracy, and server sync times are stored with full multi-tenant isolation.
