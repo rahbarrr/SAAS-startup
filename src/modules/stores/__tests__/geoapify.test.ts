@@ -59,6 +59,62 @@ describe("Geoapify store lookup", () => {
     }
   );
 
+  it("suggests named outlets without a city and corrects the reported typo", async () => {
+    const fetch = vi.fn().mockResolvedValue(
+      geoJson(
+        {
+          place_id: "outlet-1",
+          name: "Van Heusen",
+          lat: 19.1,
+          lon: 72.8,
+          city: "Mumbai",
+          country_code: "in",
+        },
+        {
+          place_id: "outlet-2",
+          name: "Van Heusen",
+          lat: 12.9,
+          lon: 77.6,
+          city: "Bengaluru",
+          country_code: "in",
+        },
+        { place_id: "foreign", name: "Van Heusen", lat: 40, lon: -74, country_code: "us" },
+        { lat: 19, lon: 72, city: "Mumbai", country_code: "in" }
+      )
+    );
+    vi.stubGlobal("fetch", fetch);
+    const reserve = vi.fn().mockResolvedValue(undefined);
+    const input = storeLocationRequest.parse({ action: "search", name: "van hussen" });
+    expect(input).toMatchObject({ city: "", countryCode: "in" });
+    const result = await lookupStoreLocations(input, "test-key", reserve);
+    expect(result.map(({ city }) => city)).toEqual(["Mumbai", "Bengaluru"]);
+    const url = new URL(String(fetch.mock.calls[0]?.[0]));
+    expect(url.pathname).toBe("/v1/geocode/autocomplete");
+    expect(url.searchParams.get("text")).toBe("Van Heusen");
+    expect(url.searchParams.get("type")).toBe("amenity");
+    expect(url.searchParams.get("filter")).toBe("countrycode:in");
+    expect(reserve).toHaveBeenCalledTimes(1);
+  });
+
+  it("accepts a partial name and optional locality without a city", async () => {
+    const fetch = vi.fn().mockResolvedValue(geoJson());
+    vi.stubGlobal("fetch", fetch);
+    const result = await lookupStoreLocations(
+      storeLocationRequest.parse({
+        action: "search",
+        name: "Allen Sol",
+        city: "",
+        locality: "Koramangala",
+      }),
+      "test-key",
+      async () => undefined
+    );
+    expect(result).toEqual([]);
+    expect(new URL(String(fetch.mock.calls[0]?.[0])).searchParams.get("text")).toBe(
+      "Allen Sol, Koramangala"
+    );
+  });
+
   it("scopes locality to a radius and the selected international country", async () => {
     const fetch = vi
       .fn()
