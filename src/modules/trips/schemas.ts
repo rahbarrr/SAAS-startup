@@ -41,6 +41,7 @@ export const tripStopInputSchema = z
       .number()
       .int("sequenceNumber must be an integer")
       .min(1, "sequenceNumber must start at 1"),
+    serviceMinutes: z.number().int().min(1).max(1440).nullable().optional(),
     plannedAt: z.string().datetime({ offset: true }).nullable().optional(),
   })
   .strict();
@@ -84,6 +85,7 @@ export const upsertTripDraftInputSchema = z
       .trim()
       .min(2, "Trip title must be at least 2 characters")
       .max(160, "Trip title must be at most 160 characters"),
+    travelMode: z.enum(["car", "bus", "train", "flight", "other"]).nullable().optional(),
     purpose: z
       .string()
       .trim()

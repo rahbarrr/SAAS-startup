@@ -20,6 +20,14 @@ export interface MobileJourneyMilestone {
 }
 
 export interface MobileTrip {
+  progress?: {
+    completed: number;
+    remaining: number;
+    skipped: number;
+    nextStopId: string | null;
+    estimatedFinish: string | null;
+    rows: { id: string; schedule: string }[];
+  };
   id: string;
   orgId: string;
   title: string;

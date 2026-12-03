@@ -41,6 +41,7 @@ export interface TripDetailClientProps {
       longitude?: number | null;
     }
   >;
+  progress?: ReturnType<typeof import("@/modules/trips/progress").calculateTripProgress>;
   visitsMap?: Record<string, { id: string; status: string }>;
 }
 
@@ -50,6 +51,7 @@ export function TripDetailClient({
   currentUserId,
   userRole,
   storesMap,
+  progress,
   visitsMap,
 }: TripDetailClientProps): ReactNode {
   const router = useRouter();
@@ -509,6 +511,50 @@ export function TripDetailClient({
             ) : null}
           </section>
 
+          {progress && (
+            <section className="card" aria-labelledby="progress-title">
+              <h2 className="card-title" id="progress-title">
+                Trip progress &amp; milestones
+              </h2>
+              <p>
+                {progress.completed} of {progress.total} completed (
+                {progress.percentComplete}%) · {progress.active} ongoing ·{" "}
+                {progress.remaining} remaining · {progress.skipped} skipped or missed
+              </p>
+              {progress.rows.map((row) => (
+                <p key={row.id}>
+                  <strong>
+                    {storesMap[detail.stops.find((s) => s.id === row.id)?.storeId ?? ""]
+                      ?.name ?? "Store stop"}
+                  </strong>{" "}
+                  · {row.state} · {row.schedule}{" "}
+                  {row.delayMinutes > 0 && " · " + row.delayMinutes + " min late"}{" "}
+                  {row.serviceMinutes &&
+                    " · Planned service " + row.serviceMinutes + " min"}
+                  {row.id === progress.nextStopId && " · Next stop"}
+                  {row.plannedAt && <> · Planned {formatUtcTimestamp(row.plannedAt)}</>}
+                  {row.checkedInAt && <> · In {formatUtcTimestamp(row.checkedInAt)}</>}
+                  {row.checkedOutAt && <> · Out {formatUtcTimestamp(row.checkedOutAt)}</>}
+                  {row.elapsedMinutes !== null && <> · {row.elapsedMinutes} min</>}
+                </p>
+              ))}
+              <p className="card-meta">
+                Schedule tolerance 15 min · Updated {formatUtcTimestamp(progress.asOf)}.
+                {progress.estimatedServiceMinutes !== null && (
+                  <> Remaining service {progress.estimatedServiceMinutes} min.</>
+                )}
+                {progress.estimatedFinish ? (
+                  <>
+                    {" "}
+                    Estimated finish from scheduled stops{" "}
+                    {formatUtcTimestamp(progress.estimatedFinish)}.
+                  </>
+                ) : (
+                  " Finish estimate unavailable."
+                )}
+              </p>
+            </section>
+          )}
           {(canReportJourney || milestones.length > 0) && (
             <section className="card" aria-labelledby="journey-milestones-heading">
               <h2 className="card-title" id="journey-milestones-heading">

@@ -8,8 +8,10 @@ import type { MappedTripStop } from "./TripPlannerMap";
 
 export default function LeafletTripMap({
   stops,
+  roadLegs,
   height,
 }: {
+  roadLegs?: readonly import("@/modules/routing/domain").RouteLeg[];
   stops: readonly MappedTripStop[];
   height: string;
 }) {
@@ -102,15 +104,25 @@ export default function LeafletTripMap({
     if (points.length === 1 && firstPoint) {
       view.setView(firstPoint, PINNED_ZOOM, { animate: false });
     } else {
-      leaflet
-        .polyline(points, { color: "#216a85", weight: 3, dashArray: "6 6" })
-        .addTo(layer);
+      if (roadLegs?.some((leg) => leg.geometry)) {
+        for (const leg of roadLegs)
+          if (leg.geometry)
+            leaflet
+              .polyline(
+                leg.geometry.map(([lon, lat]) => [lat, lon] as leaflet.LatLngTuple),
+                { color: "#216a85", weight: 4 }
+              )
+              .addTo(layer);
+      } else
+        leaflet
+          .polyline(points, { color: "#216a85", weight: 3, dashArray: "6 6" })
+          .addTo(layer);
       view.fitBounds(points, { padding: [30, 30], maxZoom: PINNED_ZOOM });
     }
     return () => {
       layer.remove();
     };
-  }, [stops]);
+  }, [stops, roadLegs]);
 
   return (
     <>

@@ -111,6 +111,7 @@ export default async function EditTripPage(props: EditTripPageProps): Promise<Re
       mode="edit"
       initialTitle={tripDetail.trip.title}
       initialPurpose={tripDetail.trip.purpose}
+      initialTravelMode={tripDetail.trip.travelMode ?? ""}
       initialStartLocation={tripDetail.trip.startLocation ?? ""}
       initialDestinationCity={tripDetail.trip.destinationCity ?? ""}
       initialStartDate={tripDetail.trip.startDate}
@@ -119,6 +120,7 @@ export default async function EditTripPage(props: EditTripPageProps): Promise<Re
       initialStops={tripDetail.stops.map((s) => ({
         storeId: s.storeId,
         plannedAt: s.plannedAt ?? "",
+        serviceMinutes: s.serviceMinutes,
       }))}
       availableStores={availableStores}
     />

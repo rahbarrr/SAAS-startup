@@ -24,6 +24,7 @@ export interface AvailableStoreOption {
 export interface EditableStopItem {
   storeId: string;
   plannedAt: string;
+  serviceMinutes?: number | null;
 }
 
 export interface TripPlanFormProps {
@@ -33,6 +34,7 @@ export interface TripPlanFormProps {
   initialTitle?: string;
   initialPurpose?: string;
   initialStartLocation?: string;
+  initialTravelMode?: string;
   initialDestinationCity?: string;
   initialStartDate?: string;
   initialEndDate?: string;
@@ -48,6 +50,7 @@ export function TripPlanForm({
   initialTitle = "",
   initialPurpose = "",
   initialStartLocation = "",
+  initialTravelMode = "",
   initialDestinationCity = "",
   initialStartDate = new Date().toISOString().slice(0, 10),
   initialEndDate = new Date(Date.now() + 86400000).toISOString().slice(0, 10),
@@ -55,6 +58,7 @@ export function TripPlanForm({
   initialStops = [],
   availableStores = [],
 }: TripPlanFormProps): ReactNode {
+  const [travelMode, setTravelMode] = useState(initialTravelMode);
   const [title, setTitle] = useState(initialTitle);
   const [purpose, setPurpose] = useState(initialPurpose);
   const [startLocation, setStartLocation] = useState(initialStartLocation);
@@ -184,6 +188,7 @@ export function TripPlanForm({
         body: JSON.stringify({
           title: title.trim(),
           purpose: purpose.trim(),
+          travelMode: travelMode || null,
           startLocation: startLocation.trim(),
           destinationCity: destinationCity.trim(),
           startDate,
@@ -192,6 +197,7 @@ export function TripPlanForm({
             storeId: s.storeId,
             sequenceNumber: idx + 1,
             plannedAt: s.plannedAt || null,
+            serviceMinutes: s.serviceMinutes ?? null,
           })),
         }),
       });
@@ -296,6 +302,18 @@ export function TripPlanForm({
         className="card"
         style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}
       >
+        <label>
+          Intercity travel mode
+          <select value={travelMode} onChange={(e) => setTravelMode(e.target.value)}>
+            <option value="">Unspecified</option>
+            <option value="car">Car</option>
+            <option value="bus">Bus</option>
+            <option value="train">Train</option>
+            <option value="flight">Flight</option>
+            <option value="other">Other</option>
+          </select>
+        </label>
+
         <div className="card-grid">
           <div>
             <label
@@ -629,6 +647,7 @@ export function TripPlanForm({
                   <li
                     key={stop.storeId}
                     style={{
+                      flexWrap: "wrap",
                       display: "flex",
                       alignItems: "center",
                       justifyContent: "space-between",
@@ -642,6 +661,54 @@ export function TripPlanForm({
                     <div
                       style={{ display: "flex", flexDirection: "column", gap: "0.2rem" }}
                     >
+                      <label className="card-meta">
+                        Planned arrival (UTC)
+                        <input
+                          type="datetime-local"
+                          value={
+                            stop.plannedAt
+                              ? new Date(stop.plannedAt).toISOString().slice(0, 16)
+                              : ""
+                          }
+                          onChange={(e) => {
+                            const value = e.target.value;
+                            setStops((items) =>
+                              items.map((item, i) =>
+                                i === idx
+                                  ? {
+                                      ...item,
+                                      plannedAt: value
+                                        ? new Date(value + "Z").toISOString()
+                                        : "",
+                                    }
+                                  : item
+                              )
+                            );
+                          }}
+                        />
+                      </label>
+                      <label className="card-meta">
+                        Service time (minutes)
+                        <input
+                          type="number"
+                          min={1}
+                          max={1440}
+                          value={stop.serviceMinutes ?? ""}
+                          onChange={(e) => {
+                            const value = e.target.value;
+                            setStops((items) =>
+                              items.map((item, i) =>
+                                i === idx
+                                  ? {
+                                      ...item,
+                                      serviceMinutes: value ? Number(value) : null,
+                                    }
+                                  : item
+                              )
+                            );
+                          }}
+                        />
+                      </label>
                       <div>
                         <strong>Stop #{idx + 1}:</strong> {store?.name ?? stop.storeId}
                         <span className="card-meta" style={{ marginLeft: "0.5rem" }}>

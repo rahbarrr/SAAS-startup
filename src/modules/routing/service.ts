@@ -13,7 +13,11 @@ import type { TripsRepository } from "@/modules/trips/repository";
 import { updateTripDraftForOrg } from "@/modules/trips/service";
 import type { LatLng, RouteOptimizationProposal, RouteStopCandidate } from "./domain";
 import { optimizeTripRoute } from "./optimizer";
-import { type RouteDistanceProvider, resolveRouteDistanceProvider } from "./provider";
+import {
+  type RouteDistanceProvider,
+  ResilientRoadRoutingProvider,
+  resolveRouteDistanceProvider,
+} from "./provider";
 
 export async function generateRouteOptimizationProposalForTrip(params: {
   user: AuthenticatedUser | null;
@@ -81,11 +85,29 @@ export async function generateRouteOptimizationProposalForTrip(params: {
     };
   });
 
+  let provider = params.distanceProvider ?? resolveRouteDistanceProvider();
+  if (
+    !params.distanceProvider &&
+    !process.env.ROUTING_PROVIDER &&
+    process.env.GEOAPIFY_API_KEY
+  ) {
+    const { createAdminServerSupabaseClient } = await import("@/lib/supabase/server");
+    const { GeoapifyStoreRouter } = await import("./geoapify");
+    provider = new ResilientRoadRoutingProvider(
+      new GeoapifyStoreRouter(process.env.GEOAPIFY_API_KEY, async () => {
+        const { data, error } = await createAdminServerSupabaseClient().rpc(
+          "reserve_store_location_credit",
+          { p_user_id: context.user.id }
+        );
+        return !error && data === true;
+      })
+    );
+  }
   return optimizeTripRoute({
     stops: candidates,
     startLocation: params.startLocation,
     preserveFirstStop: params.preserveFirstStop ?? false,
-    distanceProvider: params.distanceProvider ?? resolveRouteDistanceProvider(),
+    distanceProvider: provider,
     tripId: detail.trip.id,
   });
 }
@@ -140,11 +162,28 @@ export async function applyOptimizedRouteToTrip(params: {
     );
   }
 
+  const saved = new Map(detail.stops.map((stop) => [stop.storeId, stop]));
+  const ids = params.proposedStopOrder.map((stop) => stop.storeId);
+  if (
+    ids.length !== saved.size ||
+    new Set(ids).size !== ids.length ||
+    ids.some((id) => !saved.has(id))
+  ) {
+    throw new AppError(
+      "CONFLICT",
+      "The itinerary changed. Reload the trip and generate a new proposal.",
+      409
+    );
+  }
   // Transform proposed stops into TripStopInput format
   const stopsInput = params.proposedStopOrder.map((s, idx) => ({
     storeId: s.storeId,
     sequenceNumber: idx + 1,
-    plannedAt: s.plannedAt ?? null,
+    plannedAt:
+      s.plannedAt === undefined ? (saved.get(s.storeId)?.plannedAt ?? null) : s.plannedAt,
+    ...(saved.get(s.storeId)?.serviceMinutes != null && {
+      serviceMinutes: saved.get(s.storeId)?.serviceMinutes,
+    }),
   }));
 
   // Re-save trip draft with newly ordered stops
@@ -159,6 +198,7 @@ export async function applyOptimizedRouteToTrip(params: {
       startDate: trip.startDate,
       endDate: trip.endDate,
       purpose: trip.purpose,
+      travelMode: trip.travelMode,
       stops: stopsInput,
     },
     tenancyRepository: params.tenancyRepository,

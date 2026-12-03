@@ -476,8 +476,10 @@ try {
         .first()
         .waitFor();
       await page.goto(app + "/dashboard/live-tracking");
-      await page.waitForURL("**/visits");
-      await page.getByRole("heading", { name: "Store visits", exact: true }).waitFor();
+      await page.waitForURL("**/trips/progress");
+      await page
+        .getByRole("heading", { name: "Trip progress & milestones", exact: true })
+        .waitFor();
       await page.goto(app + "/reports");
       const [download] = await Promise.all([
         page.waitForEvent("download"),

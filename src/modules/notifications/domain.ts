@@ -14,6 +14,12 @@ export const NOTIFICATION_EVENT_TYPES = [
   "trip_rejected",
   "trip_started",
   "trip_completed",
+  "store_checkin",
+  "store_checkout",
+  "stop_missed",
+  "stop_delayed",
+  "journey_recorded",
+  "visit_upcoming",
 ] as const;
 
 export type NotificationAuditEventType = (typeof NOTIFICATION_EVENT_TYPES)[number];
@@ -138,8 +144,21 @@ export function deriveInAppNotificationsFromCommittedEvents(params: {
       event.eventType === "trip_approved" ||
       event.eventType === "trip_changes_requested" ||
       event.eventType === "trip_rejected";
+    const progressTitles = {
+      visit_upcoming: "Store visit due within 15 minutes",
+      store_checkin: "Verified store check-in",
+      store_checkout: "Store visit completed",
+      stop_missed: "Missed or skipped store stop",
+      stop_delayed: "Store stop behind schedule",
+      journey_recorded: "Journey milestone",
+    };
+    const progressTitle = Object.hasOwn(progressTitles, event.eventType)
+      ? progressTitles[event.eventType as keyof typeof progressTitles]
+      : null;
     const isWorkflowLifecycleEvent =
-      event.eventType === "trip_started" || event.eventType === "trip_completed";
+      Boolean(progressTitle) ||
+      event.eventType === "trip_started" ||
+      event.eventType === "trip_completed";
 
     // Route submission events to managers/admins who are NOT the trip owner
     const shouldDeliverSubmissionToManager =
@@ -154,7 +173,8 @@ export function deriveInAppNotificationsFromCommittedEvents(params: {
     // Route workflow lifecycle events (started, completed) to managers/admins or the trip owner
     const shouldDeliverWorkflowEvent =
       isWorkflowLifecycleEvent &&
-      (canReviewSubmissions || trip.ownerUserId === params.recipientUserId);
+      ((canReviewSubmissions && event.eventType !== "visit_upcoming") ||
+        trip.ownerUserId === params.recipientUserId);
 
     if (
       !shouldDeliverSubmissionToManager &&
@@ -173,7 +193,11 @@ export function deriveInAppNotificationsFromCommittedEvents(params: {
     let category: InAppNotificationCategory = "approval_decision";
     let actionHref = `/trips/${trip.id}`;
 
-    if (event.eventType === "trip_submitted") {
+    if (progressTitle) {
+      category = "workflow_event";
+      title = progressTitle;
+      message = [truncatedTitle.displayText, event.note].filter(Boolean).join(" · ");
+    } else if (event.eventType === "trip_submitted") {
       category = "submission_awaiting_approval";
       title = `Trip Submitted for Approval: ${truncatedTitle.displayText}`;
       message = `Submitted for ${dateRangeLabel}. Open the approval inbox to review planned stops.`;

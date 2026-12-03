@@ -744,6 +744,23 @@ export function ActiveTripScreen({
                 <Text style={styles.tripMeta}>
                   {visitedCount} of {trip.stops.length} stops visited
                 </Text>
+                {trip.progress && (
+                  <Text style={styles.tripMeta}>
+                    {trip.progress.remaining} remaining · {trip.progress.skipped} skipped
+                    or missed
+                    {trip.progress.nextStopId &&
+                      " · Next: " +
+                        (trip.stops.find((s) => s.id === trip.progress?.nextStopId)
+                          ?.storeName ?? "Store") +
+                        " · " +
+                        (trip.progress.rows.find(
+                          (s) => s.id === trip.progress?.nextStopId
+                        )?.schedule ?? "Unscheduled")}
+                    {trip.progress.estimatedFinish &&
+                      " · Estimated finish " +
+                        new Date(trip.progress.estimatedFinish).toLocaleString()}
+                  </Text>
+                )}
               </View>
             )}
 
