@@ -29,17 +29,19 @@ const response = z.object({
     .min(1),
 });
 
+const cache = new Map<string, { result: DistanceCalculationResult; expiresAt: number }>();
+
 export class GeoapifyStoreRouter implements RouteDistanceProvider {
   readonly providerName = "geoapify";
-  private cache = new Map<string, DistanceCalculationResult>();
   constructor(
     private readonly key: string,
     private readonly reserve: () => Promise<boolean>
   ) {}
   async calculateDistance(from: LatLng, to: LatLng): Promise<DistanceCalculationResult> {
     const waypoints = [from, to].map((p) => p.latitude + "," + p.longitude).join("|");
-    const cached = this.cache.get(waypoints);
-    if (cached) return cached;
+    const cached = cache.get(waypoints);
+    if (cached && cached.expiresAt > Date.now()) return cached.result;
+    if (cached) cache.delete(waypoints);
     // Only local store-to-store legs. Reserve a second credit for a road detour.
     if (
       calculateHaversineMeters(from, to) > 50000 ||
@@ -65,7 +67,9 @@ export class GeoapifyStoreRouter implements RouteDistanceProvider {
         "Estimated road distance and time between planned stores. Routing by Geoapify using OpenStreetMap.",
       geometry: route.geometry.coordinates[0],
     };
-    this.cache.set(waypoints, result);
+    const oldest = cache.keys().next().value;
+    if (cache.size >= 128 && oldest !== undefined) cache.delete(oldest);
+    cache.set(waypoints, { result, expiresAt: Date.now() + 10 * 60000 });
     return result;
   }
 }

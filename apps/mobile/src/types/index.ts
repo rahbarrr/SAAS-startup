@@ -26,6 +26,8 @@ export interface MobileTrip {
     skipped: number;
     nextStopId: string | null;
     estimatedFinish: string | null;
+    estimatedTravelMinutes?: number | null;
+    estimateSource?: "schedule" | "road" | "straight_line" | null;
     rows: { id: string; schedule: string }[];
   };
   id: string;

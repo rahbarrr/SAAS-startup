@@ -1,4 +1,4 @@
-import { calculateTripProgress } from "@/modules/trips/progress";
+import { calculateRoutedTripProgress } from "@/modules/trips/routed-progress";
 import { SupabaseVisitsRepository } from "@/modules/visits/repository";
 import type { NextRequest } from "next/server";
 import { getAuthenticatedUser } from "@/lib/auth/session";
@@ -39,7 +39,18 @@ export async function GET(
     return jsonSuccess(
       {
         ...detail,
-        progress: calculateTripProgress(detail.trip.status, detail.stops, visits),
+        progress: await calculateRoutedTripProgress(
+          detail,
+          visits,
+          user?.id ?? "",
+          async () => {
+            const stores = await new SupabaseStoresRepository(supabase).getStoresByIds(
+              orgId,
+              detail.stops.map((stop) => stop.storeId)
+            );
+            return Object.fromEntries(stores.map((store) => [store.id, store]));
+          }
+        ),
       },
       200
     );

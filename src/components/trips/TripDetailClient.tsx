@@ -545,14 +545,29 @@ export function TripDetailClient({
                 {progress.estimatedServiceMinutes !== null && (
                   <> Remaining service {progress.estimatedServiceMinutes} min.</>
                 )}
+                {progress.estimatedTravelMinutes !== null && (
+                  <> Remaining travel {progress.estimatedTravelMinutes} min.</>
+                )}
                 {progress.estimatedFinish ? (
                   <>
                     {" "}
-                    Estimated finish from scheduled stops{" "}
-                    {formatUtcTimestamp(progress.estimatedFinish)}.
+                    Estimated finish (
+                    {progress.estimateSource === "road"
+                      ? "road routing"
+                      : progress.estimateSource === "straight_line"
+                        ? "includes straight-line estimates"
+                        : "scheduled stops"}
+                    ) {formatUtcTimestamp(progress.estimatedFinish)}.
                   </>
                 ) : (
                   " Finish estimate unavailable."
+                )}
+                {progress.routingProviders.includes("geoapify") && (
+                  <>
+                    {" "}
+                    Routing by <a href="https://www.geoapify.com/">Geoapify</a> using
+                    OpenStreetMap.
+                  </>
                 )}
               </p>
             </section>
