@@ -36,6 +36,9 @@ it("submits three fixes only after the device is observed outside twice, 30 seco
   startWatch.mockResolvedValue({ remove });
   const result = observeOriginDeparture(origin, new AbortController().signal);
   await Promise.resolve();
+  expect(startWatch.mock.calls[0]?.[0]).toMatchObject({
+    mayShowUserSettingsDialog: false,
+  });
   const notify = startWatch.mock.calls[0]?.[1];
   const time = Date.now();
   notify({ coords: { ...origin, accuracy: 10 }, timestamp: time - 40_000 });
