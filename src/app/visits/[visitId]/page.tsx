@@ -56,11 +56,13 @@ function formatVisitTimestamp(value: string, timeZone: string) {
   if (timeZone === "UTC" || !Number.isFinite(Date.parse(value))) {
     return formatUtcTimestamp(value);
   }
-  return new Intl.DateTimeFormat("en-IN", {
-    dateStyle: "medium",
-    timeStyle: "short",
-    timeZone,
-  }).format(new Date(value)) + " IST";
+  return (
+    new Intl.DateTimeFormat("en-IN", {
+      dateStyle: "medium",
+      timeStyle: "short",
+      timeZone,
+    }).format(new Date(value)) + " IST"
+  );
 }
 
 function locationText(location: UnverifiedDeviceLocation) {
@@ -216,7 +218,9 @@ export default async function VisitDetailPage(
           >
             <dt style={{ color: "var(--text-secondary)" }}>Planned Arrival:</dt>
             <dd style={{ margin: 0 }}>
-              {stop.plannedAt ? formatVisitTimestamp(stop.plannedAt, timeZone) : "Unscheduled"}
+              {stop.plannedAt
+                ? formatVisitTimestamp(stop.plannedAt, timeZone)
+                : "Unscheduled"}
             </dd>
             <dt style={{ color: "var(--text-secondary)" }}>Actual Check-In:</dt>
             <dd style={{ margin: 0 }}>
@@ -226,37 +230,37 @@ export default async function VisitDetailPage(
                 timeZone
               )}{" "}
               {visit.checkedInAt ? (
-              <span
-                style={{
-                  fontSize: "0.75rem",
-                  padding: "0.125rem 0.375rem",
-                  borderRadius: "var(--radius-sm)",
-                  background:
-                    visit.checkInSource === "automatic_geofence"
-                      ? "#ECFDF5"
-                      : "var(--bg-subtle)",
-                  color:
-                    visit.checkInSource === "automatic_geofence"
-                      ? "#065F46"
-                      : "var(--text-secondary)",
-                  fontWeight: 600,
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "0.35rem",
-                }}
-              >
-                {visit.checkInSource === "automatic_geofence" ? (
-                  <>
-                    <Radio size={12} strokeWidth={2.2} aria-hidden="true" />
-                    <span>Auto Geofence</span>
-                  </>
-                ) : (
-                  <>
-                    <User size={12} strokeWidth={2.2} aria-hidden="true" />
-                    <span>Manual</span>
-                  </>
-                )}
-              </span>
+                <span
+                  style={{
+                    fontSize: "0.75rem",
+                    padding: "0.125rem 0.375rem",
+                    borderRadius: "var(--radius-sm)",
+                    background:
+                      visit.checkInSource === "automatic_geofence"
+                        ? "#ECFDF5"
+                        : "var(--bg-subtle)",
+                    color:
+                      visit.checkInSource === "automatic_geofence"
+                        ? "#065F46"
+                        : "var(--text-secondary)",
+                    fontWeight: 600,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "0.35rem",
+                  }}
+                >
+                  {visit.checkInSource === "automatic_geofence" ? (
+                    <>
+                      <Radio size={12} strokeWidth={2.2} aria-hidden="true" />
+                      <span>Auto Geofence</span>
+                    </>
+                  ) : (
+                    <>
+                      <User size={12} strokeWidth={2.2} aria-hidden="true" />
+                      <span>Manual</span>
+                    </>
+                  )}
+                </span>
               ) : null}
             </dd>
             <dt style={{ color: "var(--text-secondary)" }}>Actual Check-Out:</dt>
