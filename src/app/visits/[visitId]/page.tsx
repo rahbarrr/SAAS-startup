@@ -147,9 +147,16 @@ export default async function VisitDetailPage(
   const profiles = await tenancyRepository.getProfilesByUserIds([visit.employeeUserId]);
   const profile = profiles[visit.employeeUserId];
   const timeZone = store?.countryCode === "IN" ? "Asia/Kolkata" : "UTC";
-  const verified = visit.verificationStatus === "verified";
+  const hasGps = (location: UnverifiedDeviceLocation) =>
+    location.status === "captured_unverified" &&
+    location.latitude !== null &&
+    location.longitude !== null;
+  const verified =
+    visit.verificationStatus === "verified" &&
+    hasGps(visit.checkInLocation) &&
+    (!visit.checkedOutAt || hasGps(visit.checkOutLocation));
   const verificationLabel = verified
-    ? "Location verified"
+    ? "Location checks passed"
     : visit.verificationStatus === "manual_override"
       ? "Manual override"
       : visit.verificationStatus === "pending_review"
@@ -218,6 +225,7 @@ export default async function VisitDetailPage(
                 visit.checkInDeviceTimestamp ?? null,
                 timeZone
               )}{" "}
+              {visit.checkedInAt ? (
               <span
                 style={{
                   fontSize: "0.75rem",
@@ -249,6 +257,7 @@ export default async function VisitDetailPage(
                   </>
                 )}
               </span>
+              ) : null}
             </dd>
             <dt style={{ color: "var(--text-secondary)" }}>Actual Check-Out:</dt>
             <dd style={{ margin: 0 }}>
