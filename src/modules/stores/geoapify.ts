@@ -8,7 +8,7 @@ export const storeLocationRequest = z.discriminatedUnion("action", [
     .object({
       action: z.literal("search"),
       name: z.string().trim().min(3).max(160),
-      city: z.string().trim().min(2).max(120),
+      city: z.string().trim().max(120).default(""),
       locality: z.string().trim().max(100).default(""),
       countryCode: z
         .string()
@@ -41,6 +41,14 @@ export const storeLocationRequest = z.discriminatedUnion("action", [
 ]);
 
 type LocationRequest = z.infer<typeof storeLocationRequest>;
+
+// Correct the reported common misspellings without changing the user's input.
+// All returned locations must still come from the provider.
+function normalizeStoreName(name: string) {
+  return /^van\s+(?:hussen|huss en|husen|heusen)$/i.test(name)
+    ? "Van Heusen"
+    : name;
+}
 const coordinates = z.object({
   lat: z.number().min(-90).max(90),
   lon: z.number().min(-180).max(180),
@@ -190,6 +198,30 @@ export async function lookupStoreLocations(
     const result = toLocation(rows[0], input.city);
     return result ? [result] : [];
   }
+  const searchName = normalizeStoreName(input.name);
+  // The city is an optional search refinement, not a prerequisite.
+  if (input.city.length < 2) {
+    const rows = await lookup(
+      "/v1/geocode/autocomplete",
+      {
+        text: [searchName, input.locality].filter(Boolean).join(", "),
+        type: "amenity",
+        filter: "countrycode:" + input.countryCode,
+        limit: "10",
+      },
+      apiKey,
+      reserveCredit
+    );
+    const outlets = new Map<string, StoreLocation>();
+    for (const item of rows) {
+      const location = toLocation(item);
+      if (location?.name && location.countryCode === input.countryCode.toUpperCase()) {
+        outlets.set(location.id, location);
+      }
+    }
+    return [...outlets.values()];
+  }
+
   const area = await lookup(
     "/v1/geocode/search",
     {
@@ -212,7 +244,7 @@ export async function lookupStoreLocations(
   const results = await lookup(
     "/v2/places",
     {
-      name: input.name,
+      name: searchName,
       categories: "commercial",
       filter,
       bias: `proximity:${lon},${lat}`,
