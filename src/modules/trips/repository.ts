@@ -323,39 +323,14 @@ export class SupabaseTripsRepository implements TripsRepository {
     tripId: string,
     stops: readonly TripStopInput[]
   ): Promise<TripStop[]> {
-    const { error: deleteError } = await this.supabase
-      .from("trip_stops")
-      .delete()
-      .eq("organization_id", orgId)
-      .eq("trip_id", tripId);
-
-    if (deleteError) {
-      throw new AppError("INTERNAL_ERROR", "Failed to update trip stops", 500);
-    }
-
-    if (stops.length === 0) {
-      return [];
-    }
-
-    const rowsToInsert = stops.map((stop) => ({
-      organization_id: orgId,
-      trip_id: tripId,
-      store_id: stop.storeId,
-      sequence_number: stop.sequenceNumber,
-      planned_at: stop.plannedAt ?? null,
-      service_minutes: stop.serviceMinutes ?? null,
-      status: "planned" as const,
-    }));
-
     const { data, error } = await this.supabase
-      .from("trip_stops")
-      .insert(rowsToInsert)
-      .select(
-        "id, organization_id, trip_id, store_id, sequence_number, planned_at, service_minutes, status, created_at, updated_at"
-      )
-      .order("sequence_number", { ascending: true })
+      .rpc("replace_editable_trip_stops", {
+        p_org: orgId,
+        p_trip: tripId,
+        p_stops: stops,
+      })
+      .order("sequence_number")
       .returns<DbTripStopRow[]>();
-
     if (error) {
       throwIfBillingEntitlementError(error);
       throw new AppError("INTERNAL_ERROR", "Failed to save trip stops", 500);

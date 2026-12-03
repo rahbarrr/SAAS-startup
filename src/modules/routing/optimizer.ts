@@ -323,7 +323,7 @@ export async function optimizeTripRoute(
 
   // Append any stops that lacked coordinates at the end, preserving their relative order
   const invalidStops = originalStops.filter((s) => !s.coordinates);
-  const finalProposedTour: RouteStopCandidate[] = [
+  let finalProposedTour: RouteStopCandidate[] = [
     ...optimizedValidTour,
     ...invalidStops,
   ].map((stop, idx) => ({
@@ -331,13 +331,21 @@ export async function optimizeTripRoute(
     sequenceNumber: idx + 1,
   }));
 
-  const proposedLegs = await computeRouteLegs(finalProposedTour, provider);
+  let proposedLegs = await computeRouteLegs(finalProposedTour, provider);
 
   if (baseline.distanceType !== proposedLegs.distanceType)
     return optimizeTripRoute({
       ...options,
       distanceProvider: new HaversineDistanceProvider(),
     });
+  if (
+    !stopsMissingCoords.length &&
+    (proposedLegs.totalDurationMinutes > baseline.totalDurationMinutes ||
+      proposedLegs.totalDistanceMeters > baseline.totalDistanceMeters)
+  ) {
+    finalProposedTour = originalStops;
+    proposedLegs = baseline;
+  }
   const originalDist = baseline.totalDistanceMeters;
   const proposedDist = proposedLegs.totalDistanceMeters;
   const savingsMeters = Math.max(0, originalDist - proposedDist);
@@ -349,8 +357,7 @@ export async function optimizeTripRoute(
     const kmSaved = (savingsMeters / 1000).toFixed(1);
     explanation = `Optimized stop order reduces estimated transit distance by ~${kmSaved} km (${percentageSavings}% savings) using Nearest-Neighbor and 2-Opt path uncrossing.`;
   } else {
-    explanation =
-      "Current stop sequence is already near optimal; proposed order maintains logical progression.";
+    explanation = "No material distance saving was found in the evaluated order.";
   }
 
   if (stopsMissingCoords.length > 0) {

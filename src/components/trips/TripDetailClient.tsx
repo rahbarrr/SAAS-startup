@@ -557,11 +557,36 @@ export function TripDetailClient({
               </p>
             </section>
           )}
-          {(canReportJourney || milestones.length > 0) && (
+          {(trip.decidedAt || canReportJourney || milestones.length > 0) && (
             <section className="card" aria-labelledby="journey-milestones-heading">
               <h2 className="card-title" id="journey-milestones-heading">
                 Journey milestones
               </h2>
+              {trip.decidedAt &&
+                ["approved", "in_progress", "completed"].includes(trip.status) && (
+                  <p>
+                    Trip assigned · Approval recorded {formatUtcTimestamp(trip.decidedAt)}
+                  </p>
+                )}
+              {milestones.some((e) => e.kind === "departure") &&
+                !milestones.some((e) => e.kind === "arrival") &&
+                trip.status !== "completed" && (
+                  <p>
+                    In transit · Based on the reported departure. Arrival has not been
+                    recorded.
+                  </p>
+                )}
+              {trip.status === "completed" && (
+                <p>
+                  Trip completed{" "}
+                  {detail.auditEvents.find((e) => e.eventType === "trip_completed")
+                    ?.createdAt &&
+                    formatUtcTimestamp(
+                      detail.auditEvents.find((e) => e.eventType === "trip_completed")
+                        ?.createdAt ?? ""
+                    )}
+                </p>
+              )}
               {milestones.length > 0 && (
                 <ul className="journey-milestones">
                   {milestones.map((event) => (
