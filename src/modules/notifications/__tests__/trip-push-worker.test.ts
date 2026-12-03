@@ -24,15 +24,13 @@ it("acknowledges accepted Expo tickets and retains retryable ticket errors", asy
   vi.stubEnv("EXPO_PUSH_ACCESS_TOKEN", "fixture");
   const eq = vi.fn().mockReturnThis();
   const db = {
-    rpc: vi
-      .fn()
-      .mockResolvedValue({
-        data: ["first", "second"].map((device_token) => ({
-          device_token,
-          event_id: "evt",
-          attempts: 1,
-        })),
-      }),
+    rpc: vi.fn().mockResolvedValue({
+      data: ["first", "second"].map((device_token) => ({
+        device_token,
+        event_id: "evt",
+        attempts: 1,
+      })),
+    }),
     from: vi.fn().mockReturnValue({ delete: () => ({ eq }) }),
   };
   admin.mockReturnValue(db);
