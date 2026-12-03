@@ -311,6 +311,18 @@ export class SupabaseVisitsRepository implements VisitsRepository {
     };
   }
 
+  async listVisitsForStops(orgId: string, stopIds: string[]): Promise<Visit[]> {
+    if (!stopIds.length) return [];
+    const { data, error } = await this.supabase
+      .from("visits")
+      .select(VISIT_SELECT_COLUMNS)
+      .eq("organization_id", orgId)
+      .in("trip_stop_id", stopIds)
+      .returns<DbVisitRow[]>();
+    if (error) throw new AppError("INTERNAL_ERROR", "Failed to load trip visits", 500);
+    return (data ?? []).map(mapVisitRow);
+  }
+
   async getVisitDetail(orgId: string, visitId: string): Promise<VisitDetail | null> {
     const { data: visitRow, error: visitError } = await this.supabase
       .from("visits")

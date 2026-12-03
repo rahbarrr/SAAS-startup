@@ -39,7 +39,7 @@ export type PurgeBreadcrumbsInput = z.infer<typeof purgeBreadcrumbsInputSchema>;
 
 export const startTrackingSessionInputSchema = z.object({
   tripId: z.string().uuid("Invalid trip UUID"),
-  consentRecordedAt: z.string().datetime({ offset: true }).optional(),
+  consentRecordedAt: z.string().datetime({ offset: true }),
 });
 export type StartTrackingSessionInput = z.infer<typeof startTrackingSessionInputSchema>;
 

@@ -5,9 +5,7 @@ import type {
   SupabaseAuditRepository,
 } from "@/modules/audit/repository";
 import {
-  assertManagerTeamAccess,
   assertTenantResourceOwnership,
-  isUserInAuthorizedScope,
   requireAnyOrgRole,
   requireOrgPermission,
   resolveTenantContext,
@@ -27,7 +25,6 @@ import {
   submitLocationEventInputSchema,
   upsertStoreGeofenceInputSchema,
 } from "./schemas";
-import { assessLocationFreshness } from "./domain";
 
 export async function recordActiveTripBreadcrumb(params: {
   user: AuthenticatedUser | null;
@@ -106,21 +103,11 @@ export async function listTripBreadcrumbs(params: {
     throw new AppError("NOT_FOUND", "Trip not found in your organization", 404);
   }
 
-  // Trip owner or managers/admins can view breadcrumbs
   assertTenantResourceOwnership({
     context,
     resource: detail.trip,
     requireOwnership: true,
-    allowManagerOverride: true,
   });
-
-  if (context.role === "manager" && detail.trip.ownerUserId !== context.user.id) {
-    await assertManagerTeamAccess({
-      context,
-      targetUserId: detail.trip.ownerUserId,
-      repository: params.tenancyRepository,
-    });
-  }
 
   const query = listBreadcrumbsQuerySchema.parse(params.rawQuery ?? {});
 
@@ -377,48 +364,6 @@ export async function submitLiveLocationUpdate(params: {
     heading: input.heading,
     recordedAt: input.recordedAt,
     source: input.source,
-  });
-}
-
-export async function listManagerLiveTracking(params: {
-  user: AuthenticatedUser | null;
-  candidateOrgId: unknown;
-  tenancyRepository: TenancyRepository;
-  locationRepository: LocationRepository;
-}) {
-  const context = await resolveTenantContext({
-    user: params.user,
-    candidateOrgId: params.candidateOrgId,
-    repository: params.tenancyRepository,
-  });
-
-  requireAnyOrgRole(context, ["admin", "manager"]);
-
-  const locations = await params.locationRepository.listLatestEmployeeLocations(
-    context.orgId
-  );
-
-  const visibleLocations = [];
-  for (const loc of locations) {
-    if (context.role === "manager") {
-      const inScope = await isUserInAuthorizedScope({
-        context,
-        targetUserId: loc.employeeId,
-        repository: params.tenancyRepository,
-      });
-      if (!inScope) {
-        continue;
-      }
-    }
-    visibleLocations.push(loc);
-  }
-
-  return visibleLocations.map((loc) => {
-    const freshness = assessLocationFreshness(loc.recordedAt, loc.accuracyM);
-    return {
-      ...loc,
-      freshness,
-    };
   });
 }
 
