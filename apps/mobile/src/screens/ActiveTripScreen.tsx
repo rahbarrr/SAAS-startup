@@ -108,7 +108,7 @@ export function ActiveTripScreen({
     : "departure";
 
   async function reportJourneyMilestone(kind: MobileJourneyMilestone["kind"]) {
-    if (journeyBusy || usingCachedTrip) return;
+    if (journeyBusy) return;
     setJourneyBusy(true);
     setJourneyError(null);
     try {
@@ -122,13 +122,20 @@ export function ActiveTripScreen({
         ],
       });
     } catch (error) {
-      setJourneyError(
-        error instanceof MobileConnectionError
-          ? "Reconnect to report this milestone."
-          : error instanceof Error
-            ? error.message
-            : "Could not record the milestone."
-      );
+      if (error instanceof MobileConnectionError && scope) {
+        try {
+          await queueVisitOperation(scope, `milestone:${trip.id}:${kind}`, trip.id, {
+            kind: "journey-milestone",
+            milestone: kind,
+          });
+        } catch {
+          setJourneyError("Could not save this milestone on the device. Try again.");
+        }
+      } else {
+        setJourneyError(
+          error instanceof Error ? error.message : "Could not record the milestone."
+        );
+      }
     } finally {
       setJourneyBusy(false);
     }
@@ -782,8 +789,8 @@ export function ActiveTripScreen({
             {pending.length > 0 && (
               <View accessibilityLiveRegion="polite" style={styles.syncNotice}>
                 <Text style={styles.tripMeta}>
-                  {pending.length} visit action(s) saved on this device and awaiting
-                  server confirmation.
+                  {pending.length} trip action(s) saved on this device and awaiting server
+                  confirmation.
                 </Text>
                 {scope && failedOperation && (
                   <>
@@ -943,9 +950,12 @@ export function ActiveTripScreen({
               </View>
             ))}
             {canReportJourney &&
-              (usingCachedTrip ? (
+              (pending.some(
+                (row) => row.id === `milestone:${trip.id}:${nextMilestone}`
+              ) ? (
                 <Text style={styles.tripMeta}>
-                  Reconnect to report a journey milestone.
+                  {nextMilestone === "departure" ? "Departure" : "Arrival"} saved on this
+                  device. The server records the report time when it syncs.
                 </Text>
               ) : (
                 <VisitAction

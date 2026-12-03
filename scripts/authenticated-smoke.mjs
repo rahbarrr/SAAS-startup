@@ -332,6 +332,26 @@ const outsideOrg = await request("/api/orgs", 201, outsideToken, {
   country: "India",
 });
 assert.notEqual(outsideOrg.id, org.id);
+const notificationPath = workspace + "/notifications";
+for (const token of [employeeToken, managerToken, adminToken]) {
+  const notices = await request(notificationPath, 200, token);
+  for (const eventType of [
+    "store_checkin",
+    "store_checkout",
+    "journey_recorded",
+    "trip_completed",
+  ]) {
+    const matching = notices.items.filter(
+      (item) => item.tripId === draft.trip.id && item.eventType === eventType
+    );
+    assert.equal(matching.length, eventType === "journey_recorded" ? 2 : 1, eventType);
+    assert.ok(matching.every((item) => item.actionHref === "/trips/" + draft.trip.id));
+  }
+}
+await request(notificationPath, 403, outsideToken);
+console.log(
+  "Committed trip notices reached the authorized roles once per event, with scoped trip links."
+);
 const evidencePath = visitPath + "/evidence?evidenceId=" + evidence.id;
 await request(workspace + "/stores", 403, outsideToken);
 await request(visitPath, 403, outsideToken);
