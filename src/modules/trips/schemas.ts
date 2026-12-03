@@ -93,6 +93,14 @@ export const upsertTripDraftInputSchema = z
       .default(""),
     // Defaults keep older API clients and existing trip workflows backward-compatible.
     // The interactive trip planner requires both fields before saving.
+    origin: z
+      .object({
+        latitude: z.number().min(-90).max(90),
+        longitude: z.number().min(-180).max(180),
+      })
+      .strict()
+      .nullable()
+      .optional(),
     startLocation: z.string().trim().min(2).max(200).default("Not specified"),
     destinationCity: z.string().trim().min(2).max(120).default("Not specified"),
     startDate: isoDateStringSchema,

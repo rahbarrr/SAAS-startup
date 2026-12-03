@@ -7,7 +7,7 @@ import * as Location from "expo-location";
 import { VisitDuration } from "../components/VisitDuration";
 import { VisitAction } from "../components/VisitAction";
 import NetInfo from "@react-native-community/netinfo";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Alert,
   AppState,
@@ -31,6 +31,7 @@ import {
   type FieldTrackMobileApiClient,
   type MobileVisitSummary,
 } from "../services/api";
+import { observeOriginDeparture } from "../services/originDeparture";
 import { ConsentManager } from "../services/consent";
 import { calculateDistanceMeters, GeofenceManager } from "../services/geofencing";
 import { LiveTrackingManager } from "../services/liveTracking";
@@ -106,6 +107,45 @@ export function ActiveTripScreen({
   const nextMilestone = milestones.some((event) => event.kind === "departure")
     ? "arrival"
     : "departure";
+
+  const departureMonitor = useRef<AbortController | null>(null);
+  useEffect(
+    () => () => departureMonitor.current?.abort(),
+    [trip.id, trip.status, currentUserId]
+  );
+  const canVerifyOrigin =
+    canReportJourney &&
+    nextMilestone === "departure" &&
+    trip.origin &&
+    (trip.travelMode === "car" || trip.travelMode === "bus") &&
+    !usingCachedTrip;
+
+  async function verifyOriginDeparture() {
+    if (!canVerifyOrigin || !trip.origin || departureMonitor.current || journeyBusy)
+      return;
+    const monitor = new AbortController();
+    departureMonitor.current = monitor;
+    setJourneyBusy(true);
+    setJourneyError(null);
+    try {
+      const fixes = await observeOriginDeparture(trip.origin, monitor.signal);
+      if (monitor.signal.aborted || AppState.currentState !== "active") return;
+      const event = await apiClient.recordJourneyMilestone(trip.id, "departure", fixes);
+      if (!monitor.signal.aborted) setReportedMilestone({ tripId: trip.id, event });
+    } catch (error) {
+      if (!monitor.signal.aborted)
+        setJourneyError(
+          error instanceof MobileConnectionError
+            ? "Reconnect and restart verification or report departure manually."
+            : error instanceof Error
+              ? error.message
+              : "Could not verify departure."
+        );
+    } finally {
+      departureMonitor.current = null;
+      setJourneyBusy(false);
+    }
+  }
 
   async function reportJourneyMilestone(kind: MobileJourneyMilestone["kind"]) {
     if (journeyBusy) return;
@@ -954,7 +994,9 @@ export function ActiveTripScreen({
                 <Text style={styles.tripMeta}>
                   {event.source === "self_reported"
                     ? "Self-reported by assigned traveler"
-                    : "Verified at destination store"}
+                    : event.source === "verified_origin_exit"
+                      ? "GPS-verified origin boundary exit"
+                      : "Verified at destination store"}
                 </Text>
                 <Text style={styles.tripMeta}>{formatTimestamp(event.occurredAt)}</Text>
               </View>
@@ -973,6 +1015,25 @@ export function ActiveTripScreen({
                   disabled={journeyBusy}
                   onPress={() => void reportJourneyMilestone(nextMilestone)}
                 />
+              ))}
+            {canVerifyOrigin &&
+              (departureMonitor.current ? (
+                <VisitAction
+                  title="Stop departure verification"
+                  onPress={() => departureMonitor.current?.abort()}
+                />
+              ) : (
+                <View>
+                  <Text style={styles.tripMeta}>
+                    Start while inside the origin boundary and keep this trip open.
+                    Location is checked for up to 10 minutes.
+                  </Text>
+                  <VisitAction
+                    title="Verify departure with GPS"
+                    disabled={journeyBusy}
+                    onPress={() => void verifyOriginDeparture()}
+                  />
+                </View>
               ))}
             {journeyError && (
               <Text accessibilityRole="alert" style={styles.tripMeta}>

@@ -79,6 +79,7 @@ export interface Trip {
   endDate: string;
   purpose: string;
   startLocation?: string | null;
+  origin?: { latitude: number; longitude: number } | null;
   destinationCity?: string | null;
   status: TripStatus;
   submittedAt: string | null;
@@ -119,7 +120,7 @@ export interface TripJourneyMilestone {
   id: string;
   actorUserId: string;
   kind: "departure" | "arrival";
-  source: "self_reported" | "verified_store_check_in";
+  source: "self_reported" | "verified_store_check_in" | "verified_origin_exit";
   placeLabel: string;
   occurredAt: string;
 }

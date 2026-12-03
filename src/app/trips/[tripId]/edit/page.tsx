@@ -112,6 +112,7 @@ export default async function EditTripPage(props: EditTripPageProps): Promise<Re
       initialTitle={tripDetail.trip.title}
       initialPurpose={tripDetail.trip.purpose}
       initialTravelMode={tripDetail.trip.travelMode ?? ""}
+      initialOrigin={tripDetail.trip.origin}
       initialStartLocation={tripDetail.trip.startLocation ?? ""}
       initialDestinationCity={tripDetail.trip.destinationCity ?? ""}
       initialStartDate={tripDetail.trip.startDate}

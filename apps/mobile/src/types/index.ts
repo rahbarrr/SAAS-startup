@@ -14,7 +14,7 @@ export interface MobileJourneyMilestone {
   id: string;
   actorUserId: string;
   kind: "departure" | "arrival";
-  source: "self_reported" | "verified_store_check_in";
+  source: "self_reported" | "verified_store_check_in" | "verified_origin_exit";
   placeLabel: string;
   occurredAt: string;
 }
@@ -40,6 +40,8 @@ export interface MobileTrip {
   endDate?: string;
   purpose?: string;
   startLocation?: string | null;
+  origin?: { latitude: number; longitude: number } | null;
+  travelMode?: string | null;
   destinationCity?: string | null;
   journeyMilestones?: MobileJourneyMilestone[];
   stops: MobileTripStop[];

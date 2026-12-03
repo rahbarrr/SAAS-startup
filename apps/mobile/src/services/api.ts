@@ -35,6 +35,8 @@ export interface RawTripDetailResponse {
     endDate: string;
     purpose: string;
     startLocation?: string | null;
+    origin?: MobileTrip["origin"];
+    travelMode?: MobileTrip["travelMode"];
     destinationCity?: string | null;
     submittedAt?: string | null;
     decisionNote?: string | null;
@@ -508,16 +510,27 @@ export class FieldTrackMobileApiClient {
       endDate: detail.trip.endDate,
       purpose: detail.trip.purpose,
       startLocation: detail.trip.startLocation,
+      origin: detail.trip.origin,
+      travelMode: detail.trip.travelMode,
       destinationCity: detail.trip.destinationCity,
       journeyMilestones: detail.journeyMilestones,
       stops,
     };
   }
 
-  recordJourneyMilestone(tripId: string, kind: MobileJourneyMilestone["kind"]) {
+  recordJourneyMilestone(
+    tripId: string,
+    kind: MobileJourneyMilestone["kind"],
+    fixes?: readonly {
+      latitude: number;
+      longitude: number;
+      accuracy: number;
+      capturedAt: string;
+    }[]
+  ) {
     return this.request<MobileJourneyMilestone>(
       `trips/${encodeURIComponent(tripId)}/milestones`,
-      { kind }
+      { kind, ...(fixes ? { fixes } : {}) }
     );
   }
 

@@ -613,7 +613,9 @@ export function TripDetailClient({
                       <span>
                         {event.source === "self_reported"
                           ? "Self-reported by assigned traveler"
-                          : "Verified at destination store"}
+                          : event.source === "verified_origin_exit"
+                            ? "GPS-verified origin boundary exit"
+                            : "Verified at destination store"}
                       </span>
                       <time dateTime={event.occurredAt}>
                         {formatUtcTimestamp(event.occurredAt)}
