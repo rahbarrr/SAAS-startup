@@ -225,13 +225,11 @@ describe("PostgreSQL Schema, Migrations, RLS Policies, and Workflow Triggers", (
       await db.query("select set_config('request.jwt.claim.sub',$1,true)", [
         FIONA_FIELD_ORG_A,
       ]);
-      const stops = rows
-        .reverse()
-        .map(({ id }, i) => ({
-          storeId: id,
-          serviceMinutes: 10 + i,
-          plannedAt: "2026-12-03T10:00:00Z",
-        }));
+      const stops = rows.reverse().map(({ id }, i) => ({
+        storeId: id,
+        serviceMinutes: 10 + i,
+        plannedAt: "2026-12-03T10:00:00Z",
+      }));
       const save = (items: typeof stops) =>
         db.query("select * from public.replace_editable_trip_stops($1,$2,$3)", [
           ORG_A_ID,
@@ -261,6 +259,85 @@ describe("PostgreSQL Schema, Migrations, RLS Policies, and Workflow Triggers", (
         MARCUS_MANAGER_ORG_A,
       ]);
       await expect(save(stops)).rejects.toThrow(/owned editable trip/);
+    } finally {
+      await db.exec("rollback");
+    }
+  });
+
+  it("expires only samples older than 90 days while retaining visit and trip history", async () => {
+    await db.exec("begin");
+    try {
+      const { rows } = await db.query<{ id: string }>(
+        `insert into public.trip_location_breadcrumbs(organization_id,trip_id,user_id,latitude,longitude,recorded_at)
+        select $1,$2,$3,0,0,now()-age from unnest(array[interval '90 days 1 second',interval '90 days']) age returning id`,
+        [ORG_A_ID, FIONA_DRAFT_TRIP, FIONA_FIELD_ORG_A]
+      );
+      const history = () =>
+        db.query(
+          "select (select count(*) from public.trip_audit_events) as events,(select count(*) from public.visits) as visits"
+        );
+      const before = await history();
+      await db.query("select public.expire_raw_gps_history()");
+      const remaining = await db.query(
+        "select id from public.trip_location_breadcrumbs where id=any($1::uuid[])",
+        [rows.map((row) => row.id)]
+      );
+      expect(remaining.rows).toEqual([rows[1]]);
+      expect((await history()).rows).toEqual(before.rows);
+    } finally {
+      await db.exec("rollback");
+    }
+  });
+
+  it("reserves trip completion notifications for the checkout transaction", async () => {
+    await expect(
+      runAsAuthenticatedUser(FIONA_FIELD_ORG_A, () =>
+        db.query(
+          `
+      insert into public.trip_audit_events(organization_id,trip_id,actor_user_id,event_type,new_status)
+      values ($1,$2,$3,'trip_completed','completed')`,
+          [ORG_A_ID, FIONA_DRAFT_TRIP, FIONA_FIELD_ORG_A]
+        )
+      )
+    ).rejects.toThrow(/row-level security/);
+  });
+
+  it("queues one notification per eligible device and leases each delivery once", async () => {
+    await db.exec("begin");
+    try {
+      const recipients = [
+        FIONA_FIELD_ORG_A,
+        MARCUS_MANAGER_ORG_A,
+        ALICE_ADMIN_ORG_A,
+        BRENDA_MANAGER_ORG_B,
+      ];
+      for (const id of recipients)
+        await db.query(
+          "insert into public.mobile_push_devices(expo_token,organization_id,user_id) values($1,$2,$3)",
+          [
+            "ExpoPushToken[" + id + "]",
+            id === BRENDA_MANAGER_ORG_B ? ORG_B_ID : ORG_A_ID,
+            id,
+          ]
+        );
+      const event = (kind: string) =>
+        db.query(
+          `insert into public.trip_audit_events(organization_id,trip_id,actor_user_id,event_type,new_status,location_event_key)
+        values ($1,$2,$3,$4::text::public.trip_audit_event_type,'draft',$4::text) on conflict(trip_id,location_event_key) do nothing`,
+          [ORG_A_ID, FIONA_DRAFT_TRIP, FIONA_FIELD_ORG_A, kind]
+        );
+      await event("visit_upcoming");
+      await event("visit_upcoming");
+      expect(
+        (await db.query("select user_id from public.trip_push_outbox")).rows
+      ).toEqual([{ user_id: FIONA_FIELD_ORG_A }]);
+      await event("stop_delayed");
+      expect(
+        (await db.query("select count(*)::int as n from public.trip_push_outbox")).rows
+      ).toEqual([{ n: 4 }]);
+      const claim = () => db.query("select * from public.claim_trip_progress_push()");
+      expect((await claim()).rows).toHaveLength(4);
+      expect((await claim()).rows).toHaveLength(0);
     } finally {
       await db.exec("rollback");
     }

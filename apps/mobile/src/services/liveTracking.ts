@@ -7,6 +7,8 @@ import { ConsentManager } from "./consent";
 
 export const FIELDTRACK_LIVE_TRACKING_TASK = "FIELDTRACK_LIVE_LOCATION_TASK";
 
+let activeClient: FieldTrackMobileApiClient | undefined;
+
 let currentLiveState: LiveTrackingState = {
   isTracking: false,
   activeTripId: null,
@@ -144,6 +146,7 @@ export class LiveTrackingManager {
       consentRecordedAt: new Date().toISOString(),
     });
 
+    activeClient = client;
     // Start background location updates with balanced power/distance configuration
     try {
       await Location.startLocationUpdatesAsync(FIELDTRACK_LIVE_TRACKING_TASK, {
@@ -209,10 +212,11 @@ export class LiveTrackingManager {
    * Stops live location tracking.
    */
   static async stopTracking(
-    client?: FieldTrackMobileApiClient,
+    client: FieldTrackMobileApiClient | undefined = activeClient,
     reason?: string
   ): Promise<void> {
     const tripId = currentLiveState.activeTripId;
+    activeClient = undefined;
     currentLiveState = { ...currentLiveState, isTracking: false, activeTripId: null };
     try {
       const isRunning = await Location.hasStartedLocationUpdatesAsync(
@@ -249,3 +253,7 @@ export class LiveTrackingManager {
     notifyListeners();
   }
 }
+
+ConsentManager.onConsentRevoked(() =>
+  LiveTrackingManager.stopTracking(activeClient, "Consent revoked")
+);

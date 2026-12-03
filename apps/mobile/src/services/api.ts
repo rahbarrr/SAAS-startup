@@ -16,6 +16,8 @@ export interface MobileApiConfig {
 }
 
 interface RawTripStopRecord {
+  plannedAt?: string | null;
+  serviceMinutes?: number | null;
   id: string;
   storeId: string;
   sequenceNumber: number;

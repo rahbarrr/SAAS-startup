@@ -1,0 +1,53 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { POST } from "@/app/api/jobs/trip-notifications/route";
+const admin = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/supabase/server", () => ({ createAdminServerSupabaseClient: admin }));
+afterEach(() => {
+  vi.resetAllMocks();
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+const request = (secret: string) =>
+  new Request("https://example.test/api/jobs/trip-notifications", {
+    method: "POST",
+    headers: { authorization: "Bearer " + secret },
+  });
+it("keeps the queue private and leaves events pending until Expo is configured", async () => {
+  vi.stubEnv("CRON_SECRET", "test");
+  vi.stubEnv("EXPO_PUSH_ACCESS_TOKEN", "");
+  expect((await POST(request("invalid"))).status).toBe(401);
+  expect((await POST(request("test"))).status).toBe(503);
+  expect(admin).not.toHaveBeenCalled();
+});
+it("acknowledges accepted Expo tickets and retains retryable ticket errors", async () => {
+  vi.stubEnv("CRON_SECRET", "test");
+  vi.stubEnv("EXPO_PUSH_ACCESS_TOKEN", "fixture");
+  const eq = vi.fn().mockReturnThis();
+  const db = {
+    rpc: vi.fn().mockResolvedValue({
+      data: ["first", "second"].map((device_token) => ({
+        device_token,
+        event_id: "evt",
+        attempts: 1,
+      })),
+    }),
+    from: vi.fn().mockReturnValue({ delete: () => ({ eq }) }),
+  };
+  admin.mockReturnValue(db);
+  const send = vi.fn().mockResolvedValue(
+    Response.json({
+      data: [
+        { status: "ok", id: "ticket" },
+        { status: "error", details: { error: "MessageRateExceeded" } },
+      ],
+    })
+  );
+  vi.stubGlobal("fetch", send);
+  expect(await (await POST(request("test"))).json()).toEqual({ accepted: 1 });
+  expect(eq.mock.calls).toEqual([
+    ["event_id", "evt"],
+    ["device_token", "first"],
+    ["attempts", 1],
+  ]);
+  expect(db.from).toHaveBeenCalledTimes(1);
+});
