@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DEFAULT_STORE_GEOFENCE_METRES } from "@/modules/stores/location";
 import { cursorPaginationQuerySchema } from "@/lib/http/envelope";
 import {
   ALLOWED_EVIDENCE_MIME_TYPES,
@@ -110,7 +111,11 @@ export const processGeofenceEventInputSchema = z
       .max(100000, "Accuracy exceeds threshold")
       .nullable()
       .optional(),
-    geofenceRadiusMeters: z.number().min(10).max(1000).default(120),
+    geofenceRadiusMeters: z
+      .number()
+      .min(10)
+      .max(1000)
+      .default(DEFAULT_STORE_GEOFENCE_METRES),
     dwellTimeSeconds: z.number().min(0).max(86400).nullable().optional(),
   })
   .strict();

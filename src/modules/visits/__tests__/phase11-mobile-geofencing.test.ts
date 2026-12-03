@@ -556,7 +556,6 @@ describe("Phase 11 Mobile Geofencing Service Integration", () => {
         latitude: 12.97165,
         longitude: 77.59462,
         accuracyMeters: 15.0,
-        geofenceRadiusMeters: 120,
         dwellTimeSeconds: 1800,
       },
       tenancyRepository: tenancyRepo,
@@ -565,6 +564,7 @@ describe("Phase 11 Mobile Geofencing Service Integration", () => {
       now: new Date("2026-10-28T10:30:05Z"),
     });
 
+    expect(exitResult.geofenceEvent?.geofenceRadiusMeters).toBe(150);
     expect(exitResult.success).toBe(true);
     expect(exitResult.status).toBe("processed");
 

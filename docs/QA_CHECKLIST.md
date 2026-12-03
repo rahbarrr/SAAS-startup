@@ -145,3 +145,10 @@ See the [release candidate report](redesign-evidence/rc/Release-Candidate.md).
 - [x] Verify the 150 m circle, store persistence and manual fallback when the provider key is absent.
 - [x] Verify Android and iOS bundle exports and native tests.
 - [ ] Record live Indian outlet coverage after verifying the production-only provider key.
+
+### December 4 targeted verification
+
+- [x] Automatic departure with omitted radius records 150 m in the event audit. The regression reproduced the prior 120 m value.
+- [x] Disposable four-store trip preserved stop order and timing across save and reload. Required checklist items blocked checkout until completed.
+- [x] Two accepted checkouts produced 2 of 4 completed on 390 px employee web, 1280 px admin web and the Android API 36 QA emulator.
+- [ ] Physical Android callbacks, production multi-store walkthrough and native push receipt.
