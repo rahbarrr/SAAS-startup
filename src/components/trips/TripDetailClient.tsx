@@ -1,5 +1,7 @@
 "use client";
 
+import type { calculateTripProgress } from "@/modules/trips/progress";
+
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, type ReactNode, useState } from "react";
@@ -41,6 +43,7 @@ export interface TripDetailClientProps {
       longitude?: number | null;
     }
   >;
+  progress?: ReturnType<typeof calculateTripProgress>;
   visitsMap?: Record<string, { id: string; status: string }>;
 }
 
@@ -50,6 +53,7 @@ export function TripDetailClient({
   currentUserId,
   userRole,
   storesMap,
+  progress,
   visitsMap,
 }: TripDetailClientProps): ReactNode {
   const router = useRouter();
@@ -509,11 +513,80 @@ export function TripDetailClient({
             ) : null}
           </section>
 
-          {(canReportJourney || milestones.length > 0) && (
+          {progress && (
+            <section className="card" aria-labelledby="progress-title">
+              <h2 className="card-title" id="progress-title">
+                Trip progress &amp; milestones
+              </h2>
+              <p>
+                {progress.completed} of {progress.total} completed (
+                {progress.percentComplete}%) · {progress.active} ongoing ·{" "}
+                {progress.remaining} remaining · {progress.skipped} skipped or missed
+              </p>
+              {progress.rows.map((row) => (
+                <p key={row.id}>
+                  <strong>
+                    {storesMap[detail.stops.find((s) => s.id === row.id)?.storeId ?? ""]
+                      ?.name ?? "Store stop"}
+                  </strong>{" "}
+                  · {row.state} · {row.schedule}{" "}
+                  {row.delayMinutes > 0 && " · " + row.delayMinutes + " min late"}{" "}
+                  {row.serviceMinutes &&
+                    " · Planned service " + row.serviceMinutes + " min"}
+                  {row.id === progress.nextStopId && " · Next stop"}
+                  {row.plannedAt && <> · Planned {formatUtcTimestamp(row.plannedAt)}</>}
+                  {row.checkedInAt && <> · In {formatUtcTimestamp(row.checkedInAt)}</>}
+                  {row.checkedOutAt && <> · Out {formatUtcTimestamp(row.checkedOutAt)}</>}
+                  {row.elapsedMinutes !== null && <> · {row.elapsedMinutes} min</>}
+                </p>
+              ))}
+              <p className="card-meta">
+                Schedule tolerance 15 min · Updated {formatUtcTimestamp(progress.asOf)}.
+                {progress.estimatedServiceMinutes !== null && (
+                  <> Remaining service {progress.estimatedServiceMinutes} min.</>
+                )}
+                {progress.estimatedFinish ? (
+                  <>
+                    {" "}
+                    Estimated finish from scheduled stops{" "}
+                    {formatUtcTimestamp(progress.estimatedFinish)}.
+                  </>
+                ) : (
+                  " Finish estimate unavailable."
+                )}
+              </p>
+            </section>
+          )}
+          {(trip.decidedAt || canReportJourney || milestones.length > 0) && (
             <section className="card" aria-labelledby="journey-milestones-heading">
               <h2 className="card-title" id="journey-milestones-heading">
                 Journey milestones
               </h2>
+              {trip.decidedAt &&
+                ["approved", "in_progress", "completed"].includes(trip.status) && (
+                  <p>
+                    Trip assigned · Approval recorded {formatUtcTimestamp(trip.decidedAt)}
+                  </p>
+                )}
+              {milestones.some((e) => e.kind === "departure") &&
+                !milestones.some((e) => e.kind === "arrival") &&
+                trip.status !== "completed" && (
+                  <p>
+                    In transit · Based on the reported departure. Arrival has not been
+                    recorded.
+                  </p>
+                )}
+              {trip.status === "completed" && (
+                <p>
+                  Trip completed{" "}
+                  {detail.auditEvents.find((e) => e.eventType === "trip_completed")
+                    ?.createdAt &&
+                    formatUtcTimestamp(
+                      detail.auditEvents.find((e) => e.eventType === "trip_completed")
+                        ?.createdAt ?? ""
+                    )}
+                </p>
+              )}
               {milestones.length > 0 && (
                 <ul className="journey-milestones">
                   {milestones.map((event) => (

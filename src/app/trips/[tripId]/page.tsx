@@ -1,3 +1,5 @@
+import { calculateTripProgress } from "@/modules/trips/progress";
+import { SupabaseVisitsRepository } from "@/modules/visits/repository";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { TripDetailClient } from "@/components/trips/TripDetailClient";
@@ -33,6 +35,7 @@ export default async function TripDetailPage(
     }
   > = {};
   const visitsMap: Record<string, { id: string; status: string }> = {};
+  let progress: ReturnType<typeof calculateTripProgress> | undefined;
   let errorMessage: string | null = null;
 
   try {
@@ -63,18 +66,13 @@ export default async function TripDetailPage(
     }
 
     const stopIds = tripDetail.stops.map((s) => s.id);
-    if (stopIds.length > 0) {
-      const { data: visits } = await supabase
-        .from("visits")
-        .select("id, trip_stop_id, status")
-        .eq("organization_id", activeOrgId)
-        .in("trip_stop_id", stopIds);
-      if (visits) {
-        for (const v of visits) {
-          visitsMap[v.trip_stop_id] = { id: v.id, status: v.status };
-        }
-      }
-    }
+    const visits = await new SupabaseVisitsRepository(supabase).listVisitsForStops(
+      activeOrgId,
+      stopIds
+    );
+    progress = calculateTripProgress(tripDetail.trip.status, tripDetail.stops, visits);
+    for (const visit of visits)
+      visitsMap[visit.tripStopId] = { id: visit.id, status: visit.status };
   } catch (err) {
     errorMessage =
       err instanceof Error ? err.message : "Unable to load field trip details.";
@@ -104,6 +102,7 @@ export default async function TripDetailPage(
       currentUserId={user.id}
       userRole={role}
       storesMap={storesMap}
+      progress={progress}
       visitsMap={visitsMap}
     />
   );

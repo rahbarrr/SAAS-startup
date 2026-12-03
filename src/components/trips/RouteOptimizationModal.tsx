@@ -2,6 +2,7 @@
 
 import { type ReactNode, useState } from "react";
 import { AlertTriangle, Info } from "lucide-react";
+import { TripPlannerMap } from "@/components/maps/TripPlannerMap";
 import { Modal } from "@/components/ui/Modal";
 import type { RouteOptimizationProposal } from "@/modules/routing/domain";
 
@@ -78,6 +79,23 @@ export function RouteOptimizationModal({
       }
     >
       <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+        <p className="card-meta">
+          Store-to-store transit · {proposal.providerName} · Estimated{" "}
+          {proposal.originalTransitMinutes ?? proposal.estimatedTotalTransitMinutes} min
+          in the original order, {proposal.estimatedTotalTransitMinutes} min proposed.
+          Intercity travel is excluded.
+        </p>
+        {proposal.legs.some((l) => l.geometry) && (
+          <TripPlannerMap
+            title="Proposed store route"
+            stops={proposal.proposedOrder.map((s) => ({
+              ...s,
+              latitude: s.coordinates?.latitude ?? null,
+              longitude: s.coordinates?.longitude ?? null,
+            }))}
+            roadLegs={proposal.legs}
+          />
+        )}
         {error ? (
           <div
             role="alert"
@@ -248,7 +266,11 @@ export function RouteOptimizationModal({
             </span>
           </div>
           <div style={{ display: "flex", alignItems: "flex-start", gap: "0.35rem" }}>
-            <AlertTriangle size={13} style={{ color: "#b45309", flexShrink: 0, marginTop: "2px" }} aria-hidden="true" />
+            <AlertTriangle
+              size={13}
+              style={{ color: "#b45309", flexShrink: 0, marginTop: "2px" }}
+              aria-hidden="true"
+            />
             <span>
               <strong>Measurement Notice:</strong> {proposal.distanceDisclaimer}
             </span>
@@ -268,7 +290,11 @@ export function RouteOptimizationModal({
               gap: "0.35rem",
             }}
           >
-            <Info size={14} style={{ color: "#b45309", flexShrink: 0, marginTop: "1px" }} aria-hidden="true" />
+            <Info
+              size={14}
+              style={{ color: "#b45309", flexShrink: 0, marginTop: "1px" }}
+              aria-hidden="true"
+            />
             <span>
               <strong>Approval Notice:</strong> This trip is currently approved.
               Re-ordering stops will reset its status to draft and require manager

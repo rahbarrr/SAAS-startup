@@ -15,5 +15,5 @@ export default async function LiveTrackingPage() {
       />
     );
   }
-  redirect("/visits");
+  redirect("/trips/progress");
 }

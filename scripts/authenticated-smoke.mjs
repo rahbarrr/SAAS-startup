@@ -227,16 +227,31 @@ await request(tracking + "/events", 409, employeeToken, position);
 const consent = { tripId: draft.trip.id, consentRecordedAt: new Date().toISOString() };
 const session = await request(tracking + "/sessions", 201, employeeToken, consent);
 assert.equal(session.status, "active");
+position.recordedAt = new Date().toISOString();
 const sent = await request(tracking + "/events", 201, employeeToken, position);
 assert.equal(sent.employeeId, employee.id);
-const newest = await request(tracking + "/latest", 200, adminToken);
-const location = newest.find((item) => item.employeeId === employee.id);
-assert.equal(location?.tripTitle, draft.trip.title);
-assert.equal(location?.employeeEmail, employee.email);
-assert.equal(location?.latitude, position.latitude);
-assert.equal(location?.longitude, position.longitude);
-await request(tracking + "/latest", 403, employeeToken);
-await request(tracking + "/latest", 403, outsideToken);
+const manager = await account("manager");
+const managerToken = await login(manager);
+const managerInvite = await request(workspace + "/invitations", 201, adminToken, {
+  email: manager.email,
+  role: "manager",
+  expiresInHours: 72,
+});
+await request(invitationPath, 200, managerToken, { token: managerInvite.inviteToken });
+for (const token of [employeeToken, managerToken, adminToken, outsideToken]) {
+  const removed = await fetch(app + tracking + "/latest", {
+    headers: { Authorization: "Bearer " + token },
+  });
+  assert.equal(removed.status, 404);
+  const samples = await fetch(
+    backend + "/rest/v1/location_events?select=id&trip_id=eq." + draft.trip.id,
+    {
+      headers: { apikey: local.ANON_KEY, Authorization: "Bearer " + token },
+    }
+  );
+  assert.equal(samples.status, 200);
+  assert.equal((await samples.json()).length, token === employeeToken ? 1 : 0);
+}
 const stopped = await request(
   tracking + "/sessions",
   200,
@@ -248,14 +263,9 @@ const stopped = await request(
   "DELETE"
 );
 assert.equal(stopped.status, "stopped");
-const afterStop = await request(tracking + "/latest", 200, adminToken);
-assert.equal(
-  afterStop.find((item) => item.employeeId === employee.id)?.trackingStatus,
-  "stopped"
-);
 await request(tracking + "/events", 409, employeeToken, position);
 console.log(
-  "Live GPS required consent, displayed authorized locations, and rejected updates after tracking stopped."
+  "Only the employee could read the consented GPS sample. Session closure blocked new samples."
 );
 
 if (checkin.checklistItems.length) {
@@ -476,8 +486,10 @@ try {
         .first()
         .waitFor();
       await page.goto(app + "/dashboard/live-tracking");
-      await page.waitForURL("**/visits");
-      await page.getByRole("heading", { name: "Store visits", exact: true }).waitFor();
+      await page.waitForURL("**/trips/progress");
+      await page
+        .getByRole("heading", { name: "Trip progress & milestones", exact: true })
+        .waitFor();
       await page.goto(app + "/reports");
       const [download] = await Promise.all([
         page.waitForEvent("download"),

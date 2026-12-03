@@ -62,6 +62,7 @@ async function computeRouteLegs(
   const legs: RouteLeg[] = [];
   let distanceType: DistanceMeasurementType = "straight_line_haversine";
   let disclaimer = HAVERSINE_DISCLAIMER;
+  const sources = new Set<string>();
 
   for (let i = 0; i < stops.length - 1; i++) {
     const from = stops[i];
@@ -76,6 +77,7 @@ async function computeRouteLegs(
       );
       totalDistanceMeters += legResult.distanceMeters;
       totalDurationMinutes += legResult.durationMinutes;
+      sources.add(legResult.providerName);
       distanceType = legResult.distanceType;
       disclaimer = legResult.disclaimer;
 
@@ -86,6 +88,7 @@ async function computeRouteLegs(
         toStoreName: to.storeName,
         distanceMeters: legResult.distanceMeters,
         durationMinutes: legResult.durationMinutes,
+        geometry: legResult.geometry,
       });
     } else {
       legs.push({
@@ -99,12 +102,13 @@ async function computeRouteLegs(
     }
   }
 
+  if (sources.size > 1) return computeRouteLegs(stops, new HaversineDistanceProvider());
   return {
     totalDistanceMeters,
     totalDurationMinutes,
     legs,
     distanceType,
-    providerName: provider.providerName,
+    providerName: [...sources][0] ?? provider.providerName,
     disclaimer,
   };
 }
@@ -211,7 +215,8 @@ export async function optimizeTripRoute(
 
   const baseline = await computeRouteLegs(originalStops, provider);
 
-  if (validStops.length <= 2) {
+  const fixedSchedule = originalStops.some((s) => s.plannedWindow?.start || s.mandatory);
+  if (validStops.length <= 2 || fixedSchedule) {
     return {
       tripId: options.tripId,
       originalOrder: originalStops,
@@ -223,10 +228,12 @@ export async function optimizeTripRoute(
       distanceType: baseline.distanceType,
       providerName: baseline.providerName,
       distanceDisclaimer: baseline.disclaimer,
+      originalTransitMinutes: baseline.totalDurationMinutes,
       estimatedTotalTransitMinutes: baseline.totalDurationMinutes,
       legs: baseline.legs,
-      explanation:
-        originalStops.length <= 1
+      explanation: fixedSchedule
+        ? "Scheduled or fixed stops retain their saved order."
+        : originalStops.length <= 1
           ? "Route contains 1 or fewer stops; current order is already optimal."
           : "Route contains 2 stops; order is direct between points.",
       stopsMissingCoordinates: stopsMissingCoords,
@@ -250,6 +257,7 @@ export async function optimizeTripRoute(
       distanceType: baseline.distanceType,
       providerName: baseline.providerName,
       distanceDisclaimer: baseline.disclaimer,
+      originalTransitMinutes: baseline.totalDurationMinutes,
       estimatedTotalTransitMinutes: baseline.totalDurationMinutes,
       legs: baseline.legs,
       explanation: "No stops with valid coordinates to optimize.",
@@ -315,7 +323,7 @@ export async function optimizeTripRoute(
 
   // Append any stops that lacked coordinates at the end, preserving their relative order
   const invalidStops = originalStops.filter((s) => !s.coordinates);
-  const finalProposedTour: RouteStopCandidate[] = [
+  let finalProposedTour: RouteStopCandidate[] = [
     ...optimizedValidTour,
     ...invalidStops,
   ].map((stop, idx) => ({
@@ -323,8 +331,21 @@ export async function optimizeTripRoute(
     sequenceNumber: idx + 1,
   }));
 
-  const proposedLegs = await computeRouteLegs(finalProposedTour, provider);
+  let proposedLegs = await computeRouteLegs(finalProposedTour, provider);
 
+  if (baseline.distanceType !== proposedLegs.distanceType)
+    return optimizeTripRoute({
+      ...options,
+      distanceProvider: new HaversineDistanceProvider(),
+    });
+  if (
+    !stopsMissingCoords.length &&
+    (proposedLegs.totalDurationMinutes > baseline.totalDurationMinutes ||
+      proposedLegs.totalDistanceMeters > baseline.totalDistanceMeters)
+  ) {
+    finalProposedTour = originalStops;
+    proposedLegs = baseline;
+  }
   const originalDist = baseline.totalDistanceMeters;
   const proposedDist = proposedLegs.totalDistanceMeters;
   const savingsMeters = Math.max(0, originalDist - proposedDist);
@@ -336,8 +357,7 @@ export async function optimizeTripRoute(
     const kmSaved = (savingsMeters / 1000).toFixed(1);
     explanation = `Optimized stop order reduces estimated transit distance by ~${kmSaved} km (${percentageSavings}% savings) using Nearest-Neighbor and 2-Opt path uncrossing.`;
   } else {
-    explanation =
-      "Current stop sequence is already near optimal; proposed order maintains logical progression.";
+    explanation = "No material distance saving was found in the evaluated order.";
   }
 
   if (stopsMissingCoords.length > 0) {
@@ -355,6 +375,7 @@ export async function optimizeTripRoute(
     distanceType: proposedLegs.distanceType,
     providerName: proposedLegs.providerName,
     distanceDisclaimer: proposedLegs.disclaimer,
+    originalTransitMinutes: baseline.totalDurationMinutes,
     estimatedTotalTransitMinutes: proposedLegs.totalDurationMinutes,
     legs: proposedLegs.legs,
     explanation,

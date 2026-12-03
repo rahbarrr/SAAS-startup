@@ -212,6 +212,60 @@ describe("PostgreSQL Schema, Migrations, RLS Policies, and Workflow Triggers", (
     }
   });
 
+  it("reloads four timed stops in order, preserves the itinerary on failure and denies a manager rewrite", async () => {
+    await db.exec("begin");
+    try {
+      const { rows } = await db.query<{ id: string }>(
+        `
+        insert into public.stores(organization_id,name,region,address_line1,city,country_code)
+        select $1,'Route fixture '||i,'MH','Test address '||i,'Mumbai','IN' from generate_series(1,4) i returning id`,
+        [ORG_A_ID]
+      );
+      await db.exec("set local role authenticated");
+      await db.query("select set_config('request.jwt.claim.sub',$1,true)", [
+        FIONA_FIELD_ORG_A,
+      ]);
+      const stops = rows
+        .reverse()
+        .map(({ id }, i) => ({
+          storeId: id,
+          serviceMinutes: 10 + i,
+          plannedAt: "2026-12-03T10:00:00Z",
+        }));
+      const save = (items: typeof stops) =>
+        db.query("select * from public.replace_editable_trip_stops($1,$2,$3)", [
+          ORG_A_ID,
+          FIONA_DRAFT_TRIP,
+          JSON.stringify(items),
+        ]);
+      await save(stops);
+      const reload = async () =>
+        (
+          await db.query<{ store_id: string; service_minutes: number }>(
+            "select store_id,service_minutes from public.trip_stops where trip_id=$1 order by sequence_number",
+            [FIONA_DRAFT_TRIP]
+          )
+        ).rows;
+      const expected = stops.map((s) => ({
+        store_id: s.storeId,
+        service_minutes: s.serviceMinutes,
+      }));
+      expect(await reload()).toEqual(expected);
+      await db.exec("savepoint bad_stop");
+      await expect(
+        save(stops.map((s) => ({ ...s, serviceMinutes: -1 })))
+      ).rejects.toThrow();
+      await db.exec("rollback to bad_stop");
+      expect(await reload()).toEqual(expected);
+      await db.query("select set_config('request.jwt.claim.sub',$1,true)", [
+        MARCUS_MANAGER_ORG_A,
+      ]);
+      await expect(save(stops)).rejects.toThrow(/owned editable trip/);
+    } finally {
+      await db.exec("rollback");
+    }
+  });
+
   it("keeps raw GPS retention unavailable to application users", async () => {
     for (const userId of [ALICE_ADMIN_ORG_A, MARCUS_MANAGER_ORG_A, FIONA_FIELD_ORG_A]) {
       await expect(

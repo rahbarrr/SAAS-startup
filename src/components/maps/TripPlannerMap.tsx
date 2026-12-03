@@ -1,5 +1,7 @@
 "use client";
 
+import type { RouteLeg } from "@/modules/routing/domain";
+
 import type { ReactNode } from "react";
 import { useMemo } from "react";
 import dynamic from "next/dynamic";
@@ -30,6 +32,7 @@ export interface TripMapStop {
 export type MappedTripStop = TripMapStop & { latitude: number; longitude: number };
 
 export interface TripPlannerMapProps {
+  roadLegs?: readonly RouteLeg[];
   stops: readonly TripMapStop[];
   height?: string;
   title?: string;
@@ -41,11 +44,13 @@ function hasCoordinates(stop: TripMapStop): stop is MappedTripStop {
 
 export function TripPlannerMap({
   stops,
+  roadLegs,
   height = "340px",
   title = "Trip Route Map",
 }: TripPlannerMapProps): ReactNode {
   const validStops = useMemo(
-    () => stops.filter(hasCoordinates).sort((a, b) => a.sequenceNumber - b.sequenceNumber),
+    () =>
+      stops.filter(hasCoordinates).sort((a, b) => a.sequenceNumber - b.sequenceNumber),
     [stops]
   );
   const stopsMissingCoords = stops.filter((stop) => !hasCoordinates(stop));
@@ -73,9 +78,18 @@ export function TripPlannerMap({
           fontSize: "0.8125rem",
         }}
       >
-        <span style={{ fontWeight: 600, display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
+        <span
+          style={{
+            fontWeight: 600,
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "0.35rem",
+          }}
+        >
           <Map size={14} className="text-[#216A85] shrink-0" aria-hidden="true" />
-          <span>{title} ({validStops.length} mapped / {stops.length} total)</span>
+          <span>
+            {title} ({validStops.length} mapped / {stops.length} total)
+          </span>
         </span>
         <span className="card-meta" style={{ fontSize: "0.75rem" }}>
           Click markers for stop details
@@ -83,7 +97,7 @@ export function TripPlannerMap({
       </div>
 
       {validStops.length > 0 ? (
-        <LeafletTripMap stops={validStops} height={height} />
+        <LeafletTripMap roadLegs={roadLegs} stops={validStops} height={height} />
       ) : (
         <p className="card-meta" style={{ padding: "0.75rem" }}>
           No mapped store stops yet.
@@ -91,7 +105,9 @@ export function TripPlannerMap({
       )}
       {validStops.length > 1 ? (
         <p className="card-meta" style={{ padding: "0 0.75rem" }}>
-          Dashed lines show planned stop order, not road directions or employee movements.
+          {roadLegs?.some((l) => l.geometry)
+            ? "Road route between stores · Powered by Geoapify · OpenStreetMap"
+            : "Dashed lines show planned stop order, not road directions or employee movements."}
         </p>
       ) : null}
 
@@ -109,7 +125,11 @@ export function TripPlannerMap({
             gap: "0.35rem",
           }}
         >
-          <AlertTriangle size={14} className="shrink-0 mt-0.5 text-amber-700" aria-hidden="true" />
+          <AlertTriangle
+            size={14}
+            className="shrink-0 mt-0.5 text-amber-700"
+            aria-hidden="true"
+          />
           <div>
             <strong>{stopsMissingCoords.length} stop(s) lack coordinates</strong> and
             cannot be rendered on the map:{" "}

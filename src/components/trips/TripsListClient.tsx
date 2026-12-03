@@ -73,6 +73,11 @@ export function TripsListClient({
           </h1>
         </div>
         <div className="page-actions">
+          {(currentRole === "manager" || currentRole === "admin") && (
+            <Link href="/trips/progress" className="btn btn-secondary">
+              Team trip progress
+            </Link>
+          )}
           <Link href="/trips/new" className="btn btn-primary">
             + Plan New Trip
           </Link>

@@ -1,3 +1,4 @@
+import type { TravelMode } from "@/modules/trips/domain";
 /**
  * Explicit PostgreSQL database schema types corresponding to versioned migrations
  * under `supabase/migrations/`.
@@ -33,7 +34,13 @@ export type DbTripAuditEventType =
   | "trip_rejected"
   | "trip_reopened_for_edit"
   | "trip_started"
-  | "trip_completed";
+  | "trip_completed"
+  | "store_checkin"
+  | "store_checkout"
+  | "stop_missed"
+  | "stop_delayed"
+  | "journey_recorded"
+  | "visit_upcoming";
 
 export interface DbProfileRow {
   id: string;
@@ -105,6 +112,7 @@ export interface DbStoreRow {
 }
 
 export interface DbTripRow {
+  travel_mode?: TravelMode | null;
   id: string;
   organization_id: string;
   owner_user_id: string;
@@ -124,6 +132,7 @@ export interface DbTripRow {
 }
 
 export interface DbTripStopRow {
+  service_minutes?: number | null;
   id: string;
   organization_id: string;
   trip_id: string;

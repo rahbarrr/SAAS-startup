@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   BackHandler,
   KeyboardAvoidingView,
+  Linking,
   Platform,
   ScrollView,
   StyleSheet,
@@ -175,6 +176,16 @@ export function TripRequestScreen({
         keyboardDismissMode="on-drag"
       >
         <VisitAction title="Back to trips" onPress={goBack} disabled={backDisabled} />
+        <VisitAction
+          title="Open map and schedule planner"
+          onPress={() => {
+            const path = tripId ? "/trips/" + encodeURIComponent(tripId) : "/trips/new";
+            void Linking.openURL(new URL(path, client.getBaseUrl()).toString()).catch(
+              () => setError("Could not open the trip planner in your browser.")
+            );
+          }}
+        />
+
         <Text accessibilityRole="header" style={styles.heading}>
           {trip?.title ?? (tripId ? "Trip details" : "New trip request")}
         </Text>

@@ -37,6 +37,7 @@ export interface RouteStopCandidate {
 }
 
 export interface RouteLeg {
+  geometry?: [number, number][];
   fromStopId: string;
   toStopId: string;
   fromStoreName: string;
@@ -56,6 +57,7 @@ export interface RouteOptimizationProposal {
   distanceType: DistanceMeasurementType;
   providerName: string;
   distanceDisclaimer: string;
+  originalTransitMinutes?: number;
   estimatedTotalTransitMinutes: number;
   legs: RouteLeg[];
   explanation: string;

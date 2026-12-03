@@ -85,9 +85,11 @@ describe("Phase 6: Road-Network Routing, Caching, and Resilience", () => {
       expect(defaultProvider).toBeInstanceOf(HaversineDistanceProvider);
 
       process.env.ROUTING_PROVIDER = "osrm";
+      vi.stubEnv("OSRM_BASE_URL", "https://routing.example.test");
       const osrmProvider = resolveRouteDistanceProvider();
       expect(osrmProvider).toBeInstanceOf(ResilientRoadRoutingProvider);
     } finally {
+      vi.unstubAllEnvs();
       process.env.ROUTING_PROVIDER = prevEnv;
     }
   });

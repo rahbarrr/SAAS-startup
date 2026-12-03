@@ -23,6 +23,7 @@ interface RawTripStopRecord {
 }
 
 export interface RawTripDetailResponse {
+  progress?: MobileTrip["progress"];
   trip: {
     id: string;
     orgId: string;
@@ -495,6 +496,7 @@ export class FieldTrackMobileApiClient {
       });
 
     return {
+      progress: detail.progress,
       id: detail.trip.id,
       orgId: detail.trip.orgId,
       title: detail.trip.title,

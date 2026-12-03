@@ -15,6 +15,7 @@ import {
 } from "./domain";
 
 export interface DistanceCalculationResult {
+  geometry?: [number, number][];
   distanceMeters: number;
   durationMinutes: number;
   distanceType: DistanceMeasurementType;
@@ -189,15 +190,14 @@ export class ResilientRoadRoutingProvider implements RouteDistanceProvider {
   async calculateDistance(from: LatLng, to: LatLng): Promise<DistanceCalculationResult> {
     try {
       return await this.primary.calculateDistance(from, to);
-    } catch (err) {
-      const errorMsg = err instanceof Error ? err.message : String(err);
+    } catch {
       console.warn(
-        `[RouteDistanceProvider] Primary router '${this.primary.providerName}' failed: ${errorMsg}. Falling back to straight-line Haversine.`
+        `[RouteDistanceProvider] Primary router '${this.primary.providerName}' failed. Falling back to straight-line Haversine.`
       );
       const fallbackResult = await this.fallback.calculateDistance(from, to);
       return {
         ...fallbackResult,
-        disclaimer: `${HAVERSINE_DISCLAIMER} (Notice: Road router '${this.primary.providerName}' was temporarily unavailable: ${errorMsg}. Straight-line fallback used.)`,
+        disclaimer: `${HAVERSINE_DISCLAIMER} (Notice: Road router '${this.primary.providerName}' was temporarily unavailable. Straight-line fallback used.)`,
       };
     }
   }
@@ -240,7 +240,7 @@ export function resolveRouteDistanceProvider(): RouteDistanceProvider {
     return new UnconfiguredGoogleRoutingFallbackProvider();
   }
 
-  if (providerType === "osrm") {
+  if (providerType === "osrm" && process.env.OSRM_BASE_URL?.trim()) {
     const osrm = new OsrmRoadNetworkProvider();
     return new ResilientRoadRoutingProvider(osrm);
   }

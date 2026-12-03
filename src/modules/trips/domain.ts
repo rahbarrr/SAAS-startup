@@ -32,6 +32,12 @@ export const TRIP_AUDIT_EVENT_TYPES = [
   "trip_reopened_for_edit",
   "trip_started",
   "trip_completed",
+  "store_checkin",
+  "store_checkout",
+  "stop_missed",
+  "stop_delayed",
+  "journey_recorded",
+  "visit_upcoming",
 ] as const;
 
 export type TripAuditEventType = (typeof TRIP_AUDIT_EVENT_TYPES)[number];
@@ -61,7 +67,10 @@ export const APPROVAL_INBOX_STATUS_FILTERS = [
 
 export type ApprovalInboxStatusFilter = (typeof APPROVAL_INBOX_STATUS_FILTERS)[number];
 
+export type TravelMode = "car" | "bus" | "train" | "flight" | "other";
+
 export interface Trip {
+  travelMode?: TravelMode | null;
   id: string;
   orgId: string;
   ownerUserId: string;
@@ -87,6 +96,7 @@ export interface TripStop {
   storeId: string;
   sequenceNumber: number;
   plannedAt: string | null;
+  serviceMinutes?: number | null;
   status: TripStopStatus;
   createdAt: string;
   updatedAt: string;

@@ -1,3 +1,5 @@
+import { calculateTripProgress } from "@/modules/trips/progress";
+import { SupabaseVisitsRepository } from "@/modules/visits/repository";
 import type { NextRequest } from "next/server";
 import { getAuthenticatedUser } from "@/lib/auth/session";
 import { AppError, jsonError, jsonSuccess } from "@/lib/http/envelope";
@@ -30,7 +32,17 @@ export async function GET(
       tripsRepository,
     });
 
-    return jsonSuccess(detail, 200);
+    const visits = await new SupabaseVisitsRepository(supabase).listVisitsForStops(
+      orgId,
+      detail.stops.map((s) => s.id)
+    );
+    return jsonSuccess(
+      {
+        ...detail,
+        progress: calculateTripProgress(detail.trip.status, detail.stops, visits),
+      },
+      200
+    );
   } catch (error) {
     return jsonError(error);
   }

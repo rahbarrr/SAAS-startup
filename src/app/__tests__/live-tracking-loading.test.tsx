@@ -5,8 +5,8 @@ vi.mock("@/lib/auth/workspace-context", () => ({
   requireActiveWorkspace: async () => ({ role: "manager" }),
 }));
 
-it("sends the legacy map link to permission-scoped visits", async () => {
+it("sends the legacy map link to team progress", async () => {
   await expect(LiveTrackingPage()).rejects.toMatchObject({
-    digest: expect.stringContaining(";/visits;"),
+    digest: expect.stringContaining(";/trips/progress;"),
   });
 });
