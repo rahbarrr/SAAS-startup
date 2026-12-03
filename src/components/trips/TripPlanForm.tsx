@@ -34,6 +34,7 @@ export interface TripPlanFormProps {
   initialTitle?: string;
   initialPurpose?: string;
   initialStartLocation?: string;
+  initialOrigin?: { latitude: number; longitude: number } | null;
   initialTravelMode?: string;
   initialDestinationCity?: string;
   initialStartDate?: string;
@@ -50,6 +51,7 @@ export function TripPlanForm({
   initialTitle = "",
   initialPurpose = "",
   initialStartLocation = "",
+  initialOrigin,
   initialTravelMode = "",
   initialDestinationCity = "",
   initialStartDate = new Date().toISOString().slice(0, 10),
@@ -61,6 +63,12 @@ export function TripPlanForm({
   const [travelMode, setTravelMode] = useState(initialTravelMode);
   const [title, setTitle] = useState(initialTitle);
   const [purpose, setPurpose] = useState(initialPurpose);
+  const [originLatitude, setOriginLatitude] = useState(
+    initialOrigin?.latitude.toString() ?? ""
+  );
+  const [originLongitude, setOriginLongitude] = useState(
+    initialOrigin?.longitude.toString() ?? ""
+  );
   const [startLocation, setStartLocation] = useState(initialStartLocation);
   const [destinationCity, setDestinationCity] = useState(initialDestinationCity);
   const [startDate, setStartDate] = useState(initialStartDate);
@@ -141,6 +149,10 @@ export function TripPlanForm({
       return;
     }
 
+    if (Boolean(originLatitude) !== Boolean(originLongitude)) {
+      setError("Enter both origin coordinates to enable departure verification.");
+      return;
+    }
     if (startLocation.trim().length < 2 || destinationCity.trim().length < 2) {
       setError("Add a clear starting location and destination city.");
       return;
@@ -190,6 +202,12 @@ export function TripPlanForm({
           purpose: purpose.trim(),
           travelMode: travelMode || null,
           startLocation: startLocation.trim(),
+          origin:
+            (travelMode === "car" || travelMode === "bus") &&
+            originLatitude &&
+            originLongitude
+              ? { latitude: Number(originLatitude), longitude: Number(originLongitude) }
+              : null,
           destinationCity: destinationCity.trim(),
           startDate,
           endDate,
@@ -432,6 +450,36 @@ export function TripPlanForm({
               <p className="card-meta" style={{ margin: ".35rem 0 0" }}>
                 Office, home, warehouse or another agreed starting point.
               </p>
+              {(travelMode === "car" || travelMode === "bus") && (
+                <fieldset>
+                  <legend>Origin boundary (optional)</legend>
+                  <p className="card-meta">
+                    Set the center of the 150 m departure boundary for this road trip.
+                  </p>
+                  <label>
+                    Latitude{" "}
+                    <input
+                      type="number"
+                      step="any"
+                      min={-90}
+                      max={90}
+                      value={originLatitude}
+                      onChange={(e) => setOriginLatitude(e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    Longitude{" "}
+                    <input
+                      type="number"
+                      step="any"
+                      min={-180}
+                      max={180}
+                      value={originLongitude}
+                      onChange={(e) => setOriginLongitude(e.target.value)}
+                    />
+                  </label>
+                </fieldset>
+              )}
             </div>
             <div>
               <label

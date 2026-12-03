@@ -121,6 +121,8 @@ export interface DbTripRow {
   end_date: string;
   purpose: string;
   start_location: string | null;
+  origin_latitude?: number | null;
+  origin_longitude?: number | null;
   destination_city: string | null;
   status: DbTripStatus;
   submitted_at: string | null;

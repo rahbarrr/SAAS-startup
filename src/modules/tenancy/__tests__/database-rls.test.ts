@@ -302,6 +302,74 @@ describe("PostgreSQL Schema, Migrations, RLS Policies, and Workflow Triggers", (
     ).rejects.toThrow(/row-level security/);
   });
 
+  it("verifies road departure from the approved origin, rejects weak fixes and deduplicates replays", async () => {
+    await db.exec("begin");
+    try {
+      await db.query(
+        `update public.trips set start_location='Office', destination_city='Mumbai',
+        travel_mode='car', origin_latitude=19, origin_longitude=72,
+        start_date=current_date-1,end_date=current_date+1 where id=$1`,
+        [FIONA_DRAFT_TRIP]
+      );
+      await db.query(`update public.trips set status='submitted' where id=$1`, [
+        FIONA_DRAFT_TRIP,
+      ]);
+      await db.query("select set_config('request.jwt.claim.sub',$1,true)", [
+        ALICE_ADMIN_ORG_A,
+      ]);
+      await db.query(`update public.trips set status='approved' where id=$1`, [
+        FIONA_DRAFT_TRIP,
+      ]);
+      await db.exec("set local role authenticated");
+      const as = async (id: string) =>
+        db.query("select set_config('request.jwt.claim.sub',$1,true)", [id]);
+      const fixes = [70, 40, 5].map((seconds, index) => ({
+        latitude: index === 0 ? 19 : 19.003,
+        longitude: 72,
+        accuracy: 10,
+        capturedAt: new Date(Date.now() - seconds * 1000).toISOString(),
+      }));
+      const verify = (samples: typeof fixes) =>
+        db.query<{ id: string; source: string }>(
+          "select id,source from public.record_verified_origin_exit($1,$2,$3)",
+          [ORG_A_ID, FIONA_DRAFT_TRIP, JSON.stringify(samples)]
+        );
+      await as(ALICE_ADMIN_ORG_A);
+      await db.exec("savepoint denied");
+      await expect(verify(fixes)).rejects.toThrow(/assigned traveler/);
+      await db.exec("rollback to denied");
+      await as(FIONA_FIELD_ORG_A);
+      await db.exec("savepoint inaccurate");
+      await expect(
+        verify(fixes.map((fix) => ({ ...fix, accuracy: 60 })))
+      ).rejects.toThrow(/accurate GPS/);
+      await db.exec("rollback to inaccurate");
+      await db.exec("savepoint dwell");
+      await expect(
+        verify(
+          fixes.map((fix, i) =>
+            i === 2
+              ? { ...fix, capturedAt: new Date(Date.now() - 30_000).toISOString() }
+              : fix
+          )
+        )
+      ).rejects.toThrow(/30 seconds/);
+      await db.exec("rollback to dwell");
+      const result = await verify(fixes);
+      expect(result.rows[0]?.source).toBe("verified_origin_exit");
+      expect((await verify(fixes)).rows).toEqual(result.rows);
+      const notices = await db.query(
+        "select note from public.trip_audit_events where trip_id=$1 and event_type='journey_recorded'",
+        [FIONA_DRAFT_TRIP]
+      );
+      expect(notices.rows).toEqual([
+        { note: "Departure · GPS-verified origin boundary exit" },
+      ]);
+    } finally {
+      await db.exec("rollback");
+    }
+  });
+
   it("queues one notification per eligible device and leases each delivery once", async () => {
     await db.exec("begin");
     try {
