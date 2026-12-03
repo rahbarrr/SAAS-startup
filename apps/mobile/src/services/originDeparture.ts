@@ -52,7 +52,12 @@ export async function observeOriginDeparture(
 
     signal.addEventListener("abort", stop, { once: true });
     void Location.watchPositionAsync(
-      { accuracy: Location.Accuracy.High, timeInterval: 5_000, distanceInterval: 0 },
+      {
+        accuracy: Location.Accuracy.High,
+        timeInterval: 5_000,
+        distanceInterval: 0,
+        mayShowUserSettingsDialog: false,
+      },
       ({ coords, timestamp }) => {
         const { latitude, longitude, accuracy } = coords;
         if (
