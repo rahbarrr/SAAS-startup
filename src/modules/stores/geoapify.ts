@@ -45,7 +45,7 @@ type LocationRequest = z.infer<typeof storeLocationRequest>;
 // Correct the reported common misspellings without changing the user's input.
 // All returned locations must still come from the provider.
 function normalizeStoreName(name: string) {
-  return /^van\s+(?:hussen|huss en|husen|heusen)$/i.test(name)
+  return /^van\s+(?:hussen|husen|heusen)$/i.test(name)
     ? "Van Heusen"
     : name;
 }
