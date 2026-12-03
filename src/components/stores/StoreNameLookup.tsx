@@ -35,8 +35,7 @@ export function useStoreNameLookup(orgId: string, city: string, countryCode: str
   const cleanCity = city.trim();
   const country = countryCode.trim().toUpperCase();
   const area = locality.trim();
-  const eligible =
-    name.length >= 3 && /^[A-Z]{2}$/.test(country);
+  const eligible = name.length >= 3 && /^[A-Z]{2}$/.test(country);
   const key = JSON.stringify([orgId, name, cleanCity, country, area]);
 
   useEffect(() => {
@@ -133,7 +132,8 @@ export function StoreNameLookup({
       {disabled ? null : (
         <>
           <p id={id + "-hint"} className={styles.lookupHint}>
-            Type at least three letters to find outlets. Add a city or locality to narrow the search.
+            Type at least three letters to find outlets. Add a city or locality to narrow the
+            search.
           </p>
           {lookup.message ? (
             <p className={styles.lookupHint} role="status">
@@ -178,7 +178,6 @@ export function StoreNameLookup({
               © OpenStreetMap contributors
             </a>
           </p>
-
         </>
       )}
     </div>
