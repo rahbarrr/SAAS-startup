@@ -13,8 +13,8 @@
       "infoPlist": {
         "UIBackgroundModes": ["location"],
         "NSLocationWhenInUseUsageDescription": "FieldTrack needs your location while using the app to identify when you arrive at planned store stops on your active trip.",
-        "NSLocationAlwaysAndWhenInUseUsageDescription": "FieldTrack uses background location during authorized work trips for nearby store prompts and optional live trip tracking.",
-        "NSLocationAlwaysUsageDescription": "FieldTrack uses background location during authorized work trips for nearby store prompts and optional live trip tracking."
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "If you enable nearby store reminders, FieldTrack uses background location to detect when you enter or leave a planned store area during an active work trip.",
+        "NSLocationAlwaysUsageDescription": "If you enable nearby store reminders, FieldTrack uses background location to detect when you enter or leave a planned store area during an active work trip."
       }
     },
     "android": {
@@ -43,8 +43,8 @@
       [
         "expo-location",
         {
-          "locationAlwaysAndWhenInUsePermission": "FieldTrack uses background location during authorized work trips for nearby store prompts and optional live trip tracking.",
-          "locationAlwaysPermission": "FieldTrack uses background location during authorized work trips for nearby store prompts and optional live trip tracking.",
+          "locationAlwaysAndWhenInUsePermission": "If you enable nearby store reminders, FieldTrack uses background location to detect when you enter or leave a planned store area during an active work trip.",
+          "locationAlwaysPermission": "If you enable nearby store reminders, FieldTrack uses background location to detect when you enter or leave a planned store area during an active work trip.",
           "locationWhenInUsePermission": "FieldTrack needs your location while using the app to identify when you arrive at planned store stops on your active trip.",
           "isIosBackgroundLocationEnabled": true,
           "isAndroidBackgroundLocationEnabled": true,
