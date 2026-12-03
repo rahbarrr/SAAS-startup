@@ -773,6 +773,9 @@ export function ActiveTripScreen({
                           : trip.progress.estimateSource === "straight_line"
                             ? " (includes straight-line estimates)"
                             : " (schedule)")}
+                    {trip.progress.estimatedFinish &&
+                      trip.progress.asOf &&
+                      " · Updated " + formatTimestamp(trip.progress.asOf)}
                   </Text>
                 )}
               </View>

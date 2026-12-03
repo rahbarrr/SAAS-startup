@@ -40,7 +40,7 @@ it("projects future service and store-to-store routing from an accepted check-in
       id: "active",
       sequenceNumber: 1,
       status: "planned" as const,
-      plannedAt: null,
+      plannedAt: "2026-12-03T11:30:00Z",
       serviceMinutes: 30,
     },
     {
@@ -69,7 +69,14 @@ it("projects future service and store-to-store routing from an accepted check-in
     estimatedTravelMinutes: 25,
     estimateSource: "road",
   });
-  expect(calculateTripProgress("in_progress", stops, visits, now)).toMatchObject({
+  expect(
+    calculateTripProgress(
+      "in_progress",
+      stops.map((stop) => ({ ...stop, plannedAt: null })),
+      visits,
+      now
+    )
+  ).toMatchObject({
     estimatedFinish: null,
     estimatedTravelMinutes: null,
     estimateSource: null,

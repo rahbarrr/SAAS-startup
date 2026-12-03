@@ -136,7 +136,7 @@ export function calculateTripProgress(
       cursor = Math.max(
         now,
         cursor + travel * 60000,
-        row.plannedAt ? Date.parse(row.plannedAt) : 0
+        row.plannedAt && !row.checkedInAt ? Date.parse(row.plannedAt) : 0
       );
       cursor +=
         Math.max(0, (row.serviceMinutes ?? 0) - (row.elapsedMinutes ?? 0)) * 60000;
