@@ -36,7 +36,7 @@ export function useStoreNameLookup(orgId: string, city: string, countryCode: str
   const country = countryCode.trim().toUpperCase();
   const area = locality.trim();
   const eligible =
-    name.length >= 3 && cleanCity.length >= 2 && /^[A-Z]{2}$/.test(country);
+    name.length >= 3 && /^[A-Z]{2}$/.test(country);
   const key = JSON.stringify([orgId, name, cleanCity, country, area]);
 
   useEffect(() => {
@@ -61,7 +61,7 @@ export function useStoreNameLookup(orgId: string, city: string, countryCode: str
             results,
             message: results.length
               ? ""
-              : "No matching outlets found. Try another name or enter the address manually.",
+              : "No matching outlets found. Try adding a city or locality, check the spelling, or enter the address manually.",
           });
         }
       } catch (error) {
@@ -87,7 +87,7 @@ export function useStoreNameLookup(orgId: string, city: string, countryCode: str
     locality,
     setLocality,
     results: settled?.results ?? emptyResults,
-    message: settled?.message ?? (eligible ? "Searching nearby outlets…" : ""),
+    message: settled?.message ?? (eligible ? "Searching for outlets…" : ""),
   };
 }
 
@@ -133,28 +133,7 @@ export function StoreNameLookup({
       {disabled ? null : (
         <>
           <p id={id + "-hint"} className={styles.lookupHint}>
-            Enter a city and at least three letters of the store name to find outlets.
-          </p>
-          <label className={styles.searchLabel} htmlFor={id + "-locality"}>
-            Search locality (optional)
-          </label>
-          <input
-            className={styles.searchInput}
-            id={id + "-locality"}
-            type="text"
-            maxLength={100}
-            placeholder="e.g. Andheri West"
-            value={lookup.locality}
-            onChange={(event) => {
-              lookup.setLocality(event.target.value);
-              lookup.setQuery(name);
-            }}
-          />
-          <p className={styles.lookupHint}>
-            Place search by <a href="https://www.geoapify.com/">Geoapify</a> ·{" "}
-            <a href="https://www.openstreetmap.org/copyright">
-              © OpenStreetMap contributors
-            </a>
+            Type at least three letters to find outlets. Add a city or locality to narrow the search.
           </p>
           {lookup.message ? (
             <p className={styles.lookupHint} role="status">
@@ -178,6 +157,28 @@ export function StoreNameLookup({
               ))}
             </ul>
           ) : null}
+          <label className={styles.searchLabel} htmlFor={id + "-locality"}>
+            Search locality (optional)
+          </label>
+          <input
+            className={styles.searchInput}
+            id={id + "-locality"}
+            type="text"
+            maxLength={100}
+            placeholder="e.g. Andheri West"
+            value={lookup.locality}
+            onChange={(event) => {
+              lookup.setLocality(event.target.value);
+              lookup.setQuery(name);
+            }}
+          />
+          <p className={styles.lookupHint}>
+            Place search by <a href="https://www.geoapify.com/">Geoapify</a> ·{" "}
+            <a href="https://www.openstreetmap.org/copyright">
+              © OpenStreetMap contributors
+            </a>
+          </p>
+
         </>
       )}
     </div>
