@@ -179,7 +179,7 @@ describe("PostgreSQL Schema, Migrations, RLS Policies, and Workflow Triggers", (
   it("applies team visibility to every tracking read policy", async () => {
     const { rows } = await db.query<{ tablename: string; qual: string }>(`
       select tablename, qual from pg_policies
-      where schemaname = 'public' and cmd = 'SELECT'
+      where schemaname = 'public' and cmd = 'SELECT' and permissive = 'PERMISSIVE'
         and tablename in ('geofence_events', 'latest_employee_locations', 'location_events', 'trip_tracking_sessions')
       order by tablename
     `);
@@ -190,6 +190,26 @@ describe("PostgreSQL Schema, Migrations, RLS Policies, and Workflow Triggers", (
       "trip_tracking_sessions",
     ]);
     for (const { qual } of rows) expect(qual).toContain("can_access_employee_record");
+  });
+
+  it("only exposes a manual trip checkpoint to its employee, including for same-team readers", async () => {
+    await db.query(
+      "insert into public.trip_location_breadcrumbs(organization_id, trip_id, user_id, latitude, longitude) values ($1,$2,$3,0,0)",
+      [ORG_A_ID, FIONA_DRAFT_TRIP, FIONA_FIELD_ORG_A]
+    );
+    for (const user of [
+      FIONA_FIELD_ORG_A,
+      ALICE_ADMIN_ORG_A,
+      MARCUS_MANAGER_ORG_A,
+      BRENDA_MANAGER_ORG_B,
+    ]) {
+      const result = await runAsAuthenticatedUser(user, () =>
+        db.query("select id from public.trip_location_breadcrumbs where trip_id=$1", [
+          FIONA_DRAFT_TRIP,
+        ])
+      );
+      expect(result.rows.length).toBe(user === FIONA_FIELD_ORG_A ? 1 : 0);
+    }
   });
 
   it("keeps raw GPS retention unavailable to application users", async () => {

@@ -2,7 +2,6 @@ import type { NextRequest } from "next/server";
 import { getAuthenticatedUser } from "@/lib/auth/session";
 import { AppError, jsonError, jsonSuccess } from "@/lib/http/envelope";
 import { createUserServerSupabaseClient } from "@/lib/supabase/server";
-import { SupabaseLocationRepository } from "@/modules/location/repository";
 import { evaluateTripRouteActivity } from "@/modules/routing/intelligence";
 import { SupabaseStoresRepository } from "@/modules/stores/repository";
 import {
@@ -31,7 +30,6 @@ export async function GET(
     const tripsRepository = new SupabaseTripsRepository(supabase);
     const visitsRepository = new SupabaseVisitsRepository(supabase);
     const storesRepository = new SupabaseStoresRepository(supabase);
-    const locationRepository = new SupabaseLocationRepository(supabase);
 
     const tenantContext = await resolveTenantContext({
       user,
@@ -61,29 +59,21 @@ export async function GET(
       });
     }
 
-    const [allVisits, latestLoc] = await Promise.all([
-      visitsRepository.listVisits(orgId, { limit: 100 }),
-      locationRepository.getLatestEmployeeLocation(orgId, tripDetail.trip.ownerUserId),
+    const [tripVisits, stores] = await Promise.all([
+      visitsRepository.listVisitsForStops(
+        orgId,
+        tripDetail.stops.map((s) => s.id)
+      ),
+      storesRepository.getStoresByIds(
+        orgId,
+        tripDetail.stops.map((s) => s.storeId)
+      ),
     ]);
-
-    const stopIds = new Set(tripDetail.stops.map((s) => s.id));
-    const tripVisits = allVisits.items.filter((v) => stopIds.has(v.tripStopId));
-
-    // Populate stores
-    const enrichedStops = await Promise.all(
-      tripDetail.stops.map(async (stop) => {
-        const store = await storesRepository.getStoreById(orgId, stop.storeId);
-        return {
-          id: stop.id,
-          storeId: stop.storeId,
-          sequenceNumber: stop.sequenceNumber,
-          status: stop.status,
-          store: store
-            ? { name: store.name, latitude: store.latitude, longitude: store.longitude }
-            : null,
-        };
-      })
-    );
+    const storesById = new Map(stores.map((store) => [store.id, store]));
+    const enrichedStops = tripDetail.stops.map((stop) => ({
+      ...stop,
+      store: storesById.get(stop.storeId),
+    }));
 
     const analysis = evaluateTripRouteActivity({
       trip: {
@@ -95,7 +85,6 @@ export async function GET(
       },
       stops: enrichedStops,
       visits: tripVisits,
-      latestLocation: latestLoc,
     });
 
     return jsonSuccess(analysis, 200);
