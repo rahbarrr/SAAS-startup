@@ -98,8 +98,9 @@ export default function LeafletTripMap({
           .addTo(layer);
       }
     }
-    if (points.length === 1) {
-      view.setView(points[0]!, PINNED_ZOOM, { animate: false });
+    const firstPoint = points[0];
+    if (points.length === 1 && firstPoint) {
+      view.setView(firstPoint, PINNED_ZOOM, { animate: false });
     } else {
       leaflet
         .polyline(points, { color: "#216a85", weight: 3, dashArray: "6 6" })
