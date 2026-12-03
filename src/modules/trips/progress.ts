@@ -79,14 +79,16 @@ export function calculateTripProgress(
     first?.plannedAt &&
     last?.plannedAt &&
     estimatedServiceMinutes !== null &&
-    remaining.every(
-      (r, i) =>
-        r.plannedAt &&
-        (i === 0 ||
-          Date.parse(r.plannedAt) >=
-            Date.parse(remaining[i - 1]!.plannedAt!) +
-              remaining[i - 1]!.serviceMinutes! * 60000)
-    );
+    remaining.every((row, i) => {
+      if (!row.plannedAt) return false;
+      const previous = remaining[i - 1];
+      if (!previous) return true;
+      if (!previous.plannedAt || previous.serviceMinutes === null) return false;
+      return (
+        Date.parse(row.plannedAt) >=
+        Date.parse(previous.plannedAt) + previous.serviceMinutes * 60000
+      );
+    });
   const delay = first?.plannedAt
     ? Math.max(
         0,

@@ -1,3 +1,4 @@
+import type { TravelMode } from "@/modules/trips/domain";
 /**
  * Explicit PostgreSQL database schema types corresponding to versioned migrations
  * under `supabase/migrations/`.
@@ -111,7 +112,7 @@ export interface DbStoreRow {
 }
 
 export interface DbTripRow {
-  travel_mode?: import("@/modules/trips/domain").TravelMode | null;
+  travel_mode?: TravelMode | null;
   id: string;
   organization_id: string;
   owner_user_id: string;

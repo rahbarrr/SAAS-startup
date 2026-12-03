@@ -1,5 +1,7 @@
 "use client";
 
+import type { calculateTripProgress } from "@/modules/trips/progress";
+
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, type ReactNode, useState } from "react";
@@ -41,7 +43,7 @@ export interface TripDetailClientProps {
       longitude?: number | null;
     }
   >;
-  progress?: ReturnType<typeof import("@/modules/trips/progress").calculateTripProgress>;
+  progress?: ReturnType<typeof calculateTripProgress>;
   visitsMap?: Record<string, { id: string; status: string }>;
 }
 

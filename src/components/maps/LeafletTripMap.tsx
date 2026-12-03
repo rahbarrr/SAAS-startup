@@ -1,5 +1,7 @@
 "use client";
 
+import type { RouteLeg } from "@/modules/routing/domain";
+
 import { useEffect, useRef, useState } from "react";
 import * as leaflet from "leaflet";
 import "leaflet/dist/leaflet.css";
@@ -11,7 +13,7 @@ export default function LeafletTripMap({
   roadLegs,
   height,
 }: {
-  roadLegs?: readonly import("@/modules/routing/domain").RouteLeg[];
+  roadLegs?: readonly RouteLeg[];
   stops: readonly MappedTripStop[];
   height: string;
 }) {

@@ -1,5 +1,7 @@
 "use client";
 
+import type { RouteLeg } from "@/modules/routing/domain";
+
 import type { ReactNode } from "react";
 import { useMemo } from "react";
 import dynamic from "next/dynamic";
@@ -30,7 +32,7 @@ export interface TripMapStop {
 export type MappedTripStop = TripMapStop & { latitude: number; longitude: number };
 
 export interface TripPlannerMapProps {
-  roadLegs?: readonly import("@/modules/routing/domain").RouteLeg[];
+  roadLegs?: readonly RouteLeg[];
   stops: readonly TripMapStop[];
   height?: string;
   title?: string;

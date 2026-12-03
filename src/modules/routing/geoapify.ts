@@ -54,7 +54,8 @@ export class GeoapifyStoreRouter implements RouteDistanceProvider {
       redirect: "error",
     });
     if (!res.ok) throw new Error("Road provider unavailable");
-    const route = response.parse(await res.json()).features[0]!;
+    const route = response.parse(await res.json()).features[0];
+    if (!route) throw new Error("No road route returned");
     const result: DistanceCalculationResult = {
       distanceMeters: Math.round(route.properties.distance),
       durationMinutes: Math.round(route.properties.time / 60),
