@@ -170,6 +170,8 @@ const draft = await request(workspace + "/trips", 201, employeeToken, {
   startDate: date,
   endDate: date,
   startLocation: "Office",
+  travelMode: "car",
+  origin: { latitude: 28.58, longitude: 77.2 },
   destinationCity: "Delhi",
   stops: [{ storeId: store.id, sequenceNumber: 1 }],
 });
@@ -180,11 +182,33 @@ const approved = await request(tripPath + "/decision", 200, adminToken, {
   decision: "approved",
 });
 assert.equal(approved.trip.status, "approved");
-const departure = await request(tripPath + "/milestones", 200, employeeToken, {
+assert.deepEqual(approved.trip.origin, { latitude: 28.58, longitude: 77.2 });
+const observationTime = Date.now();
+const departureRequest = {
   kind: "departure",
-});
+  fixes: [70, 40, 5].map((seconds, index) => ({
+    latitude: index === 0 ? 28.58 : 28.583,
+    longitude: 77.2,
+    accuracy: 10,
+    capturedAt: new Date(observationTime - seconds * 1000).toISOString(),
+  })),
+};
+await request(tripPath + "/milestones", 403, adminToken, departureRequest);
+const departure = await request(
+  tripPath + "/milestones",
+  200,
+  employeeToken,
+  departureRequest
+);
 assert.equal(departure.actorUserId, employee.id);
-assert.equal(departure.source, "self_reported");
+assert.equal(departure.source, "verified_origin_exit");
+const departureReplay = await request(
+  tripPath + "/milestones",
+  200,
+  employeeToken,
+  departureRequest
+);
+assert.equal(departureReplay.id, departure.id);
 const checkInRequest = {
   tripStopId: approved.stops[0].id,
   eventSource: "manual",
