@@ -615,11 +615,14 @@ export function VisitExecutionClient({
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: "0.15rem" }}>
           <strong style={{ fontSize: "0.875rem", color: "var(--brand-dark)" }}>
-            GPS Point-in-Time Verification Ready
+            {visitStatus === "in_progress"
+              ? "GPS check-out verification"
+              : "Visit location record"}
           </strong>
           <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
-            Proximity to store is captured strictly with device consent on check-in and
-            checkout. No continuous tracking.
+            {visitStatus === "in_progress"
+              ? "Your device location is requested on check-out to validate the visit."
+              : "This visit has ended. Check-in and check-out samples are shown above."}
           </span>
         </div>
       </div>
