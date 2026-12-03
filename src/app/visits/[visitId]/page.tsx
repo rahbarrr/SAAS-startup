@@ -5,6 +5,8 @@ import {
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { AlertTriangle, CheckCircle2, Radio, User } from "lucide-react";
+import { TripPlannerMap } from "@/components/maps/TripPlannerMap";
+import type { UnverifiedDeviceLocation } from "@/modules/visits/domain";
 import { ErrorState } from "@/components/ui/States";
 import { getApprovalStatusDescriptor, StatusBadge } from "@/components/ui/StatusBadge";
 import { AiVisitReportDraftPanel } from "@/components/visits/AiVisitReportDraftPanel";
@@ -38,15 +40,33 @@ function formatDuration(checkIn: string | null, checkOut: string | null): string
 
 function formatTimeWithLatency(
   serverIso: string | null,
-  deviceIso: string | null
+  deviceIso: string | null,
+  timeZone: string
 ): string {
   if (!serverIso) return "Not recorded";
-  const serverStr = formatUtcTimestamp(serverIso);
+  const serverStr = formatVisitTimestamp(serverIso, timeZone);
   if (!deviceIso) return serverStr;
   const latencyMs = new Date(serverIso).getTime() - new Date(deviceIso).getTime();
   const latencySec = Math.round(latencyMs / 1000);
   if (Math.abs(latencySec) < 5) return serverStr;
-  return `${serverStr} (Device logged: ${new Date(deviceIso).toLocaleTimeString()}, sync latency: ${latencySec}s)`;
+  return `${serverStr} (Device logged: ${formatVisitTimestamp(deviceIso, timeZone)}, sync latency: ${latencySec}s)`;
+}
+
+function formatVisitTimestamp(value: string, timeZone: string) {
+  if (timeZone === "UTC" || !Number.isFinite(Date.parse(value))) {
+    return formatUtcTimestamp(value);
+  }
+  return new Intl.DateTimeFormat("en-IN", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone,
+  }).format(new Date(value)) + " IST";
+}
+
+function locationText(location: UnverifiedDeviceLocation) {
+  if (location.status === "permission_denied") return "Permission denied";
+  if (location.latitude === null || location.longitude === null) return "Not recorded";
+  return `${location.latitude.toFixed(5)}, ${location.longitude.toFixed(5)}${location.accuracyMeters === null ? "" : ` (accuracy ±${Math.round(location.accuracyMeters)} m)`}`;
 }
 
 export default async function VisitDetailPage(
@@ -124,6 +144,17 @@ export default async function VisitDetailPage(
   }
 
   const { visit, stop, trip, store } = detail;
+  const profiles = await tenancyRepository.getProfilesByUserIds([visit.employeeUserId]);
+  const profile = profiles[visit.employeeUserId];
+  const timeZone = store?.countryCode === "IN" ? "Asia/Kolkata" : "UTC";
+  const verified = visit.verificationStatus === "verified";
+  const verificationLabel = verified
+    ? "Location verified"
+    : visit.verificationStatus === "manual_override"
+      ? "Manual override"
+      : visit.verificationStatus === "pending_review"
+        ? "Pending review"
+        : "Not verified";
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
@@ -145,7 +176,18 @@ export default async function VisitDetailPage(
           </p>
         </div>
         <div className="page-actions">
-          <StatusBadge descriptor={getApprovalStatusDescriptor(visit.status)} />
+          <StatusBadge
+            descriptor={
+              visit.status === "submitted"
+                ? {
+                    label: "Submitted for review",
+                    symbol: "•",
+                    tone: "warning",
+                    ariaLabel: "Visit status: Submitted for review",
+                  }
+                : getApprovalStatusDescriptor(visit.status)
+            }
+          />
         </div>
       </section>
 
@@ -167,13 +209,14 @@ export default async function VisitDetailPage(
           >
             <dt style={{ color: "var(--text-secondary)" }}>Planned Arrival:</dt>
             <dd style={{ margin: 0 }}>
-              {stop.plannedAt ? new Date(stop.plannedAt).toLocaleString() : "Unscheduled"}
+              {stop.plannedAt ? formatVisitTimestamp(stop.plannedAt, timeZone) : "Unscheduled"}
             </dd>
             <dt style={{ color: "var(--text-secondary)" }}>Actual Check-In:</dt>
             <dd style={{ margin: 0 }}>
               {formatTimeWithLatency(
                 visit.checkedInAt,
-                visit.checkInDeviceTimestamp ?? null
+                visit.checkInDeviceTimestamp ?? null,
+                timeZone
               )}{" "}
               <span
                 style={{
@@ -211,7 +254,8 @@ export default async function VisitDetailPage(
             <dd style={{ margin: 0 }}>
               {formatTimeWithLatency(
                 visit.checkedOutAt,
-                visit.checkOutDeviceTimestamp ?? null
+                visit.checkOutDeviceTimestamp ?? null,
+                timeZone
               )}{" "}
               {visit.checkedOutAt ? (
                 <span
@@ -247,7 +291,7 @@ export default async function VisitDetailPage(
                 </span>
               ) : null}
             </dd>
-            <dt style={{ color: "var(--text-secondary)" }}>Visit Duration:</dt>
+            <dt style={{ color: "var(--text-secondary)" }}>Recorded Visit Duration:</dt>
             <dd style={{ margin: 0, fontWeight: 600 }}>
               {visit.status === "in_progress" && visit.checkedInAt ? (
                 <ActiveVisitDuration
@@ -261,35 +305,14 @@ export default async function VisitDetailPage(
             <dt style={{ color: "var(--text-secondary)" }}>Verification:</dt>
             <dd style={{ margin: 0 }}>
               <span
-                style={{
-                  fontSize: "0.75rem",
-                  padding: "0.125rem 0.5rem",
-                  borderRadius: "var(--radius-sm)",
-                  fontWeight: 600,
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "0.35rem",
-                  background:
-                    visit.verificationStatus === "pending_review" ? "#FEF3C7" : "#F0FDF4",
-                  color:
-                    visit.verificationStatus === "pending_review" ? "#92400E" : "#166534",
-                  border:
-                    visit.verificationStatus === "pending_review"
-                      ? "1px solid #FDE68A"
-                      : "1px solid #BBF7D0",
-                }}
+                className={`status-badge status-badge--${verified ? "success" : "warning"}`}
               >
-                {visit.verificationStatus === "pending_review" ? (
-                  <>
-                    <AlertTriangle size={12} strokeWidth={2.2} aria-hidden="true" />
-                    <span>Pending Review</span>
-                  </>
+                {verified ? (
+                  <CheckCircle2 size={12} aria-hidden="true" />
                 ) : (
-                  <>
-                    <CheckCircle2 size={12} strokeWidth={2.2} aria-hidden="true" />
-                    <span>Verified</span>
-                  </>
+                  <AlertTriangle size={12} aria-hidden="true" />
                 )}
+                {verificationLabel}
               </span>
               {visit.verificationNotes ? (
                 <span
@@ -305,7 +328,9 @@ export default async function VisitDetailPage(
               ) : null}
             </dd>
             <dt style={{ color: "var(--text-secondary)" }}>Assigned Executive:</dt>
-            <dd style={{ margin: 0 }}>{visit.employeeUserId}</dd>
+            <dd style={{ margin: 0, overflowWrap: "anywhere" }}>
+              {profile?.fullName?.trim() || profile?.email || "Employee name unavailable"}
+            </dd>
           </dl>
         </div>
 
@@ -323,9 +348,41 @@ export default async function VisitDetailPage(
             <br />
             {store?.city}, {store?.stateProvince} {store?.postalCode}
           </p>
+          {store?.latitude != null && store.longitude != null ? (
+            <TripPlannerMap
+              title="Saved store location"
+              height="220px"
+              stops={[
+                {
+                  sequenceNumber: stop.sequenceNumber,
+                  storeName: store.name,
+                  city: store.city,
+                  region: store.region,
+                  addressLine1: store.addressLine1,
+                  latitude: store.latitude,
+                  longitude: store.longitude,
+                  geofenceRadiusMeters: visit.geofenceRadiusMeters,
+                },
+              ]}
+            />
+          ) : (
+            <p className="card-meta">No saved store coordinates.</p>
+          )}
+          <dl style={{ fontSize: "0.8125rem", overflowWrap: "anywhere" }}>
+            <dt>Store coordinates</dt>
+            <dd style={{ margin: "0 0 0.5rem" }}>
+              {store?.latitude != null && store.longitude != null
+                ? `${store.latitude.toFixed(5)}, ${store.longitude.toFixed(5)}`
+                : "Not recorded"}
+            </dd>
+            <dt>Check-in GPS</dt>
+            <dd style={{ margin: "0 0 0.5rem" }}>{locationText(visit.checkInLocation)}</dd>
+            <dt>Check-out GPS</dt>
+            <dd style={{ margin: "0 0 0.5rem" }}>{locationText(visit.checkOutLocation)}</dd>
+          </dl>
           <p className="card-meta" style={{ margin: 0, fontSize: "0.75rem" }}>
-            Point-in-time check-in coordinates are captured with explicit employee consent
-            on device.
+            Recorded GPS samples are device-reported. They do not prove continuous presence
+            inside the store.
           </p>
         </div>
       </div>
