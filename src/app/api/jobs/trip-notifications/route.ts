@@ -10,7 +10,7 @@ export async function POST(request: Request) {
     return jsonError(
       new AppError("UNAUTHENTICATED", "Invalid scheduler credentials", 401)
     );
-  const token = process.env.EXPO_PUSH_ACCESS_TOKEN;
+  const token = process.env.EXPO_PUSH_ACCESS_TOKEN?.trim();
   if (!token)
     return Response.json({ error: "Expo delivery is not configured" }, { status: 503 });
   const db = createAdminServerSupabaseClient();
@@ -65,6 +65,8 @@ export async function POST(request: Request) {
         sends.map((item) => ({
           to: item.device_token,
           channelId: "workspace",
+          priority: "high",
+          sound: "default",
           title: "FieldTrack",
           body: "Open your workspace inbox for a trip update.",
           data: { kind: "fieldtrack-workspace", eventId: item.event_id },
