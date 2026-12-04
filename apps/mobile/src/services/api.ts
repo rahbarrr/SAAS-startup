@@ -52,13 +52,22 @@ export interface RawTripDetailResponse {
   }>;
 }
 
-interface RawStoreRecord {
+export interface RawStoreRecord {
   id: string;
   name: string;
   addressLine1: string;
   city: string;
+  region?: string;
+  active?: boolean;
   latitude: number | null;
   longitude: number | null;
+}
+
+export interface MobileTeamMember {
+  id: string;
+  userId: string;
+  role: MobileOrganizationMembership["role"];
+  status: MobileOrganizationMembership["status"];
 }
 
 export interface MobileVisitSummary {
@@ -451,6 +460,18 @@ export class FieldTrackMobileApiClient {
       items: result.data,
       nextCursor: result.meta?.pagination?.nextCursor ?? null,
     };
+  }
+
+  async listTeamPage(cursor?: string, signal?: AbortSignal) {
+    const query = new URLSearchParams({ limit: "30" });
+    if (cursor) query.set("cursor", cursor);
+    const { data, meta } = await this.requestEnvelope<MobileTeamMember[]>(
+      `members?${query}`,
+      undefined,
+      "GET",
+      signal
+    );
+    return { items: data, nextCursor: meta?.pagination?.nextCursor ?? null };
   }
 
   saveTripDraft(

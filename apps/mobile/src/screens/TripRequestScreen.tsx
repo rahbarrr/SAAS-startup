@@ -1,3 +1,4 @@
+import { WorkspaceHeader } from "../components/WorkspaceHeader";
 import { formatTripDates } from "../services/formatting";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -49,6 +50,7 @@ export function TripRequestScreen({
     startDate: "",
     endDate: "",
   });
+  const [pickingStops, setPickingStops] = useState(false);
   const [stores, setStores] = useState<Store[]>([]);
   const [selectedStoreNames, setSelectedStoreNames] = useState<Record<string, string>>(
     {}
@@ -186,6 +188,15 @@ export function TripRequestScreen({
     );
     setEditing(true);
   }
+  useEffect(() => {
+    if (!pickingStops) return;
+    const back = BackHandler.addEventListener("hardwareBackPress", () => {
+      setPickingStops(false);
+      return true;
+    });
+    return () => back.remove();
+  }, [pickingStops]);
+
   return (
     <KeyboardAvoidingView
       style={styles.container}
@@ -199,7 +210,7 @@ export function TripRequestScreen({
         maxToRenderPerBatch={8}
         windowSize={7}
         data={
-          (!tripId || editing) && storeSearch.trim() === search
+          pickingStops && storeSearch.trim() === search
             ? stores.filter((store) => !stops.includes(store.id))
             : []
         }
@@ -221,7 +232,48 @@ export function TripRequestScreen({
             }}
           />
         )}
-        ListHeaderComponent={
+        ListHeaderComponent={pickingStops ? (
+          <View style={styles.group}>
+                  <WorkspaceHeader title="Select stops" context={stops.length + " selected"} onBack={() => setPickingStops(false)} backLabel="Back to trip form" />
+                  <TextInput
+                    accessibilityLabel="Search stores"
+                    placeholder="Store name, city or region"
+                    placeholderTextColor={theme.colors.textMuted}
+                    style={styles.input}
+                    value={storeSearch}
+                    onChangeText={setStoreSearch}
+                    maxLength={120}
+                    autoCorrect={false}
+                    returnKeyType="search"
+                  />
+                  {stops.map((id, index) => {
+                    const name =
+                      selectedStoreNames[id] ??
+                      stores.find((store) => store.id === id)?.name;
+                    return (
+                      <VisitAction
+                        key={id}
+                        title={`Remove stop ${index + 1}${name ? ` · ${name}` : ""}`}
+                        disabled={busy}
+                        onPress={() => {
+                          setStops((current) => current.filter((stop) => stop !== id));
+                          setSelectedStoreNames(
+                            ({ [id]: _removed, ...remaining }) => remaining
+                          );
+                        }}
+                      />
+                    );
+                  })}
+                  {storeSearch.trim() === search &&
+                    !loadingStores &&
+                    !storeError &&
+                    stores.length === 0 && (
+                      <Text style={styles.label}>
+                        {search ? "No matching stores." : "No stores available."}
+                      </Text>
+                    )}
+          </View>
+        ) : (
           <View style={styles.group}>
             <VisitAction title="Back to trips" onPress={goBack} disabled={backDisabled} />
             <VisitAction
@@ -366,61 +418,28 @@ export function TripRequestScreen({
                       )}
                     </View>
                   ))}
-                  <Text style={styles.label}>Select stores in visit order</Text>
-                  <TextInput
-                    accessibilityLabel="Search stores"
-                    placeholder="Store name, city or region"
-                    placeholderTextColor={theme.colors.textMuted}
-                    style={styles.input}
-                    value={storeSearch}
-                    onChangeText={setStoreSearch}
-                    maxLength={120}
-                    autoCorrect={false}
-                    returnKeyType="search"
+                  <VisitAction
+                    title={stops.length ? "Select stops · " + stops.length + " selected" : "Select stops"}
+                    onPress={() => setPickingStops(true)}
+                    disabled={busy}
                   />
-                  {stops.map((id, index) => {
-                    const name =
-                      selectedStoreNames[id] ??
-                      stores.find((store) => store.id === id)?.name;
-                    return (
-                      <VisitAction
-                        key={id}
-                        title={`Remove stop ${index + 1}${name ? ` · ${name}` : ""}`}
-                        disabled={busy}
-                        onPress={() => {
-                          setStops((current) => current.filter((stop) => stop !== id));
-                          setSelectedStoreNames(
-                            ({ [id]: _removed, ...remaining }) => remaining
-                          );
-                        }}
-                      />
-                    );
-                  })}
-                  {storeSearch.trim() === search &&
-                    !loadingStores &&
-                    !storeError &&
-                    stores.length === 0 && (
-                      <Text style={styles.label}>
-                        {search ? "No matching stores." : "No stores available."}
-                      </Text>
-                    )}
                 </>
               )
             )}
           </View>
-        }
+        )}
         ListFooterComponent={
           !tripId || editing ? (
             <View style={styles.group}>
-              {storeError && (
+              {pickingStops && storeError && (
                 <Text accessibilityRole="alert" style={styles.error}>
                   {storeError}
                 </Text>
               )}
-              {loadingStores ||
+              {pickingStops && (loadingStores ||
               storeSearch.trim() !== search ||
               storeError ||
-              storeCursor ? (
+              storeCursor) ? (
                 <VisitAction
                   title={
                     loadingStores || storeSearch.trim() !== search
@@ -440,7 +459,8 @@ export function TripRequestScreen({
                   }}
                 />
               ) : null}
-              {!tripId && !detail && (
+              {pickingStops && <VisitAction title="Done" primary onPress={() => setPickingStops(false)} />}
+              {!pickingStops && !tripId && !detail && (
                 <>
                   <VisitAction
                     title="Save unfinished draft on device"
@@ -461,7 +481,7 @@ export function TripRequestScreen({
                   )}
                 </>
               )}
-              <VisitAction
+              {!pickingStops && <VisitAction
                 primary
                 title="Save trip draft"
                 disabled={busy || !fields.title.trim() || stops.length === 0}
@@ -502,7 +522,7 @@ export function TripRequestScreen({
                     }
                   }, false);
                 }}
-              />
+              />}
             </View>
           ) : undefined
         }

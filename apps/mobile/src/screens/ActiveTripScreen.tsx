@@ -20,6 +20,8 @@ import {
   Alert,
   AppState,
   KeyboardAvoidingView,
+  Modal,
+  ScrollView,
   Platform,
   FlatList,
   StyleSheet,
@@ -94,6 +96,7 @@ export function ActiveTripScreen({
     tripId: string;
     event: MobileJourneyMilestone;
   } | null>(null);
+  const [routeOpen, setRouteOpen] = useState(false);
   const [journeyBusy, setJourneyBusy] = useState(false);
   const [journeyError, setJourneyError] = useState<string | null>(null);
   const milestones = [...(trip.journeyMilestones ?? [])];
@@ -800,6 +803,7 @@ export function ActiveTripScreen({
         title={activeVisitId ? (visitStore?.storeName ?? "Store visit") : trip.title}
         context={activeVisitId ? "Store visit" : "Trip details"}
         onBack={onBackToTrips}
+        action={activeVisitId ? undefined : { icon: "trips", label: "Open route map", onPress: () => setRouteOpen(true) }}
       />
 
       {/* Stops List */}
@@ -990,7 +994,19 @@ export function ActiveTripScreen({
                       styles.manualCheckoutBtn,
                       !canCheckout && styles.disabledAction,
                     ]}
-                    onPress={handleManualCheckOut}
+                    onPress={() =>
+                      Alert.alert(
+                        "Finish visit",
+                        visitStore?.storeName ?? "Complete this store visit?",
+                        [
+                          { text: "Keep working", style: "cancel" },
+                          {
+                            text: "Confirm completion",
+                            onPress: () => void handleManualCheckOut(),
+                          },
+                        ]
+                      )
+                    }
                     disabled={!canCheckout}
                   >
                     <Text style={styles.manualBtnText}>
@@ -1123,10 +1139,34 @@ export function ActiveTripScreen({
                 onRevokeConsent={handleRevokeConsent}
               />
             )}
-            <TripMap stops={trip.stops} origin={trip.origin} />
+
           </>
         }
       />
+
+      {routeOpen && (
+        <Modal onRequestClose={() => setRouteOpen(false)} animationType="none">
+          <ScrollView contentContainerStyle={styles.stopsList} style={{ backgroundColor: theme.colors.canvasBg }}>
+            <WorkspaceHeader
+              title="Route overview"
+              context={trip.title + " · " + trip.stops.length + " stops"}
+              onBack={() => setRouteOpen(false)}
+              backLabel="Back to itinerary"
+            />
+            <TripMap stops={trip.stops} origin={trip.origin} />
+            {trip.stops.map((stop) => (
+              <VisitAction
+                key={stop.id}
+                title={stop.sequenceNumber + ". " + stop.storeName}
+                disabled={!hasStoreCoordinates(stop)}
+                onPress={() => {
+                  if (hasStoreCoordinates(stop)) void openStoreDirections(stop).catch(() => Alert.alert("Could not open directions"));
+                }}
+              />
+            ))}
+          </ScrollView>
+        </Modal>
+      )}
 
       {/* GPS Check-In Modal */}
       <CheckInModal

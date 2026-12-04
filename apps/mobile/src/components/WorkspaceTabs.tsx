@@ -1,17 +1,27 @@
 import { memo } from "react";
-import { Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { NativeIcon, type NativeIconName } from "./NativeIcon";
 import { createThemedStyles } from "../theme";
 import type { MobileOrganizationMembership } from "../types";
 
 export type WorkspaceTab =
-  "Home" | "Trips" | "Check In" | "Activity" | "Profile" | "Approvals";
+  | "Home"
+  | "Trips"
+  | "Check In"
+  | "Activity"
+  | "Sync"
+  | "Profile"
+  | "Approvals"
+  | "Stores"
+  | "Team"
+  | "Reports"
+  | "Notifications";
 
 type Destination = { screen: WorkspaceTab; label: string; icon: NativeIconName };
 const trips: Destination = { screen: "Trips", label: "Trips", icon: "trips" };
 const visits: Destination = { screen: "Check In", label: "Visits", icon: "visits" };
-const more: Destination = { screen: "Profile", label: "More", icon: "settings" };
-
+const team: Destination = { screen: "Team", label: "Team", icon: "profile" };
+const overview: Destination = { screen: "Home", label: "Overview", icon: "overview" };
 export const WorkspaceTabs = memo(function WorkspaceTabs({
   selected,
   role,
@@ -24,23 +34,34 @@ export const WorkspaceTabs = memo(function WorkspaceTabs({
   onSelect: (tab: WorkspaceTab) => void;
 }) {
   const { styles, theme } = useStyles();
-  const { width, fontScale } = useWindowDimensions();
-  const manages = role === "manager" || role === "admin";
-  const destinations: Destination[] = manages
-    ? [
-        { screen: "Home", label: "Overview", icon: "overview" },
-        { screen: "Approvals", label: "Approvals", icon: "check" },
-        trips,
-        visits,
-        more,
-      ]
-    : [{ screen: "Home", label: "Today", icon: "home" }, trips, visits, more];
+
+  const destinations: Destination[] =
+    role === "admin"
+      ? [
+          overview,
+          { screen: "Reports", label: "Reports", icon: "overview" },
+          team,
+          { screen: "Profile", label: "Settings", icon: "settings" },
+        ]
+      : role === "manager"
+        ? [
+            overview,
+            { screen: "Approvals", label: "Approvals", icon: "check" },
+            trips,
+            team,
+          ]
+        : [
+            { screen: "Home", label: "Today", icon: "home" },
+            trips,
+            { ...visits, screen: "Activity" },
+            { screen: "Stores", label: "Stores", icon: "store" },
+          ];
 
   return (
     <View style={[styles.bar, rail && styles.rail]} accessibilityRole="tablist">
       {destinations.map(({ screen, label, icon }) => {
         const active =
-          screen === selected || (screen === "Profile" && selected === "Activity");
+          screen === selected || (screen === "Activity" && selected === "Check In");
         return (
           <Pressable
             key={screen}
@@ -48,7 +69,6 @@ export const WorkspaceTabs = memo(function WorkspaceTabs({
             accessibilityLabel={label}
             accessibilityState={{ selected: active }}
             onPress={() => onSelect(screen)}
-            android_ripple={{ color: theme.colors.primarySoft }}
             style={({ pressed }) => [
               styles.tab,
               rail && styles.railTab,
@@ -62,9 +82,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs({
                 size={20}
               />
             </View>
-            {(rail || width / fontScale >= 260) && (
-              <Text style={[styles.label, active && styles.selectedLabel]}>{label}</Text>
-            )}
+            {<Text style={[styles.label, active && styles.selectedLabel]}>{label}</Text>}
           </Pressable>
         );
       })}
@@ -110,7 +128,7 @@ const useStyles = createThemedStyles((theme) =>
       alignItems: "center",
     },
     selected: { backgroundColor: theme.colors.primarySoft },
-    pressed: { opacity: 0.8 },
+    pressed: { backgroundColor: theme.colors.primarySoft },
     label: {
       color: theme.colors.textSecondary,
       fontWeight: "600",

@@ -6,11 +6,13 @@ export function WorkspaceHeader({
   title,
   context,
   onBack,
+  backLabel = "Back to trips",
   action,
 }: {
   title: string;
   context?: string;
   onBack?: () => void;
+  backLabel?: string;
   action?: { icon: NativeIconName; label: string; onPress: () => void };
 }) {
   const { styles, theme } = useStyles();
@@ -19,7 +21,7 @@ export function WorkspaceHeader({
       {onBack && (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Back to trips"
+          accessibilityLabel={backLabel}
           onPress={onBack}
           android_ripple={{ color: theme.colors.primarySoft, borderless: true }}
           style={styles.action}
@@ -54,8 +56,8 @@ const useStyles = createThemedStyles((theme) =>
       flexDirection: "row",
       alignItems: "center",
       gap: 8,
-      minHeight: 64,
-      paddingVertical: 8,
+      minHeight: 56,
+      paddingVertical: 4,
     },
     titles: { flex: 1, minWidth: 0, gap: 2 },
     context: {

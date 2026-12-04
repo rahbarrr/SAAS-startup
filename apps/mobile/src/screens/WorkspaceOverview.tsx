@@ -1,6 +1,14 @@
+import {
+  readHistory,
+  readWorkspaceSnapshot,
+  saveWorkspaceSnapshot,
+  saveHistory,
+  type DirectoryScope,
+} from "../services/storeDirectoryCache";
+import { MobileRequestError } from "../services/api";
 import { formatTimestamp } from "../services/formatting";
 import { OperationsReport } from "../components/OperationsReport";
-import { RouteProgress } from "../components/RouteProgress";
+
 import { VisitAction } from "../components/VisitAction";
 import { openStoreDirections, hasStoreCoordinates } from "../services/directions";
 import { WorkspaceHeader } from "../components/WorkspaceHeader";
@@ -33,13 +41,14 @@ import {
   listVisitOperations,
   outboxScope,
   subscribeToVisitOutbox,
+  syncVisitOperations,
 } from "../services/visitOutbox";
-import { createThemedStyles } from "../theme";
+import { ThemeSettings, createThemedStyles } from "../theme";
 import type { MobileAuthSession, MobileTrip, MobileTripSummary } from "../types";
 
 export function WorkspaceOverview({
   tab,
-  inboxFirst,
+  cacheScope,
   session,
   trip,
   onSelectTrip,
@@ -50,9 +59,11 @@ export function WorkspaceOverview({
   onSignOut,
   onResumeTrip,
   onNotifications,
+  onReports,
+  onTeam,
 }: {
-  tab: Exclude<WorkspaceTab, "Trips" | "Approvals">;
-  inboxFirst: boolean;
+  cacheScope: DirectoryScope | null;
+  tab: Exclude<WorkspaceTab, "Trips" | "Approvals" | "Stores" | "Team">;
   session: MobileAuthSession;
   trip: MobileTrip | null;
   onSelectTrip: (
@@ -67,10 +78,13 @@ export function WorkspaceOverview({
   onSignOut: () => void;
   onResumeTrip: (checkInStopId?: string) => void;
   onNotifications: () => void;
+  onReports: () => void;
+  onTeam: () => void;
 }) {
   const { styles, theme } = useStyles();
   const { width, fontScale } = useWindowDimensions();
   const compactNumbers = width / fontScale < 265;
+  const appearance = React.useContext(ThemeSettings);
   const lock = useDeviceLock();
   const [pushStatus, setPushStatus] = useState("");
   const [arrivals, setArrivals] = useState<boolean | null>(null);
@@ -126,6 +140,7 @@ export function WorkspaceOverview({
   const canManage = membership?.role === "manager" || isAdmin;
   const [todayItinerary, setTodayItinerary] = useState<MobileTrip | null>(null);
   const [loadingMetrics, setLoadingMetrics] = useState(tab === "Home" && canManage);
+  const [cachedMetrics, setCachedMetrics] = useState(false);
   const [metrics, setMetrics] = useState<MobileDashboardMetrics | null>(null);
   const [onlyUnread, setOnlyUnread] = useState(true);
   const [inboxLimit, setInboxLimit] = useState(5);
@@ -134,7 +149,9 @@ export function WorkspaceOverview({
   const [loadingInbox, setLoadingInbox] = useState(true);
   const [markingRead, setMarkingRead] = useState(false);
   const [notificationsError, setNotificationsError] = useState<string | null>(null);
+  const [cachedInbox, setCachedInbox] = useState(false);
   const [notifications, setNotifications] = useState<MobileNotification[] | null>(null);
+  const [cachedHistory, setCachedHistory] = useState(false);
   const [visits, setVisits] = useState<MobileVisitSummary[]>([]);
   const [evidenceVisitId, setEvidenceVisitId] = useState<string | null>(null);
   const [visitCursor, setVisitCursor] = useState<string | null>(null);
@@ -145,6 +162,7 @@ export function WorkspaceOverview({
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(tab !== "Profile");
   const [queued, setQueued] = useState<{ count: number; blocked: boolean } | null>(null);
+  const [syncBusy, setSyncBusy] = useState(false);
   const [revision, setRevision] = useState(0);
   const createClient = useCallback(
     () =>
@@ -180,7 +198,19 @@ export function WorkspaceOverview({
     async function load() {
       try {
         if (tab === "Activity") {
+          if (cacheScope) {
+            const cached = await readHistory(cacheScope).catch(() => null);
+            if (!current) return;
+            if (cached) {
+              setVisits(cached.items);
+              setCachedHistory(true);
+            }
+          }
           const page = await client.listVisitsPage(session.user.id);
+          if (current) {
+            setCachedHistory(false);
+            if (cacheScope) void saveHistory(cacheScope, page).catch(() => {});
+          }
           if (current) {
             setVisits(page.items);
             setVisitCursor(page.nextCursor);
@@ -207,6 +237,16 @@ export function WorkspaceOverview({
           }
         }
       } catch (cause) {
+        if (
+          current &&
+          tab === "Activity" &&
+          cause instanceof MobileRequestError &&
+          [401, 403].includes(cause.status)
+        ) {
+          setVisits([]);
+          setCachedHistory(false);
+          if (cacheScope) void saveHistory(cacheScope, null).catch(() => {});
+        }
         if (current)
           setError(cause instanceof Error ? cause.message : "Could not load workspace.");
       } finally {
@@ -215,17 +255,30 @@ export function WorkspaceOverview({
     }
     if (tab === "Home" && canManage) {
       setLoadingMetrics(true);
-      void client
-        .getDashboardMetrics()
-        .then((summary) => {
-          if (current) setMetrics(summary);
-        })
-        .catch(() => {
-          if (current) setMetrics(null);
-        })
-        .finally(() => {
+      const resource = isAdmin ? "dashboard:admin" : "dashboard:manager";
+      void (async () => {
+        try {
+          const saved = cacheScope && await readWorkspaceSnapshot<MobileDashboardMetrics>(cacheScope, resource).catch(() => null);
+          if (!current) return;
+          if (saved) {
+            setMetrics(saved);
+            setCachedMetrics(true);
+          }
+          const fresh = await client.getDashboardMetrics();
+          if (!current) return;
+          setMetrics(fresh);
+          setCachedMetrics(false);
+          if (cacheScope) void saveWorkspaceSnapshot(cacheScope, resource, fresh).catch(() => {});
+        } catch (cause) {
+          if (current && cause instanceof MobileRequestError && [401, 403].includes(cause.status)) {
+            setMetrics(null);
+            setCachedMetrics(false);
+            if (cacheScope) void saveWorkspaceSnapshot(cacheScope, resource, null).catch(() => {});
+          }
+        } finally {
           if (current) setLoadingMetrics(false);
-        });
+        }
+      })();
     }
     void load();
     return () => {
@@ -233,7 +286,9 @@ export function WorkspaceOverview({
       pageRequest.current = null;
     };
   }, [
+    cacheScope,
     canManage,
+    isAdmin,
     client,
     needsOwnTrips,
     revision,
@@ -243,28 +298,48 @@ export function WorkspaceOverview({
   ]);
 
   useEffect(() => {
-    if (tab !== "Home" || !session.activeOrgId) return;
+    if (tab !== "Notifications" || !session.activeOrgId) return;
     let current = true;
     setLoadingInbox(true);
     setNotificationsError(null);
-    void createClient()
-      .listNotifications({ onlyUnread, limit: inboxLimit })
-      .then((result) => {
+    const resource = onlyUnread ? "inbox:unread" : "inbox:all";
+    type Inbox = Awaited<ReturnType<FieldTrackMobileApiClient["listNotifications"]>>;
+    const apply = (result: Inbox) => {
+      setNotifications(result.items);
+      setInboxTotal(onlyUnread ? result.unreadCount : result.totalCount);
+    };
+    void (async () => {
+      const saved = cacheScope && await readWorkspaceSnapshot<Inbox>(cacheScope, resource).catch(() => null);
+      if (!current) return;
+      if (saved) {
+        apply(saved);
+        setCachedInbox(true);
+      }
+      try {
+        const fresh = await client.listNotifications({ onlyUnread, limit: inboxLimit });
         if (!current) return;
-        setNotifications(result.items);
-        setInboxTotal(onlyUnread ? result.unreadCount : result.totalCount);
-      })
-      .catch(() => {
-        if (current) setNotificationsError("Could not refresh notifications.");
-      })
-      .finally(() => {
+        apply(fresh);
+        setCachedInbox(false);
+        if (cacheScope) void saveWorkspaceSnapshot(cacheScope, resource, fresh).catch(() => {});
+      } catch (cause) {
+        if (!current) return;
+        if (cause instanceof MobileRequestError && [401, 403].includes(cause.status)) {
+          setNotifications(null);
+          setCachedInbox(false);
+          if (cacheScope)
+            void Promise.all(["inbox:unread", "inbox:all"].map((key) => saveWorkspaceSnapshot(cacheScope, key, null))).catch(() => {});
+        }
+        setNotificationsError("Could not refresh notifications.");
+      } finally {
         if (current) setLoadingInbox(false);
-      });
+      }
+    })();
     return () => {
       current = false;
     };
   }, [
-    createClient,
+    cacheScope,
+    client,
     inboxLimit,
     inboxRevision,
     onlyUnread,
@@ -274,7 +349,10 @@ export function WorkspaceOverview({
   ]);
 
   useEffect(() => {
-    if (!session.activeOrgId || (tab !== "Activity" && (tab !== "Home" || canManage)))
+    if (
+      !session.activeOrgId ||
+      (tab !== "Sync" && tab !== "Activity" && (tab !== "Home" || canManage))
+    )
       return;
     let current = true;
     let generation = 0;
@@ -378,15 +456,17 @@ export function WorkspaceOverview({
         title={
           tab === "Home"
             ? isAdmin
-              ? "Organization overview"
+              ? "Operations overview"
               : canManage
-                ? "Operations overview"
-                : "Today"
+                ? "Team dispatch"
+                : "Field schedule"
             : tab === "Activity"
               ? "Visit history"
               : tab === "Check In"
                 ? "Visits"
-                : "More"
+                : tab === "Profile"
+                  ? "Settings and profile"
+                  : tab
         }
         context={
           tab === "Home" && !canManage
@@ -396,11 +476,6 @@ export function WorkspaceOverview({
                 day: "numeric",
               }).format(new Date())
             : membership?.organization.name
-        }
-        action={
-          tab === "Home"
-            ? { icon: "bell", label: "Open notifications", onPress: onNotifications }
-            : undefined
         }
       />
       {error && (
@@ -431,6 +506,39 @@ export function WorkspaceOverview({
     </View>
   );
 
+  if (tab === "Sync")
+    return (
+      <ScrollView contentContainerStyle={styles.content}>
+        {heading}
+        <Text accessibilityLiveRegion="polite" style={styles.tripTitle}>
+          {queued === null
+            ? "Queue status unavailable"
+            : queued.blocked
+              ? "Action needs attention"
+              : queued.count
+                ? "Waiting to upload"
+                : "All visit actions synced"}
+        </Text>
+        <Text style={styles.text}>
+          {queued
+            ? queued.count + " pending actions on this device."
+            : "Open this screen again to reload the local queue."}
+        </Text>
+        {!!queued?.count && (
+          <Action
+            text={syncBusy ? "Checking queue…" : "Sync pending actions"}
+            disabled={syncBusy}
+            onPress={() => {
+              setSyncBusy(true);
+              void syncVisitOperations(outboxScope(client, session.user.id), client)
+                .catch(() => setError("Could not synchronize this queue."))
+                .finally(() => setSyncBusy(false));
+            }}
+          />
+        )}
+        {queued?.blocked && <Action text="Open trips" onPress={onTrips} />}
+      </ScrollView>
+    );
   if (tab === "Activity") {
     return (
       <FlatList
@@ -447,6 +555,11 @@ export function WorkspaceOverview({
           <>
             {heading}
             {queueNotice}
+            {cachedHistory && (
+              <Text accessibilityLiveRegion="polite" style={styles.text}>
+                Showing saved visit history
+              </Text>
+            )}
           </>
         }
         ListFooterComponent={
@@ -499,17 +612,16 @@ export function WorkspaceOverview({
     );
   }
 
-  const inbox = tab === "Home" && (
+  const inbox = tab === "Notifications" && (
     <View style={styles.section}>
-      <Text accessibilityRole="header" style={styles.title}>
-        Notifications
-      </Text>
+      {cachedInbox && <Text style={styles.text}>Showing last saved notifications</Text>}
       <Action
         light
         text={onlyUnread ? "Show notification history" : "Show unread only"}
         disabled={markingRead}
         onPress={() => {
           setNotifications(null);
+          setCachedInbox(false);
           setInboxTotal(0);
           setInboxLimit(5);
           setOnlyUnread(!onlyUnread);
@@ -560,7 +672,14 @@ export function WorkspaceOverview({
                   setMarkingRead(true);
                   void createClient()
                     .markNotificationRead(item.auditEventId)
-                    .then(() => setInboxRevision((value) => value + 1))
+                    .then(async () => {
+                      if (cacheScope)
+                        await Promise.all(["inbox:unread", "inbox:all"].map((key) => saveWorkspaceSnapshot(cacheScope, key, null))).catch(() => {});
+                      setNotifications((current) => current?.flatMap((entry) =>
+                        entry.auditEventId !== item.auditEventId ? [entry] : onlyUnread ? [] : [{ ...entry, isRead: true }]
+                      ) ?? null);
+                      setInboxRevision((value) => value + 1);
+                    })
                     .catch(() =>
                       setNotificationsError(
                         "Could not mark notification as read. Try again."
@@ -596,14 +715,35 @@ export function WorkspaceOverview({
       contentContainerStyle={styles.content}
       refreshControl={
         tab === "Profile" ? undefined : (
-          <RefreshControl refreshing={loading} onRefresh={refresh} />
+          <RefreshControl
+            refreshing={tab === "Notifications" ? loadingInbox : loading}
+            onRefresh={refresh}
+          />
         )
       }
     >
       {heading}
-      {inboxFirst && inbox}
-      {tab === "Profile" ? (
+      {tab === "Notifications" ? (
+        inbox
+      ) : tab === "Reports" ? (
+        <OperationsReport cacheScope={cacheScope} client={client} revision={revision} admin={isAdmin} />
+      ) : tab === "Profile" ? (
         <>
+          <View style={styles.section}>
+            <Text accessibilityRole="header" style={styles.title}>
+              Appearance
+            </Text>
+            <View accessibilityRole="radiogroup" style={styles.notificationActions}>
+              {(["system", "light", "dark"] as const).map((mode) => (
+                <VisitAction
+                  key={mode}
+                  title={mode[0]!.toUpperCase() + mode.slice(1)}
+                  checked={appearance.preference === mode}
+                  onPress={() => appearance.select(mode)}
+                />
+              ))}
+            </View>
+          </View>
           <View style={styles.card}>
             <Text accessibilityRole="header" style={styles.title}>
               Workspace
@@ -743,44 +883,54 @@ export function WorkspaceOverview({
         <>
           {(tab !== "Home" || !canManage) && (
             <>
-              <View style={styles.card}>
-                <Text style={styles.text}>
-                  {tab === "Check In"
-                    ? "Visit itinerary"
-                    : (itinerary?.status ?? today?.status) === "in_progress"
-                      ? "Active trip"
-                      : "Today’s route"}
-                </Text>
-                <View style={styles.tripSummary}>
-                  <View style={styles.stopDescription}>
-                    <Text accessibilityRole="header" style={styles.tripTitle}>
-                      {itinerary?.title ??
-                        today?.title ??
-                        (loading
-                          ? "Finding your trip…"
-                          : error
-                            ? "Trip unavailable"
-                            : "No trip scheduled")}
-                    </Text>
-                    {stopCount > 0 && (
-                      <Text
-                        accessibilityRole="progressbar"
-                        accessibilityLabel="Stops visited"
-                        accessibilityValue={{
-                          min: 0,
-                          max: stopCount,
-                          now: visitedStopCount,
+              <View style={styles.section}>
+                {stopCount > 0 ? (
+                  <>
+                    <View style={styles.metrics}>
+                      {[
+                        [visitedStopCount + "/" + stopCount, "Stops visited"],
+                        [
+                          itinerary?.stops.filter((s) => s.status === "planned").length,
+                          "Remaining",
+                        ],
+                        [queued?.count ?? "—", "Pending sync"],
+                      ].map(([value, label]) => (
+                        <View style={styles.kpi} key={label}>
+                          <Text style={styles.metricValue}>{value}</Text>
+                          <Text style={styles.text}>{label}</Text>
+                        </View>
+                      ))}
+                    </View>
+                    <View
+                      accessible
+                      accessibilityRole="progressbar"
+                      accessibilityLabel="Stops visited"
+                      accessibilityValue={{
+                        min: 0,
+                        max: stopCount,
+                        now: visitedStopCount,
+                      }}
+                      style={styles.track}
+                    >
+                      <View
+                        style={{
+                          width: `${(100 * visitedStopCount) / stopCount}%`,
+                          height: 4,
+                          backgroundColor: theme.colors.link,
                         }}
-                        style={styles.text}
-                      >
-                        {visitedStopCount} of {stopCount} stops visited
-                      </Text>
-                    )}
-                  </View>
-                  {stopCount > 0 && (
-                    <RouteProgress visited={visitedStopCount} total={stopCount} />
-                  )}
-                </View>
+                      />
+                    </View>
+                  </>
+                ) : (
+                  <Text style={styles.tripTitle}>
+                    {today?.title ??
+                      (loading
+                        ? "Finding your trip…"
+                        : error
+                          ? "Trip unavailable"
+                          : "No trip scheduled")}
+                  </Text>
+                )}
                 {!nextStop && (
                   <Action
                     text={
@@ -798,21 +948,20 @@ export function WorkspaceOverview({
               </View>
               {nextStop && (
                 <View style={[styles.card, styles.nextCard]}>
-                  <Text style={styles.nextLabel}>
+                  <Text style={styles.focusLabel}>
                     Next visit · Stop {nextStop.sequenceNumber}
                   </Text>
-                  <Text accessibilityRole="header" style={styles.tripTitle}>
+                  <Text accessibilityRole="header" style={styles.focusTitle}>
                     {nextStop.storeName}
                   </Text>
-                  <Text style={styles.text}>
+                  <Text style={styles.focusText}>
                     {[nextStop.addressLine1, nextStop.city].filter(Boolean).join(", ")}
                   </Text>
-                  {schedule && <Text style={styles.text}>{schedule}</Text>}
+                  {schedule && <Text style={styles.focusText}>{schedule}</Text>}
                   <View style={styles.notificationActions}>
                     {hasStoreCoordinates(nextStop) && (
                       <Action
                         text="Directions"
-                        light
                         onPress={() => {
                           void openStoreDirections(nextStop).catch(() =>
                             setError("Could not open directions.")
@@ -839,7 +988,7 @@ export function WorkspaceOverview({
           {tab === "Home" && !canManage && itinerary && itinerary.stops.length > 0 && (
             <View style={styles.section}>
               <Text accessibilityRole="header" style={styles.title}>
-                Today's stores
+                Route sequence
               </Text>
               <View style={styles.storeList}>
                 {itinerary.stops.map((stop) => (
@@ -886,62 +1035,63 @@ export function WorkspaceOverview({
 
           {tab === "Home" && canManage && (
             <View style={styles.section}>
-              <Text accessibilityRole="header" style={styles.title}>
-                {isAdmin ? "Organization activity" : "Team work queue"}
-              </Text>
+              {cachedMetrics && <Text style={styles.text}>Showing last saved metrics</Text>}
               {metrics ? (
                 <View style={[styles.metrics, compactNumbers && styles.metricsList]}>
                   {(isAdmin
                     ? [
+                        ["Live routes", metrics.tripsByStatus?.in_progress ?? "—"],
                         ["Completed visits", metrics.completedVisits],
-                        ["Active trips", metrics.tripsByStatus?.in_progress ?? "—"],
-                        ["Exceptions", metrics.exceptionsRequiringAttention],
                         ["Awaiting approval", metrics.tripsAwaitingApproval],
                       ]
                     : [
-                        ["Awaiting approval", metrics.tripsAwaitingApproval],
+                        ["On route", metrics.tripsByStatus?.in_progress ?? "—"],
                         ["Exceptions", metrics.exceptionsRequiringAttention],
-                        ["Pending visits", metrics.pendingVisits],
-                        ["Completed visits", metrics.completedVisits],
+                        ["To review", metrics.tripsAwaitingApproval],
                       ]
                   ).map(([label, value]) => (
-                    <View
-                      key={label}
-                      style={[
-                        styles.card,
-                        styles.metric,
-                        compactNumbers && styles.metricRow,
-                      ]}
-                    >
+                    <View key={label} style={styles.kpi}>
                       <Text style={styles.metricValue}>{value}</Text>
-                      <Text style={[styles.text, compactNumbers && styles.metricLabel]}>
-                        {label}
-                      </Text>
+                      <Text style={styles.text}>{label}</Text>
                     </View>
                   ))}
                 </View>
               ) : loadingMetrics ? (
-                <ActivityIndicator
-                  accessibilityLabel="Loading operations"
-                  color={theme.colors.primary}
-                />
+                <View accessibilityLabel="Loading operations" style={[styles.metrics, compactNumbers && styles.metricsList]}>
+                  {[0, 1, 2].map((item) => <View key={item} style={styles.kpiPlaceholder} />)}
+                </View>
               ) : (
-                <Text style={styles.text}>
-                  Team metrics unavailable. Pull to refresh.
-                </Text>
+                <Text style={styles.text}>Team metrics unavailable. Pull to refresh.</Text>
               )}
-              <Action text="Review approvals" onPress={onApprovals} full />
-              <Action
-                text={isAdmin ? "Workspace trips" : "Team trips"}
-                onPress={onTrips}
-                light
-                full
-              />
-              <OperationsReport client={client} revision={revision} admin={isAdmin} />
+              {!isAdmin && metrics && metrics.exceptionsRequiringAttention > 0 && (
+                <View style={styles.dispatchFocus}>
+                  <Text style={styles.focusLabel}>ATTENTION REQUIRED</Text>
+                  <Text style={styles.focusTitle}>
+                    {metrics.exceptionsRequiringAttention} {metrics.exceptionsRequiringAttention === 1 ? "visit exception" : "visit exceptions"}
+                  </Text>
+                  <Action text="Review assignments" onPress={onTrips} light />
+                </View>
+              )}
+              {isAdmin && <OperationsReport cacheScope={cacheScope} client={client} revision={revision} admin />}
+              <Text accessibilityRole="header" style={styles.title}>{isAdmin ? "Workspace activity" : "Decision queue"}</Text>
+              {(isAdmin ? [
+                { icon: "overview", label: "Territory performance", detail: "Compare weekly visit totals", open: onReports },
+                { icon: "profile", label: "Team directory", detail: "Review organization coverage", open: onTeam },
+              ] as const : [
+                { icon: "visits", label: "Review approvals", detail: "Requests awaiting a decision", open: onApprovals },
+                { icon: "profile", label: "Team coverage", detail: "View team members and assignments", open: onTeam },
+              ] as const).map((row) => (
+                <Pressable key={row.label} accessibilityRole="button" style={styles.dispatchRow} onPress={row.open}>
+                  <NativeIcon name={row.icon} color={theme.colors.link} />
+                  <View style={styles.stopDescription}>
+                    <Text style={styles.storeName}>{row.label}</Text>
+                    <Text style={styles.text}>{row.detail}</Text>
+                  </View>
+                  <NativeIcon name="next" color={theme.colors.link} />
+                </Pressable>
+              ))}
             </View>
           )}
-
-          {!inboxFirst && inbox}
         </>
       )}
     </ScrollView>
@@ -1085,6 +1235,13 @@ const useStyles = createThemedStyles((theme) =>
     },
     header: { gap: 4, paddingVertical: 8 },
     section: { gap: 8 },
+    kpiPlaceholder: { flex: 1, minHeight: 45, borderRadius: 8, backgroundColor: theme.colors.primarySoft },
+    dispatchFocus: { padding: 16, gap: 8, borderRadius: 12, backgroundColor: theme.colors.obsidianHero, alignItems: "flex-start" },
+    dispatchRow: {
+      minHeight: 54, flexDirection: "row", alignItems: "center", gap: 12,
+      borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: theme.colors.borderSubtle,
+      paddingVertical: 6,
+    },
     notificationRow: {
       gap: 5,
       paddingVertical: 10,
@@ -1094,8 +1251,21 @@ const useStyles = createThemedStyles((theme) =>
     notificationUnread: { color: theme.colors.link, fontWeight: "600" },
     notificationActions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
     tripSummary: { flexDirection: "row", alignItems: "center", gap: theme.space.md },
+    kpi: {
+      flex: 1,
+      minWidth: 78,
+      paddingLeft: 8,
+      borderLeftWidth: 1,
+      borderLeftColor: theme.colors.borderSubtle,
+    },
+    track: { height: 4, backgroundColor: theme.colors.borderSubtle },
+    focusTitle: { color: "#FFFFFF", fontWeight: "700", fontSize: 21 },
+    focusLabel: { color: "#C6E4ED", fontWeight: "700", fontSize: 13 },
+    focusText: { color: "#E0EDF0", fontSize: 15 },
     nextCard: {
-      backgroundColor: theme.colors.primarySoft,
+      borderRadius: 10,
+      padding: 16,
+      backgroundColor: "#073E50",
       borderColor: theme.colors.primarySoft,
     },
     queueNotice: { backgroundColor: theme.colors.warningSoft },
@@ -1160,9 +1330,8 @@ const useStyles = createThemedStyles((theme) =>
     card: {
       backgroundColor: theme.colors.surfaceCard,
       borderColor: theme.colors.borderSubtle,
-      borderWidth: 1,
-      borderRadius: theme.radii.card,
-      padding: 16,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      paddingVertical: 8,
       gap: 8,
     },
   })

@@ -1,8 +1,13 @@
+import {
+  NavigationContainer,
+  NavigationIndependentTree,
+  useNavigationContainerRef,
+} from "@react-navigation/native";
+import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { formatTripDates, formatTripStatus } from "../services/formatting";
 import { WorkspaceHeader } from "../components/WorkspaceHeader";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ActivityIndicator,
   BackHandler,
   Keyboard,
   KeyboardAvoidingView,
@@ -33,6 +38,7 @@ export interface TripSelectorScreenProps {
   onSignOut: () => void;
 }
 
+const TripStack = createNativeStackNavigator<{ List: undefined; Request: undefined }>();
 export function TripSelectorScreen({
   session,
   notificationTripId,
@@ -64,6 +70,11 @@ export function TripSelectorScreen({
     session.activeOrgId ?? session.organizations[0]?.organization.id ?? null;
 
   const [request, setRequest] = useState<{ tripId?: string } | null>(null);
+  const navigation = useNavigationContainerRef<{ List: undefined; Request: undefined }>();
+  useEffect(() => {
+    if ((request || notificationTripId) && navigation.isReady())
+      navigation.navigate("Request");
+  }, [request, notificationTripId, navigation]);
   const role = session.organizations.find(
     (item) => item.organization.id === activeOrgId
   )?.role;
@@ -249,341 +260,354 @@ export function TripSelectorScreen({
     }
   };
 
-  if ((request || notificationTripId) && reviewClient) {
-    return (
-      <TripRequestScreen
-        client={reviewClient}
-        tripId={notificationTripId ?? request?.tripId}
-        userId={session.user.id}
-        canReview={canReview}
-        onClose={() => {
-          setRequest(null);
-          if (notificationTripId) onNotificationTripClosed?.();
-          void loadTrips();
-        }}
-      />
-    );
-  }
-
-  const executableTrips = trips.filter(
-    (item) =>
-      item.ownerUserId === session.user.id &&
-      (item.status === "approved" || item.status === "in_progress")
-  );
-  const nextTrip =
-    executableTrips.find((trip) => trip.status === "in_progress") ?? executableTrips[0];
-
   return (
-    <KeyboardAvoidingView
-      style={styles.container}
-      behavior={Platform.OS === "ios" ? "padding" : "height"}
-    >
-      <FlatList
-        data={trips}
-        initialNumToRender={5}
-        maxToRenderPerBatch={6}
-        windowSize={7}
-        refreshing={isLoading && trips.length > 0}
-        onRefresh={() => void loadTrips()}
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-        ListHeaderComponent={
-          <>
-            <WorkspaceHeader
-              title={reviewing ? "Approvals" : "Trips"}
-              context={
-                reviewing
-                  ? "Submitted trips awaiting a decision"
-                  : canReview
-                    ? "Workspace trips"
-                    : "Assigned fieldwork"
-              }
-            />
-            {!activeOrgId && (
-              <TouchableOpacity
-                accessibilityRole="button"
-                style={styles.signOutBtn}
-                onPress={onSignOut}
+    <NavigationIndependentTree>
+      <NavigationContainer
+        ref={navigation}
+        onReady={() => {
+          if (request || notificationTripId) navigation.navigate("Request");
+        }}
+      >
+        <TripStack.Navigator
+          screenOptions={{
+            headerShown: false,
+            contentStyle: { backgroundColor: theme.colors.canvasBg },
+          }}
+        >
+          <TripStack.Screen name="List">
+            {() => (
+              <KeyboardAvoidingView
+                style={styles.container}
+                behavior={Platform.OS === "ios" ? "padding" : "height"}
               >
-                <Text style={styles.signOutText}>Sign out</Text>
-              </TouchableOpacity>
-            )}
+                <FlatList
+                  data={trips}
+                  initialNumToRender={5}
+                  maxToRenderPerBatch={6}
+                  windowSize={7}
+                  refreshing={isLoading && trips.length > 0}
+                  onRefresh={() => void loadTrips()}
+                  keyboardShouldPersistTaps="handled"
+                  keyboardDismissMode="on-drag"
+                  ListHeaderComponent={
+                    <>
+                      <WorkspaceHeader
+                        title={reviewing ? "Approvals" : "Trips"}
+                        context={
+                          reviewing
+                            ? "Submitted trips awaiting a decision"
+                            : canReview
+                              ? "Workspace trips"
+                              : "Assigned fieldwork"
+                        }
+                      />
+                      {!activeOrgId && (
+                        <TouchableOpacity
+                          accessibilityRole="button"
+                          style={styles.signOutBtn}
+                          onPress={onSignOut}
+                        >
+                          <Text style={styles.signOutText}>Sign out</Text>
+                        </TouchableOpacity>
+                      )}
 
-            {/* Organization Selector */}
-            {session.organizations.length > 0 ? (
-              <View style={styles.orgRow}>
-                <Text style={styles.orgLabel}>Workspace:</Text>
-                <View style={styles.orgPills}>
-                  {session.organizations.map((membership) => {
-                    const isSelected = membership.organization.id === activeOrgId;
+                      {/* Organization Selector */}
+                      {session.organizations.length > 0 ? (
+                        <View style={styles.orgRow}>
+                          <Text style={styles.orgLabel}>Workspace:</Text>
+                          <View style={styles.orgPills}>
+                            {session.organizations.map((membership) => {
+                              const isSelected =
+                                membership.organization.id === activeOrgId;
+                              return (
+                                <TouchableOpacity
+                                  accessibilityRole="button"
+                                  accessibilityState={{ selected: isSelected }}
+                                  key={membership.organization.id}
+                                  style={[
+                                    styles.orgPill,
+                                    isSelected ? styles.orgPillSelected : null,
+                                  ]}
+                                  onPress={() =>
+                                    onSelectOrganization(membership.organization.id)
+                                  }
+                                >
+                                  <Text
+                                    style={[
+                                      styles.orgPillText,
+                                      isSelected ? styles.orgPillTextSelected : null,
+                                    ]}
+                                  >
+                                    {membership.organization.name}
+                                  </Text>
+                                </TouchableOpacity>
+                              );
+                            })}
+                          </View>
+                        </View>
+                      ) : (
+                        <View style={styles.warningBox}>
+                          <Text style={styles.warningText}>
+                            Your account does not belong to an active organization
+                            workspace yet. Create a workspace or accept an invitation
+                            token below, or tap Refresh.
+                          </Text>
+
+                          <View style={styles.onboardingCard}>
+                            <Text style={styles.onboardingTitle}>Create Workspace</Text>
+                            <Text style={styles.onboardingTitle}>Organization name</Text>
+                            <TextInput
+                              accessibilityLabel="Organization name"
+                              style={styles.onboardingInput}
+                              value={orgNameInput}
+                              onChangeText={setOrgNameInput}
+                              placeholder="Organization name"
+                              placeholderTextColor={theme.colors.textMuted}
+                              editable={!isOnboardingSubmitting}
+                            />
+                            <Text style={styles.onboardingTitle}>
+                              Workspace slug (optional)
+                            </Text>
+                            <TextInput
+                              accessibilityLabel="Workspace slug (optional)"
+                              autoCorrect={false}
+                              style={styles.onboardingInput}
+                              value={orgSlugInput}
+                              onChangeText={setOrgSlugInput}
+                              placeholder="Slug (optional, e.g. apex-field-ops)"
+                              placeholderTextColor={theme.colors.textMuted}
+                              autoCapitalize="none"
+                              editable={!isOnboardingSubmitting}
+                            />
+                            <TouchableOpacity
+                              style={styles.onboardingBtn}
+                              onPress={handleCreateWorkspace}
+                              disabled={isOnboardingSubmitting}
+                            >
+                              <Text style={styles.onboardingBtnText}>
+                                {isOnboardingSubmitting ? "Working…" : "Create workspace"}
+                              </Text>
+                            </TouchableOpacity>
+
+                            <Text style={[styles.onboardingTitle, { marginTop: 10 }]}>
+                              Join with an invitation
+                            </Text>
+                            <TextInput
+                              style={styles.onboardingInput}
+                              accessibilityLabel="Invitation token"
+                              autoCorrect={false}
+                              value={inviteTokenInput}
+                              onChangeText={setInviteTokenInput}
+                              placeholder="Paste invitation token"
+                              placeholderTextColor={theme.colors.textMuted}
+                              autoCapitalize="none"
+                              editable={!isOnboardingSubmitting}
+                            />
+                            <TouchableOpacity
+                              style={styles.onboardingSecondaryBtn}
+                              onPress={handleAcceptInviteToken}
+                              disabled={isOnboardingSubmitting}
+                            >
+                              <Text style={styles.onboardingSecondaryBtnText}>
+                                Accept invitation
+                              </Text>
+                            </TouchableOpacity>
+                          </View>
+                        </View>
+                      )}
+
+                      {errorMessage ? (
+                        <View style={styles.errorBox}>
+                          <Text accessibilityRole="alert" style={styles.errorText}>
+                            {errorMessage}
+                          </Text>
+                        </View>
+                      ) : null}
+
+                      <View style={styles.sectionHeader}>
+                        <Text style={styles.sectionTitle}>
+                          {reviewing ? "Approval queue" : "Trip list"}
+                        </Text>
+                        <TouchableOpacity
+                          style={styles.refreshBtn}
+                          onPress={() => void loadTrips()}
+                          disabled={isLoading || isLoadingMore}
+                        >
+                          <Text style={styles.refreshBtnText}>
+                            {isLoading ? "Refreshing…" : "Refresh"}
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
+
+                      <View style={styles.tripSearch}>
+                        <TextInput
+                          accessibilityLabel="Search trips"
+                          style={styles.searchInput}
+                          placeholder="Search trips"
+                          placeholderTextColor={theme.colors.textMuted}
+                          value={searchText}
+                          onChangeText={setSearchText}
+                          maxLength={120}
+                          returnKeyType="search"
+                          onSubmitEditing={() => applySearch(searchText)}
+                        />
+                        <VisitAction
+                          title="Search"
+                          onPress={() => applySearch(searchText)}
+                        />
+                        {searchText || search ? (
+                          <VisitAction
+                            title="Clear"
+                            onPress={() => {
+                              setSearchText("");
+                              applySearch("");
+                            }}
+                          />
+                        ) : null}
+                      </View>
+
+                      {activeOrgId && !reviewing && (
+                        <VisitAction
+                          title="New trip request"
+                          primary
+                          onPress={() => setRequest({})}
+                        />
+                      )}
+                    </>
+                  }
+                  ListEmptyComponent={
+                    isLoading ? (
+                      <View style={styles.centeredState}>
+                        <View
+                          accessible
+                          accessibilityLabel="Loading trip list"
+                          accessibilityState={{ busy: true }}
+                          style={{ width: "100%", gap: 10 }}
+                        >
+                          {[0, 1, 2].map((i) => (
+                            <View
+                              key={i}
+                              style={{
+                                height: 40,
+                                backgroundColor: theme.colors.primarySoft,
+                                borderRadius: 4,
+                              }}
+                            />
+                          ))}
+                        </View>
+                        <Text style={styles.stateText}>Loading your field trips…</Text>
+                      </View>
+                    ) : trips.length === 0 && errorMessage ? undefined : trips.length ===
+                      0 ? (
+                      <View style={styles.emptyCard}>
+                        <Text style={styles.emptyTitle}>
+                          {reviewing ? "No approvals found" : "No trips found"}
+                        </Text>
+                        <Text style={styles.emptySubtitle}>
+                          {search
+                            ? "Try a different search or clear the filter."
+                            : reviewing
+                              ? "Submitted trips will appear here."
+                              : "Create a trip request with store stops to get started."}
+                        </Text>
+                      </View>
+                    ) : undefined
+                  }
+
+                  keyExtractor={(item) => item.id}
+                  contentContainerStyle={styles.listContent}
+                  ListFooterComponent={
+                    nextCursor && !isLoading ? (
+                      <View>
+                        {pageError && (
+                          <Text accessibilityRole="alert" style={styles.errorText}>
+                            {pageError}
+                          </Text>
+                        )}
+                        <VisitAction
+                          title={
+                            isLoadingMore
+                              ? "Loading more trips…"
+                              : pageError
+                                ? "Retry loading trips"
+                                : "Load more trips"
+                          }
+                          onPress={() => void loadTrips(nextCursor)}
+                          disabled={isLoadingMore || loadingTripId !== null}
+                        />
+                      </View>
+                    ) : undefined
+                  }
+                  renderItem={({ item }) => {
+                    const isOpening = loadingTripId === item.id;
+                    const canExecute =
+                      item.ownerUserId === session.user.id &&
+                      (item.status === "approved" || item.status === "in_progress");
                     return (
                       <TouchableOpacity
+                        style={styles.tripCard}
                         accessibilityRole="button"
-                        accessibilityState={{ selected: isSelected }}
-                        key={membership.organization.id}
-                        style={[
-                          styles.orgPill,
-                          isSelected ? styles.orgPillSelected : null,
-                        ]}
-                        onPress={() => onSelectOrganization(membership.organization.id)}
+                        accessibilityLabel={
+                          item.title + ", " + formatTripStatus(item.status)
+                        }
+                        onPress={() => {
+                          if (canExecute) {
+                            void handleOpenTrip(item);
+                          } else {
+                            setRequest({ tripId: item.id });
+                          }
+                        }}
+                        disabled={loadingTripId !== null}
                       >
-                        <Text
-                          style={[
-                            styles.orgPillText,
-                            isSelected ? styles.orgPillTextSelected : null,
-                          ]}
-                        >
-                          {membership.organization.name}
+                        <View style={styles.tripCardHeader}>
+                          <Text style={styles.tripTitle}>{item.title}</Text>
+                          <Text
+                            style={[
+                              styles.statusBadge,
+                              item.status === "in_progress"
+                                ? styles.statusInProgress
+                                : styles.statusApproved,
+                            ]}
+                          >
+                            {formatTripStatus(item.status)}
+                          </Text>
+                        </View>
+
+                        <Text style={styles.tripDates}>
+                          Schedule: {formatTripDates(item.startDate, item.endDate)}
                         </Text>
+                        {item.purpose ? (
+                          <Text style={styles.tripPurpose} numberOfLines={2}>
+                            {item.purpose}
+                          </Text>
+                        ) : null}
                       </TouchableOpacity>
                     );
-                  })}
-                </View>
-              </View>
-            ) : (
-              <View style={styles.warningBox}>
-                <Text style={styles.warningText}>
-                  Your account does not belong to an active organization workspace yet.
-                  Create a workspace or accept an invitation token below, or tap Refresh.
-                </Text>
-
-                <View style={styles.onboardingCard}>
-                  <Text style={styles.onboardingTitle}>Create Workspace</Text>
-                  <Text style={styles.onboardingTitle}>Organization name</Text>
-                  <TextInput
-                    accessibilityLabel="Organization name"
-                    style={styles.onboardingInput}
-                    value={orgNameInput}
-                    onChangeText={setOrgNameInput}
-                    placeholder="Organization name"
-                    placeholderTextColor={theme.colors.textMuted}
-                    editable={!isOnboardingSubmitting}
-                  />
-                  <Text style={styles.onboardingTitle}>Workspace slug (optional)</Text>
-                  <TextInput
-                    accessibilityLabel="Workspace slug (optional)"
-                    autoCorrect={false}
-                    style={styles.onboardingInput}
-                    value={orgSlugInput}
-                    onChangeText={setOrgSlugInput}
-                    placeholder="Slug (optional, e.g. apex-field-ops)"
-                    placeholderTextColor={theme.colors.textMuted}
-                    autoCapitalize="none"
-                    editable={!isOnboardingSubmitting}
-                  />
-                  <TouchableOpacity
-                    style={styles.onboardingBtn}
-                    onPress={handleCreateWorkspace}
-                    disabled={isOnboardingSubmitting}
-                  >
-                    <Text style={styles.onboardingBtnText}>
-                      {isOnboardingSubmitting ? "Working…" : "Create workspace"}
-                    </Text>
-                  </TouchableOpacity>
-
-                  <Text style={[styles.onboardingTitle, { marginTop: 10 }]}>
-                    Join with an invitation
-                  </Text>
-                  <TextInput
-                    style={styles.onboardingInput}
-                    accessibilityLabel="Invitation token"
-                    autoCorrect={false}
-                    value={inviteTokenInput}
-                    onChangeText={setInviteTokenInput}
-                    placeholder="Paste invitation token"
-                    placeholderTextColor={theme.colors.textMuted}
-                    autoCapitalize="none"
-                    editable={!isOnboardingSubmitting}
-                  />
-                  <TouchableOpacity
-                    style={styles.onboardingSecondaryBtn}
-                    onPress={handleAcceptInviteToken}
-                    disabled={isOnboardingSubmitting}
-                  >
-                    <Text style={styles.onboardingSecondaryBtnText}>
-                      Accept invitation
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
-            )}
-
-            {errorMessage ? (
-              <View style={styles.errorBox}>
-                <Text accessibilityRole="alert" style={styles.errorText}>
-                  {errorMessage}
-                </Text>
-              </View>
-            ) : null}
-
-            {!reviewing && nextTrip && !isLoading && !errorMessage && !search ? (
-              <View style={styles.featuredTrip}>
-                <Text style={styles.featuredStatus}>
-                  {nextTrip.status === "in_progress" ? "In progress" : "Approved trip"}
-                </Text>
-                <Text accessibilityRole="header" style={styles.featuredTitle}>
-                  {nextTrip.title}
-                </Text>
-                <Text style={styles.featuredStatus}>
-                  {formatTripDates(nextTrip.startDate, nextTrip.endDate)}
-                </Text>
-                <VisitAction
-                  title={loadingTripId === nextTrip.id ? "Opening…" : "Open itinerary"}
-                  onPress={() => void handleOpenTrip(nextTrip)}
-                  disabled={loadingTripId !== null}
-                />
-              </View>
-            ) : null}
-
-            <View style={styles.sectionHeader}>
-              <Text style={styles.sectionTitle}>
-                {reviewing ? "Approval queue" : "Trip list"}
-              </Text>
-              <TouchableOpacity
-                style={styles.refreshBtn}
-                onPress={() => void loadTrips()}
-                disabled={isLoading || isLoadingMore}
-              >
-                <Text style={styles.refreshBtnText}>
-                  {isLoading ? "Refreshing…" : "Refresh"}
-                </Text>
-              </TouchableOpacity>
-            </View>
-
-            <View style={styles.tripSearch}>
-              <TextInput
-                accessibilityLabel="Search trips"
-                style={styles.searchInput}
-                placeholder="Search trips"
-                placeholderTextColor={theme.colors.textMuted}
-                value={searchText}
-                onChangeText={setSearchText}
-                maxLength={120}
-                returnKeyType="search"
-                onSubmitEditing={() => applySearch(searchText)}
-              />
-              <VisitAction title="Search" onPress={() => applySearch(searchText)} />
-              {searchText || search ? (
-                <VisitAction
-                  title="Clear"
-                  onPress={() => {
-                    setSearchText("");
-                    applySearch("");
                   }}
                 />
-              ) : null}
-            </View>
-
-            {activeOrgId && !reviewing && (
-              <VisitAction
-                title="New trip request"
-                primary
-                onPress={() => setRequest({})}
-              />
+              </KeyboardAvoidingView>
             )}
-          </>
-        }
-        ListEmptyComponent={
-          isLoading ? (
-            <View style={styles.centeredState}>
-              <ActivityIndicator size="large" color={theme.colors.primary} />
-              <Text style={styles.stateText}>Loading your field trips…</Text>
-            </View>
-          ) : trips.length === 0 && errorMessage ? undefined : trips.length === 0 ? (
-            <View style={styles.emptyCard}>
-              <Text style={styles.emptyTitle}>
-                {reviewing ? "No approvals found" : "No trips found"}
-              </Text>
-              <Text style={styles.emptySubtitle}>
-                {search
-                  ? "Try a different search or clear the filter."
-                  : reviewing
-                    ? "Submitted trips will appear here."
-                    : "Create a trip request with store stops to get started."}
-              </Text>
-            </View>
-          ) : undefined
-        }
-
-        keyExtractor={(item) => item.id}
-        contentContainerStyle={styles.listContent}
-        ListFooterComponent={
-          nextCursor && !isLoading ? (
-            <View>
-              {pageError && (
-                <Text accessibilityRole="alert" style={styles.errorText}>
-                  {pageError}
-                </Text>
+          </TripStack.Screen>
+          {(request || notificationTripId) && reviewClient && (
+            <TripStack.Screen name="Request" options={{ gestureEnabled: false }}>
+              {() => (
+                <TripRequestScreen
+                  client={reviewClient}
+                  tripId={notificationTripId ?? request?.tripId}
+                  userId={session.user.id}
+                  canReview={canReview}
+                  onClose={() => {
+                    setRequest(null);
+                    if (notificationTripId) onNotificationTripClosed?.();
+                    void loadTrips();
+                  }}
+                />
               )}
-              <VisitAction
-                title={
-                  isLoadingMore
-                    ? "Loading more trips…"
-                    : pageError
-                      ? "Retry loading trips"
-                      : "Load more trips"
-                }
-                onPress={() => void loadTrips(nextCursor)}
-                disabled={isLoadingMore || loadingTripId !== null}
-              />
-            </View>
-          ) : undefined
-        }
-        renderItem={({ item }) => {
-          const isOpening = loadingTripId === item.id;
-          const canExecute =
-            item.ownerUserId === session.user.id &&
-            (item.status === "approved" || item.status === "in_progress");
-          return (
-            <View style={styles.tripCard}>
-              <View style={styles.tripCardHeader}>
-                <Text style={styles.tripTitle}>{item.title}</Text>
-                <Text
-                  style={[
-                    styles.statusBadge,
-                    item.status === "in_progress"
-                      ? styles.statusInProgress
-                      : styles.statusApproved,
-                  ]}
-                >
-                  {formatTripStatus(item.status)}
-                </Text>
-              </View>
-
-              <Text style={styles.tripDates}>
-                Schedule: {formatTripDates(item.startDate, item.endDate)}
-              </Text>
-              {item.purpose ? (
-                <Text style={styles.tripPurpose} numberOfLines={2}>
-                  {item.purpose}
-                </Text>
-              ) : null}
-
-              <TouchableOpacity
-                style={styles.selectTripBtn}
-                accessibilityRole="button"
-                onPress={() => {
-                  if (canExecute) {
-                    void handleOpenTrip(item);
-                  } else {
-                    setRequest({ tripId: item.id });
-                  }
-                }}
-                disabled={loadingTripId !== null}
-              >
-                <Text style={styles.selectTripBtnText}>
-                  {isOpening
-                    ? "Opening trip…"
-                    : canExecute
-                      ? "Open trip"
-                      : "View trip details"}
-                </Text>
-              </TouchableOpacity>
-            </View>
-          );
-        }}
-      />
-    </KeyboardAvoidingView>
+            </TripStack.Screen>
+          )}
+        </TripStack.Navigator>
+      </NavigationContainer>
+    </NavigationIndependentTree>
   );
 }
 
@@ -827,17 +851,11 @@ const useStyles = createThemedStyles((theme) =>
       paddingBottom: 24,
     },
     tripCard: {
-      backgroundColor: theme.colors.surfaceCard,
-      borderRadius: 20,
-      padding: 18,
-      marginBottom: 12,
-      borderWidth: 1,
+      minHeight: 60,
+      paddingVertical: 12,
+      borderBottomWidth: StyleSheet.hairlineWidth,
       borderColor: theme.colors.borderSubtle,
-      shadowColor: "#10291F",
-      shadowOffset: { width: 0, height: 3 },
-      shadowOpacity: 0.045,
-      shadowRadius: 10,
-      elevation: 2,
+      gap: 4,
     },
     tripCardHeader: {
       flexDirection: "row",

@@ -1,3 +1,5 @@
+import { readWorkspaceSnapshot, saveWorkspaceSnapshot, type DirectoryScope } from "../services/storeDirectoryCache";
+import { MobileRequestError } from "../services/api";
 import { memo, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import type { FieldTrackMobileApiClient, MobileOperationsReport } from "../services/api";
@@ -17,10 +19,12 @@ type Range = (typeof ranges)[number]["value"];
 export const OperationsReport = memo(function OperationsReport({
   client,
   revision,
+  cacheScope,
   admin,
 }: {
   client: FieldTrackMobileApiClient;
   revision: number;
+  cacheScope: DirectoryScope | null;
   admin: boolean;
 }) {
   const { styles, theme } = useStyles();
@@ -29,24 +33,34 @@ export const OperationsReport = memo(function OperationsReport({
   const [result, setResult] = useState<{
     range: Range;
     report: MobileOperationsReport | null;
+    stale?: boolean;
   } | null>(null);
   const [selectedWeek, setSelectedWeek] = useState<string | null>(null);
   const [selectedStatus, setSelectedStatus] = useState<string | null>(null);
 
   useEffect(() => {
     let current = true;
-    void client.getOperationsReport(range).then(
-      (report) => {
-        if (current) setResult({ range, report });
-      },
-      () => {
-        if (current) setResult({ range, report: null });
+    const resource = "report:" + (admin ? "admin:" : "manager:") + range;
+    void (async () => {
+      const saved = cacheScope && await readWorkspaceSnapshot<MobileOperationsReport>(cacheScope, resource).catch(() => null);
+      if (!current) return;
+      if (saved) setResult({ range, report: saved, stale: true });
+      try {
+        const report = await client.getOperationsReport(range);
+        if (!current) return;
+        setResult({ range, report });
+        if (cacheScope) void saveWorkspaceSnapshot(cacheScope, resource, report).catch(() => {});
+      } catch (cause) {
+        if (!current) return;
+        const forbidden = cause instanceof MobileRequestError && [401, 403].includes(cause.status);
+        if (forbidden && cacheScope) void saveWorkspaceSnapshot(cacheScope, resource, null).catch(() => {});
+        if (forbidden || !saved) setResult({ range, report: null });
       }
-    );
+    })();
     return () => {
       current = false;
     };
-  }, [client, range, retry, revision]);
+  }, [admin, cacheScope, client, range, retry, revision]);
 
   const report = result?.range === range ? result.report : null;
   const loading = result?.range !== range;
@@ -78,6 +92,7 @@ export const OperationsReport = memo(function OperationsReport({
       <Text accessibilityRole="header" style={styles.heading}>
         Visit performance
       </Text>
+      {result?.range === range && result.stale && <Text style={styles.heading}>Showing last saved report</Text>}
       <View accessibilityRole="radiogroup" style={styles.filters}>
         {ranges.map(({ label, value }) => (
           <VisitAction

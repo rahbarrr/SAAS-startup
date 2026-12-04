@@ -2,6 +2,7 @@ import { Image } from "react-native";
 
 // Lucide line artwork rendered at 3× so it can use native tinting on both platforms.
 const artwork = {
+  menu: require("../../assets/icons/menu.png"),
   home: require("../../assets/icons/home.png"),
   overview: require("../../assets/icons/overview.png"),
   trips: require("../../assets/icons/trips.png"),

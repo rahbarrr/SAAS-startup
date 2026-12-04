@@ -1,3 +1,7 @@
+import { WorkspaceHeader } from "./components/WorkspaceHeader";
+import { VisitAction } from "./components/VisitAction";
+import { useNavigationContainerRef } from "@react-navigation/native";
+import type { DirectoryRoutes } from "./screens/WorkspaceDirectory";
 import { setWorkspacePush } from "./services/workspacePush";
 import { DeviceLock } from "./components/DeviceLock";
 import {
@@ -13,6 +17,10 @@ import {
   Alert,
   AppState,
   BackHandler,
+  Linking,
+  Modal,
+  ScrollView,
+  Pressable,
   StatusBar,
   StyleSheet,
   Text,
@@ -25,6 +33,14 @@ import {
   initialWindowMetrics,
 } from "react-native-safe-area-context";
 import "./services/geofencing";
+import { WorkspaceDrawer } from "./components/WorkspaceDrawer";
+import { canOpenWorkspaceTab, workspaceLink } from "./services/workspaceNavigation";
+import { NativeIcon } from "./components/NativeIcon";
+import { WorkspaceDirectory } from "./screens/WorkspaceDirectory";
+import {
+  clearStoreDirectory,
+  createDirectoryScope,
+} from "./services/storeDirectoryCache";
 import { WorkspaceTabs, type WorkspaceTab } from "./components/WorkspaceTabs";
 import { WorkspaceOverview } from "./screens/WorkspaceOverview";
 import { LiveTrackingManager } from "./services/liveTracking";
@@ -47,7 +63,8 @@ import { TripSelectorScreen } from "./screens/TripSelectorScreen";
 import { FieldTrackMobileApiClient, MobileConnectionError } from "./services/api";
 import { MobileAuthService } from "./services/auth";
 import { GeofenceManager } from "./services/geofencing";
-import { createThemedStyles } from "./theme";
+import * as SecureStore from "expo-secure-store";
+import { ThemeSettings, type ThemePreference, createThemedStyles } from "./theme";
 import type { MobileAuthSession, MobileTrip } from "./types";
 
 export interface FieldTrackMobileAppProps {
@@ -65,7 +82,11 @@ function WorkspaceApp({
     scope: string;
     tripId: string;
   } | null>(null);
-  const [inboxRequest, setInboxRequest] = useState<string | null>(null);
+  const directoryNavigation = useNavigationContainerRef<DirectoryRoutes>();
+  const inspectedInitialLink = React.useRef(false);
+  const [workspaceOpen, setWorkspaceOpen] = useState(false);
+  const [switchingWorkspace, setSwitchingWorkspace] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [checkInStopId, setCheckInStopId] = useState<string>();
   const [tab, setTab] = useState<WorkspaceTab>("Home");
   const [session, setSession] = useState<MobileAuthSession | null>(null);
@@ -87,9 +108,11 @@ function WorkspaceApp({
     let mounted = true;
     async function restore() {
       try {
-        await LiveTrackingManager.stopTracking();
-        await GeofenceManager.stopGeofencing();
-        const stored = await MobileAuthService.getSavedSession();
+        const [, , stored] = await Promise.all([
+          LiveTrackingManager.stopTracking().catch(() => {}),
+          GeofenceManager.stopGeofencing().catch(() => {}),
+          MobileAuthService.getSavedSession(),
+        ]);
         const saved = stored
           ? await MobileAuthService.refreshSessionIfNeeded().catch(() => stored)
           : null;
@@ -168,6 +191,11 @@ function WorkspaceApp({
   const baseUrl = session?.baseUrl;
   const authToken = session?.accessToken;
   const userId = session?.user.id;
+  const directoryScope = React.useMemo(
+    () =>
+      baseUrl && orgId && userId ? createDirectoryScope(baseUrl, orgId, userId) : null,
+    [baseUrl, orgId, userId]
+  );
   const workspaceScope = JSON.stringify([baseUrl, orgId, userId]);
   const notificationTripId =
     notificationTrip?.scope === workspaceScope ? notificationTrip.tripId : undefined;
@@ -183,8 +211,7 @@ function WorkspaceApp({
         orgId &&
         userId
       ) {
-        setInboxRequest(notificationResponse.notification.request.identifier);
-        setTab("Home");
+        setTab("Notifications");
       }
       return;
     }
@@ -244,6 +271,7 @@ function WorkspaceApp({
         const updated = await MobileAuthService.refreshSessionIfNeeded();
         if (!mounted || updated?.accessToken === authToken) return;
         if (!updated) {
+          if (directoryScope) await clearStoreDirectory(directoryScope).catch(() => {});
           await GeofenceManager.stopGeofencing();
           await LiveTrackingManager.stopTracking();
           if (!mounted) return;
@@ -276,7 +304,7 @@ function WorkspaceApp({
       subscription.remove();
       clearInterval(timer);
     };
-  }, [authToken]);
+  }, [authToken, directoryScope]);
 
   const pauseCurrentWorkspace = async () => {
     if (orgId && baseUrl && userId)
@@ -294,6 +322,7 @@ function WorkspaceApp({
   const handleSelectOrganization = async (orgId: string) => {
     if (orgId === session?.activeOrgId) return;
     await pauseCurrentWorkspace();
+    if (directoryScope) await clearStoreDirectory(directoryScope).catch(() => {});
     await GeofenceManager.stopGeofencing();
     await LiveTrackingManager.stopTracking(
       selectedApiClient ?? undefined,
@@ -372,7 +401,7 @@ function WorkspaceApp({
   const selectWorkspaceTab = React.useCallback(
     (next: WorkspaceTab) => {
       if (next !== "Trips") setNotificationTrip(null);
-      setInboxRequest(null);
+      setDrawerOpen(false);
       clearCheckInRequest();
       setTab(next);
     },
@@ -385,16 +414,47 @@ function WorkspaceApp({
       organization.status !== "suspended"
   );
   const role = activeMembership?.role;
-  const canReview = role === "manager" || role === "admin";
-  const screen = tab === "Approvals" && !canReview ? "Home" : tab;
+  const screen = canOpenWorkspaceTab(role, tab) ? tab : "Home";
   const { width } = useWindowDimensions();
   const rail = width >= 720;
   const showNavigation = Boolean(activeMembership) && !isRestoringSession;
 
   useEffect(() => {
+    if (!activeMembership || isRestoringSession) return;
+    let alive = true;
+    const receive = (url: string) => {
+      if (!alive) return;
+      const next = workspaceLink(url);
+      if (next && canOpenWorkspaceTab(role, next)) selectWorkspaceTab(next);
+    };
+    if (!inspectedInitialLink.current) {
+      void Linking.getInitialURL()
+        .then((url) => {
+          if (!alive) return;
+          inspectedInitialLink.current = true;
+          if (url) receive(url);
+        })
+        .catch(() => {});
+    }
+    const subscription = Linking.addEventListener("url", ({ url }) => receive(url));
+    return () => {
+      alive = false;
+      subscription.remove();
+    };
+  }, [activeMembership, isRestoringSession, role, selectWorkspaceTab]);
+
+  useEffect(() => {
     if (!session || screen === "Home" || screen === "Trips" || screen === "Approvals")
       return;
     const listener = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (
+        (screen === "Stores" || screen === "Team") &&
+        directoryNavigation.isReady() &&
+        directoryNavigation.canGoBack()
+      ) {
+        directoryNavigation.goBack();
+        return true;
+      }
       setTab(
         screen === "Activity"
           ? "Profile"
@@ -405,7 +465,7 @@ function WorkspaceApp({
       return true;
     });
     return () => listener.remove();
-  }, [screen, selectedTrip, session]);
+  }, [directoryNavigation, screen, selectedTrip, session]);
 
   const handleSignOut = () =>
     Alert.alert(
@@ -432,6 +492,7 @@ function WorkspaceApp({
     // Offline sign-out must still clear local account data. Push banners contain no workspace details.
     if (session) await setWorkspacePush(session, false).catch(() => undefined);
     await pauseCurrentWorkspace();
+    if (directoryScope) await clearStoreDirectory(directoryScope).catch(() => {});
     await GeofenceManager.stopGeofencing();
     await LiveTrackingManager.stopTracking(selectedApiClient ?? undefined, "Signed out");
     await EventQueueManager.clearQueue();
@@ -440,7 +501,7 @@ function WorkspaceApp({
     await MobileAuthService.clearSession();
     setSelectedTrip(null);
     setSelectedApiClient(null);
-    setInboxRequest(null);
+    setDrawerOpen(false);
     setSession(null);
   };
 
@@ -457,6 +518,68 @@ function WorkspaceApp({
     <View style={[styles.workspace, rail && showNavigation && styles.workspaceRail]}>
       {rail && navigation}
       <View style={styles.workspace}>
+        {showNavigation && activeMembership && (
+          <>
+            <View style={styles.topBar}>
+              <Pressable
+                style={styles.menuButton}
+                accessibilityRole="button"
+                accessibilityLabel="Open navigation menu"
+                android_ripple={{ color: theme.colors.primarySoft, borderless: true }}
+                onPress={() => setDrawerOpen(true)}
+              >
+                <NativeIcon name="menu" color="#FFFFFF" />
+              </Pressable>
+              <Pressable style={styles.workspaceSelector} accessibilityRole="button" accessibilityLabel="Switch workspace" onPress={() => setWorkspaceOpen(true)}>
+                <Text numberOfLines={1} style={styles.workspaceName}>
+                  {activeMembership.organization.name}
+                </Text>
+              </Pressable>
+              <Pressable
+                style={styles.menuButton}
+                accessibilityRole="button"
+                accessibilityLabel="Open notifications"
+                android_ripple={{ color: theme.colors.primarySoft, borderless: true }}
+                onPress={() => selectWorkspaceTab("Notifications")}
+              >
+                <NativeIcon name="bell" color="#FFFFFF" />
+              </Pressable>
+            </View>
+            <WorkspaceDrawer
+              open={drawerOpen}
+              role={activeMembership.role}
+              selected={screen}
+              workspace={activeMembership.organization.name}
+              close={() => setDrawerOpen(false)}
+              select={selectWorkspaceTab}
+            />
+          </>
+        )}
+        {workspaceOpen && session && (
+          <Modal animationType="none" onRequestClose={() => { if (!switchingWorkspace) setWorkspaceOpen(false); }}>
+            <SafeAreaView style={styles.safeArea}>
+              <ScrollView contentContainerStyle={styles.workspaceList}>
+                <WorkspaceHeader title="Select workspace" onBack={switchingWorkspace ? undefined : () => setWorkspaceOpen(false)} backLabel="Back to workspace" />
+                {session.organizations.filter(({ status, organization }) => status === "active" && organization.status !== "suspended").map(({ organization }) => (
+                  <VisitAction key={organization.id}
+                    title={organization.name + (organization.id === orgId ? " · Current" : "")}
+                    disabled={switchingWorkspace}
+                    onPress={() => {
+                      setSwitchingWorkspace(true);
+                      void handleSelectOrganization(organization.id)
+                        .then(() => {
+                          setWorkspaceOpen(false);
+                          setTab("Home");
+                        })
+                        .catch(() => Alert.alert("Could not switch workspace"))
+                        .finally(() => setSwitchingWorkspace(false));
+                    }}
+                  />
+                ))}
+              </ScrollView>
+            </SafeAreaView>
+          </Modal>
+        )}
         {selectedTrip && selectedApiClient && (screen === "Check In" || !session) ? (
           <ActiveTripScreen
             key={selectedTrip.id}
@@ -494,17 +617,29 @@ function WorkspaceApp({
             onSelectTrip={handleSelectTrip}
             onSignOut={handleSignOut}
           />
-        ) : session && screen !== "Trips" && screen !== "Approvals" ? (
+        ) : session && directoryScope && (screen === "Stores" || screen === "Team") ? (
+          <WorkspaceDirectory
+            navigationRef={directoryNavigation}
+            key={`${workspaceScope}:${screen}`}
+            session={session}
+            scope={directoryScope}
+            screen={screen}
+            canManage={role === "admin" || role === "manager"}
+          />
+        ) : session &&
+          screen !== "Trips" &&
+          screen !== "Approvals" &&
+          screen !== "Stores" &&
+          screen !== "Team" ? (
           <WorkspaceOverview
             key={JSON.stringify([
               session.baseUrl,
               session.activeOrgId,
               session.user.id,
               screen,
-              inboxRequest,
             ])}
+            cacheScope={directoryScope}
             tab={screen}
-            inboxFirst={screen === "Home" && inboxRequest !== null}
             session={session}
             trip={selectedTrip}
             onSelectTrip={handleSelectTrip}
@@ -520,10 +655,9 @@ function WorkspaceApp({
               setCheckInStopId(stopId);
               setTab("Check In");
             }}
-            onNotifications={() => {
-              setTab("Home");
-              setInboxRequest(String(Date.now()));
-            }}
+            onNotifications={() => selectWorkspaceTab("Notifications")}
+            onReports={() => selectWorkspaceTab("Reports")}
+            onTeam={() => selectWorkspaceTab("Team")}
           />
         ) : (
           <SignInScreen onSignedIn={handleSignedIn} />
@@ -535,6 +669,41 @@ function WorkspaceApp({
 }
 
 export function App(props: FieldTrackMobileAppProps) {
+  const [preference, setPreference] = useState<ThemePreference>("system");
+  const selected = React.useRef(false);
+  const writes = React.useRef(Promise.resolve());
+  useEffect(() => {
+    let mounted = true;
+    void SecureStore.getItemAsync("fieldtrack_theme")
+      .then((saved) => {
+        if (mounted && !selected.current && (saved === "light" || saved === "dark"))
+          setPreference(saved);
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, []);
+  const select = React.useCallback((value: ThemePreference) => {
+    selected.current = true;
+    setPreference(value);
+    writes.current = writes.current
+      .then(() => SecureStore.setItemAsync("fieldtrack_theme", value))
+      .catch(() =>
+        Alert.alert(
+          "Could not save appearance",
+          "Your selection applies for this session."
+        )
+      );
+  }, []);
+  const settings = React.useMemo(() => ({ preference, select }), [preference, select]);
+  return (
+    <ThemeSettings.Provider value={settings}>
+      <ThemedApp {...props} />
+    </ThemeSettings.Provider>
+  );
+}
+function ThemedApp(props: FieldTrackMobileAppProps) {
   const { styles, theme } = useStyles();
   return (
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
@@ -552,6 +721,27 @@ export default App;
 const useStyles = createThemedStyles((theme) =>
   StyleSheet.create({
     workspace: { flex: 1 },
+    topBar: {
+      minHeight: 48,
+      backgroundColor: "#082F3C",
+      flexDirection: "row",
+      alignItems: "center",
+      borderBottomColor: theme.colors.borderSubtle,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+    },
+    menuButton: {
+      minHeight: 48,
+      minWidth: 48,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    workspaceList: { padding: 16, gap: 8 },
+    workspaceSelector: { flex: 1, minHeight: 48, justifyContent: "center" },
+    workspaceName: {
+      color: "#FFFFFF",
+      fontWeight: "600",
+      fontSize: 15,
+    },
     workspaceRail: { flexDirection: "row" },
     safeArea: {
       flex: 1,

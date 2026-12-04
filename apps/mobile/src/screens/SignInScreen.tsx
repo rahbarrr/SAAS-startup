@@ -90,7 +90,7 @@ export function SignInScreen({
         </View>
 
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>Sign in to FieldTrack</Text>
+          <Text style={styles.cardTitle}>Sign in</Text>
 
           {errorMessage ? (
             <View
@@ -307,12 +307,12 @@ const useStyles = createThemedStyles((theme) =>
     card: {
       backgroundColor: theme.colors.surfaceCard,
       borderRadius: theme.radii.card,
-      padding: theme.space.lg,
-      borderWidth: 1,
+      paddingVertical: theme.space.md,
+      borderWidth: 0,
       borderColor: theme.colors.borderSubtle,
     },
     cardTitle: {
-      fontSize: 18,
+      fontSize: 27,
       fontWeight: "600",
       color: theme.colors.textPrimary,
       marginBottom: 4,

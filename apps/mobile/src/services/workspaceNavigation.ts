@@ -1,0 +1,30 @@
+import type { WorkspaceTab } from "../components/WorkspaceTabs";
+import type { MobileOrganizationMembership } from "../types";
+
+const links = new Map<string, WorkspaceTab>([
+  ["fieldtrack://workspace/today", "Home"],
+  ["fieldtrack://workspace/trips", "Trips"],
+  ["fieldtrack://workspace/visits", "Check In"],
+  ["fieldtrack://workspace/history", "Activity"],
+  ["fieldtrack://workspace/stores", "Stores"],
+  ["fieldtrack://workspace/team", "Team"],
+  ["fieldtrack://workspace/notifications", "Notifications"],
+  ["fieldtrack://workspace/reports", "Reports"],
+  ["fieldtrack://workspace/approvals", "Approvals"],
+  ["fieldtrack://workspace/sync", "Sync"],
+  ["fieldtrack://workspace/settings", "Profile"],
+]);
+
+export function workspaceLink(url: string) {
+  return links.get(url);
+}
+
+export function canOpenWorkspaceTab(
+  role: MobileOrganizationMembership["role"] | undefined,
+  tab: WorkspaceTab
+) {
+  if (tab === "Approvals" || tab === "Team" || tab === "Reports") {
+    return role === "admin" || role === "manager";
+  }
+  return Boolean(role);
+}

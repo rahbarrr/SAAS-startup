@@ -8,6 +8,14 @@ export function getDatabase() {
   database ??= openDatabaseAsync("fieldtrack-visit-drafts.db")
     .then(async (db) => {
       await db.execAsync(`
+      CREATE TABLE IF NOT EXISTS workspace_read_cache (
+        scope TEXT NOT NULL, resource TEXT NOT NULL, payload TEXT NOT NULL,
+        updated_at INTEGER NOT NULL, PRIMARY KEY (scope, resource)
+      );
+      CREATE TABLE IF NOT EXISTS visit_history_cache (scope TEXT PRIMARY KEY NOT NULL,payload TEXT NOT NULL,updated_at INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS store_directory_cache (
+        scope TEXT PRIMARY KEY NOT NULL, payload TEXT NOT NULL, updated_at INTEGER NOT NULL
+      );
       CREATE TABLE IF NOT EXISTS trip_form_drafts (
         scope TEXT PRIMARY KEY NOT NULL, draft TEXT NOT NULL
       );
@@ -105,7 +113,7 @@ export async function clearVisitDrafts() {
   await (
     await getDatabase()
   ).execAsync(
-    "DELETE FROM trip_form_drafts; DELETE FROM visit_ids; DELETE FROM checklist_drafts; DELETE FROM visit_note_drafts; DELETE FROM active_visit_snapshots; DELETE FROM visit_checklist_snapshots; DELETE FROM trip_snapshots; DELETE FROM visit_outbox;"
+    "DELETE FROM workspace_read_cache; DELETE FROM visit_history_cache; DELETE FROM store_directory_cache; DELETE FROM trip_form_drafts; DELETE FROM visit_ids; DELETE FROM checklist_drafts; DELETE FROM visit_note_drafts; DELETE FROM active_visit_snapshots; DELETE FROM visit_checklist_snapshots; DELETE FROM trip_snapshots; DELETE FROM visit_outbox;"
   );
 }
 

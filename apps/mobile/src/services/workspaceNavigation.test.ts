@@ -1,0 +1,20 @@
+import { describe, expect, it } from "vitest";
+import { canOpenWorkspaceTab, workspaceLink } from "./workspaceNavigation";
+
+describe("Android workspace navigation", () => {
+  it.each(["Approvals", "Team", "Reports"] as const)("guards %s by role", (screen) => {
+    expect(canOpenWorkspaceTab("field_employee", screen)).toBe(false);
+    expect(canOpenWorkspaceTab("manager", screen)).toBe(true);
+    expect(canOpenWorkspaceTab("admin", screen)).toBe(true);
+    expect(canOpenWorkspaceTab(undefined, screen)).toBe(false);
+  });
+
+  it("routes known links without accepting unauthenticated or arbitrary destinations", () => {
+    expect(workspaceLink("fieldtrack://workspace/stores")).toBe("Stores");
+    expect(workspaceLink("fieldtrack://workspace/settings")).toBe("Profile");
+    expect(workspaceLink("https://example.com/workspace/stores")).toBeUndefined();
+    expect(workspaceLink("constructor")).toBeUndefined();
+    expect(canOpenWorkspaceTab(undefined, "Stores")).toBe(false);
+    expect(canOpenWorkspaceTab("field_employee", "Stores")).toBe(true);
+  });
+});
