@@ -13,7 +13,8 @@ export function supportsWorkspacePush(session: MobileAuthSession) {
 }
 
 export async function setWorkspacePush(session: MobileAuthSession, enabled: boolean) {
-  if (!supportsWorkspacePush(session) || !session.activeOrgId) return;
+  if (!session.activeOrgId) return;
+  if (enabled && !supportsWorkspacePush(session)) throw new Error("Workspace push is not configured for this build.");
   const client = new FieldTrackMobileApiClient({
     baseUrl: session.baseUrl, orgId: session.activeOrgId, authToken: session.accessToken,
   });
@@ -32,15 +33,26 @@ export async function setWorkspacePush(session: MobileAuthSession, enabled: bool
   }
   if (Platform.OS === "android") {
     await Notifications.setNotificationChannelAsync("workspace", {
-      name: "Workspace updates", importance: Notifications.AndroidImportance.DEFAULT,
+      name: "Workspace updates", importance: Notifications.AndroidImportance.HIGH,
     });
   }
-  if (!(await Notifications.requestPermissionsAsync()).granted) {
+  const existingPermission = await Notifications.getPermissionsAsync();
+  if (!existingPermission.granted && !(await Notifications.requestPermissionsAsync()).granted) {
     throw new Error("Allow notifications in device settings to receive workspace updates.");
   }
   const { data: token } = await Notifications.getExpoPushTokenAsync({
     projectId: appConfig.expo.extra.eas.projectId,
   });
+  const previous = await SecureStore.getItemAsync(key);
+  if (previous) {
+    const registration = JSON.parse(previous) as { token: string; orgId: string; userId: string };
+    if (registration.userId === session.user.id && registration.token !== token) {
+      const oldClient = new FieldTrackMobileApiClient({
+        baseUrl: session.baseUrl, orgId: registration.orgId, authToken: session.accessToken,
+      });
+      await oldClient.updatePushDevice(registration.token, false);
+    }
+  }
   // Persist first so a request whose response is lost can still be revoked.
   await SecureStore.setItemAsync(key, JSON.stringify({ token, orgId: session.activeOrgId, userId: session.user.id }));
   await client.updatePushDevice(token, true);

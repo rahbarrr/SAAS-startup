@@ -40,6 +40,24 @@ if (["preview", "staging-android", "production", "production-apk"].includes(prof
     process.exitCode = 1;
   }
 
+  // A push-enabled Android release must have native Firebase configuration.
+  if (process.env.EAS_BUILD_PLATFORM === "android" &&
+      process.env.EXPO_PUBLIC_WORKSPACE_PUSH_ENABLED === "true") {
+    const fs = require("node:fs");
+    const expectedPackage = profile === "staging-android"
+      ? "com.fieldtrack.mobile.staging" : "com.fieldtrack.mobile";
+    try {
+      const firebase = JSON.parse(fs.readFileSync(process.env.GOOGLE_SERVICES_JSON, "utf8"));
+      if (!firebase.client?.some(client =>
+        client.client_info?.android_client_info?.package_name === expectedPackage)) {
+        throw new Error("Firebase package mismatch");
+      }
+    } catch {
+      console.error("Push-enabled Android builds require GOOGLE_SERVICES_JSON matching the Android application package.");
+      process.exitCode = 1;
+    }
+  }
+
   const provider = process.env.EXPO_PUBLIC_SUPABASE_URL;
   const key = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
   if (provider || key) {

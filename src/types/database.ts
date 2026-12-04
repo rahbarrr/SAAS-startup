@@ -39,6 +39,7 @@ export type DbTripAuditEventType =
   | "store_checkout"
   | "stop_missed"
   | "stop_delayed"
+  | "stop_ahead"
   | "journey_recorded"
   | "visit_upcoming";
 

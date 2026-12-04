@@ -10,7 +10,7 @@ export async function POST(request: Request) {
     return jsonError(
       new AppError("UNAUTHENTICATED", "Invalid scheduler credentials", 401)
     );
-  const token = process.env.EXPO_PUSH_ACCESS_TOKEN;
+  const token = process.env.EXPO_PUSH_ACCESS_TOKEN?.trim();
   if (!token)
     return Response.json({ error: "Expo delivery is not configured" }, { status: 503 });
   const db = createAdminServerSupabaseClient();
@@ -38,6 +38,12 @@ export async function POST(request: Request) {
     for (const item of pending) {
       const receipt = receipts?.[item.ticket_id];
       if (!receipt) continue;
+      if (receipt.status === "error" && receipt.details?.error === "DeviceNotRegistered") {
+        const { error } = await db.rpc("revoke_failed_push_device", {
+          p_event: item.event_id, p_token: item.device_token,
+        });
+        if (error) return Response.json({ error: "Device cleanup failed" }, { status: 503 });
+      }
       const retry =
         receipt.status === "error" && receipt.details?.error === "MessageRateExceeded";
       if (receipt.status !== "ok" && receipt.status !== "error") continue;
@@ -65,6 +71,8 @@ export async function POST(request: Request) {
         sends.map((item) => ({
           to: item.device_token,
           channelId: "workspace",
+          priority: "high",
+          sound: "default",
           title: "FieldTrack",
           body: "Open your workspace inbox for a trip update.",
           data: { kind: "fieldtrack-workspace", eventId: item.event_id },
@@ -82,6 +90,12 @@ export async function POST(request: Request) {
       const ticket = result.data[i];
       const validTicket =
         ticket?.status === "ok" && typeof ticket.id === "string" && ticket.id.length > 0;
+      if (ticket?.details?.error === "DeviceNotRegistered") {
+        const { error } = await db.rpc("revoke_failed_push_device", {
+          p_event: item.event_id, p_token: item.device_token,
+        });
+        if (error) return Response.json({ error: "Device cleanup failed" }, { status: 503 });
+      }
       if (validTicket || ticket?.details?.error === "DeviceNotRegistered") {
         const queue = db.from("trip_push_outbox");
         const write = validTicket

@@ -18,6 +18,7 @@ export const NOTIFICATION_EVENT_TYPES = [
   "store_checkout",
   "stop_missed",
   "stop_delayed",
+  "stop_ahead",
   "journey_recorded",
   "visit_upcoming",
 ] as const;
@@ -150,6 +151,7 @@ export function deriveInAppNotificationsFromCommittedEvents(params: {
       store_checkout: "Store visit completed",
       stop_missed: "Missed or skipped store stop",
       stop_delayed: "Store stop behind schedule",
+      stop_ahead: "Ahead of schedule",
       journey_recorded: "Journey milestone",
     };
     const progressTitle = Object.hasOwn(progressTitles, event.eventType)
@@ -173,7 +175,7 @@ export function deriveInAppNotificationsFromCommittedEvents(params: {
     // Route workflow lifecycle events (started, completed) to managers/admins or the trip owner
     const shouldDeliverWorkflowEvent =
       isWorkflowLifecycleEvent &&
-      ((canReviewSubmissions && event.eventType !== "visit_upcoming") ||
+      ((canReviewSubmissions && event.eventType !== "visit_upcoming" && event.eventType !== "stop_ahead") ||
         trip.ownerUserId === params.recipientUserId);
 
     if (

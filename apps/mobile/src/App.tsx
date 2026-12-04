@@ -293,6 +293,8 @@ function WorkspaceApp({
 
   const handleSelectOrganization = async (orgId: string) => {
     if (orgId === session?.activeOrgId) return;
+    // Revoke the old workspace before switching; the new workspace requires opt-in.
+    if (session) await setWorkspacePush(session, false);
     await pauseCurrentWorkspace();
     await GeofenceManager.stopGeofencing();
     await LiveTrackingManager.stopTracking(

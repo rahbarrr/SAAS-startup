@@ -22,16 +22,14 @@ async function updateDevice(request: Request, context: RouteContext) {
     const input = deviceInput.safeParse(await request.json().catch(() => null));
     if (!input.success) throw new AppError("VALIDATION_ERROR", "Invalid device token.", 400);
 
-    const devices = createAdminServerSupabaseClient().from("mobile_push_devices");
+    const admin = createAdminServerSupabaseClient();
+    const devices = admin.from("mobile_push_devices");
     const { error } = request.method === "DELETE"
       ? await devices.delete().eq("expo_token", input.data.token)
           .eq("organization_id", tenant.orgId).eq("user_id", tenant.user.id)
-      : await devices.upsert({
-          expo_token: input.data.token,
-          organization_id: tenant.orgId,
-          user_id: tenant.user.id,
-          registered_at: new Date().toISOString(),
-        }, { onConflict: "expo_token" });
+      : await admin.rpc("register_mobile_push_device", {
+          p_token: input.data.token, p_org: tenant.orgId, p_user: tenant.user.id,
+        });
 
     if (error) throw new AppError("INTERNAL_ERROR", "Could not update this device.", 500);
     return jsonSuccess({ registered: request.method !== "DELETE" });

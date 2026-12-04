@@ -98,3 +98,20 @@ it("sends newly claimed events even when receipt lookup is down", async () => {
   expect(provider).toHaveBeenCalledTimes(2);
   expect(eq).toHaveBeenCalledWith("event_id", "new");
 });
+
+it("revokes the exact generation when a push receipt reports DeviceNotRegistered", async () => {
+  vi.stubEnv("CRON_SECRET", "test");
+  vi.stubEnv("EXPO_PUSH_ACCESS_TOKEN", "fixture");
+  const eq = vi.fn().mockReturnThis();
+  const rpc = vi.fn().mockResolvedValueOnce({
+    data: [{ ticket_id: "a", event_id: "event", device_token: "device" }],
+  }).mockResolvedValueOnce({ error: null });
+  admin.mockReturnValue({ rpc, from: () => ({ delete: () => ({ eq }) }) });
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
+    data: { a: { status: "error", details: { error: "DeviceNotRegistered" } } },
+  })));
+  expect((await POST(request("test"))).status).toBe(200);
+  expect(rpc).toHaveBeenCalledWith("revoke_failed_push_device", {
+    p_event: "event", p_token: "device",
+  });
+});

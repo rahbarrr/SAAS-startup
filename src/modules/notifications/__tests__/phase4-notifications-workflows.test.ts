@@ -309,6 +309,29 @@ describe("Phase 4: In-App Notifications & Delivery Isolation", () => {
     expect(repOverview.unreadCount).toBe(1);
   });
 
+  it("routes early-arrival alerts only to the employee and preserves exact minutes", () => {
+    const { notificationsRepo } = setupFixture();
+    const approvedEvent = notificationsRepo.dataset.auditEvents[1];
+    if (!approvedEvent) throw new Error("Expected approval event");
+    const event: TripAuditEvent = {
+      ...approvedEvent,
+      eventType: "stop_ahead",
+      note: "Stop 1 · 25 minutes early",
+      newStatus: "in_progress",
+    };
+    const input = { orgId, trips: notificationsRepo.dataset.trips,
+      auditEvents: [event, event], readReceipts: [] };
+    const employee = deriveInAppNotificationsFromCommittedEvents({
+      ...input, recipientUserId: repUser.id, recipientRole: "field_employee",
+    });
+    expect(employee.items).toHaveLength(1);
+    expect(employee.items[0]?.title).toBe("Ahead of schedule");
+    expect(employee.items[0]?.message).toContain("25 minutes early");
+    expect(deriveInAppNotificationsFromCommittedEvents({
+      ...input, recipientUserId: managerUser.id, recipientRole: "manager",
+    }).items).toHaveLength(0);
+  });
+
   it("deduplicates event notifications and prevents duplicate deliveries on retry", () => {
     const { notificationsRepo } = setupFixture();
 
