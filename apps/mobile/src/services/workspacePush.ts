@@ -32,10 +32,11 @@ export async function setWorkspacePush(session: MobileAuthSession, enabled: bool
   }
   if (Platform.OS === "android") {
     await Notifications.setNotificationChannelAsync("workspace", {
-      name: "Workspace updates", importance: Notifications.AndroidImportance.DEFAULT,
+      name: "Workspace updates", importance: Notifications.AndroidImportance.HIGH,
     });
   }
-  if (!(await Notifications.requestPermissionsAsync()).granted) {
+  const existingPermission = await Notifications.getPermissionsAsync();
+  if (!existingPermission.granted && !(await Notifications.requestPermissionsAsync()).granted) {
     throw new Error("Allow notifications in device settings to receive workspace updates.");
   }
   const { data: token } = await Notifications.getExpoPushTokenAsync({
