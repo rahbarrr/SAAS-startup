@@ -1,15 +1,6 @@
 import React, { useState } from "react";
-import {
-  Alert,
-  Modal,
-  ScrollView,
-  StyleSheet,
-  Switch,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Alert, StyleSheet, Switch, Text, TouchableOpacity, View } from "react-native";
+import { ActionSheet } from "./ActionSheet";
 import { ConsentManager } from "../services/consent";
 import type { GeofenceConsentState } from "../types";
 import { createThemedStyles } from "../theme";
@@ -26,7 +17,6 @@ export function GeofenceConsentModal({
   onConsentUpdated,
 }: GeofenceConsentModalProps): React.JSX.Element {
   const { styles, theme } = useStyles();
-  const insets = useSafeAreaInsets();
   const [consentGiven, setConsentGiven] = useState(false);
   const [isRequesting, setIsRequesting] = useState(false);
   const [fgStatus, setFgStatus] = useState<boolean>(false);
@@ -86,119 +76,81 @@ export function GeofenceConsentModal({
   };
 
   return (
-    <Modal
+    <ActionSheet
       visible={visible}
-      animationType="slide"
-      transparent
-      onRequestClose={() => {
+      onClose={() => {
         if (!isRequesting) onClose();
       }}
     >
-      <View
-        style={[
-          styles.modalOverlay,
-          {
-            paddingTop: Math.max(16, insets.top),
-            paddingBottom: Math.max(16, insets.bottom),
-            paddingLeft: Math.max(16, insets.left),
-            paddingRight: Math.max(16, insets.right),
-          },
-        ]}
-      >
-        <View style={styles.modalContainer} accessibilityViewIsModal>
-          <ScrollView contentContainerStyle={styles.scrollContent}>
-            <Text style={styles.title}>Nearby Store Prompts</Text>
+      <Text accessibilityRole="header" style={styles.title}>
+        Nearby store reminders
+      </Text>
 
-            <View style={styles.infoBox}>
-              <Text style={styles.infoTitle}>Privacy & Transparency Policy</Text>
-              <Text style={styles.infoText}>
-                FieldTrack uses native geofencing exclusively to detect arrival and
-                departure at the planned store stops of your authorized, active work
-                trips.
-              </Text>
-              <Text style={styles.bulletPoint}>
-                • Only active trip stops (max 20) are monitored within a 150m radius.
-              </Text>
-              <Text style={styles.bulletPoint}>
-                • Check-in always requires your confirmation.
-              </Text>
-              <Text style={styles.bulletPoint}>
-                • You can revoke consent at any time and switch to manual check-in.
-              </Text>
-            </View>
-
-            <View style={styles.consentRow}>
-              <Text style={styles.consentLabel}>
-                I consent to location access for active trips
-              </Text>
-              <Switch
-                accessibilityLabel="Allow location access for active trips"
-                value={consentGiven}
-                onValueChange={handleToggleConsent}
-                trackColor={{ false: "#cbd5e1", true: theme.colors.primary }}
-              />
-            </View>
-
-            {consentGiven && (
-              <View style={styles.permissionSection}>
-                <Text style={styles.permissionSectionTitle}>
-                  Operating System Permissions
-                </Text>
-                <Text style={styles.permissionStatusText}>
-                  Foreground Access: {fgStatus ? "Granted" : "Not Granted"}
-                </Text>
-                <Text style={styles.permissionStatusText}>
-                  Background Access: {bgStatus ? "Granted" : "Not Granted"}
-                </Text>
-
-                <TouchableOpacity
-                  style={[styles.primaryButton, isRequesting && styles.disabledButton]}
-                  onPress={handleRequestPermissionsSequence}
-                  disabled={isRequesting}
-                >
-                  <Text style={styles.buttonText}>
-                    {isRequesting
-                      ? "Requesting Permissions…"
-                      : "Grant Location Permissions"}
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            )}
-
-            <TouchableOpacity
-              style={styles.closeButton}
-              accessibilityRole="button"
-              onPress={onClose}
-              disabled={isRequesting}
-            >
-              <Text style={styles.closeButtonText}>Close & Return to Trip</Text>
-            </TouchableOpacity>
-          </ScrollView>
-        </View>
+      <View style={styles.infoBox}>
+        <Text style={styles.infoTitle}>How location is used</Text>
+        <Text style={styles.infoText}>
+          FieldTrack uses native geofencing exclusively to detect arrival and departure at
+          the planned store stops of your authorized, active work trips.
+        </Text>
+        <Text style={styles.bulletPoint}>
+          • Only active trip stops (max 20) are monitored within a 150m radius.
+        </Text>
+        <Text style={styles.bulletPoint}>
+          • Check-in always requires your confirmation.
+        </Text>
+        <Text style={styles.bulletPoint}>
+          • You can revoke consent at any time and switch to manual check-in.
+        </Text>
       </View>
-    </Modal>
+
+      <View style={styles.consentRow}>
+        <Text style={styles.consentLabel}>
+          I consent to location access for active trips
+        </Text>
+        <Switch
+          accessibilityLabel="Allow location access for active trips"
+          value={consentGiven}
+          onValueChange={handleToggleConsent}
+          trackColor={{ false: "#cbd5e1", true: theme.colors.primary }}
+        />
+      </View>
+
+      {consentGiven && (
+        <View style={styles.permissionSection}>
+          <Text style={styles.permissionSectionTitle}>Operating System Permissions</Text>
+          <Text style={styles.permissionStatusText}>
+            Foreground Access: {fgStatus ? "Granted" : "Not Granted"}
+          </Text>
+          <Text style={styles.permissionStatusText}>
+            Background Access: {bgStatus ? "Granted" : "Not Granted"}
+          </Text>
+
+          <TouchableOpacity
+            style={[styles.primaryButton, isRequesting && styles.disabledButton]}
+            onPress={handleRequestPermissionsSequence}
+            disabled={isRequesting}
+          >
+            <Text style={styles.buttonText}>
+              {isRequesting ? "Requesting Permissions…" : "Grant Location Permissions"}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
+      <TouchableOpacity
+        style={styles.closeButton}
+        accessibilityRole="button"
+        onPress={onClose}
+        disabled={isRequesting}
+      >
+        <Text style={styles.closeButtonText}>Close & Return to Trip</Text>
+      </TouchableOpacity>
+    </ActionSheet>
   );
 }
 
 const useStyles = createThemedStyles((theme) =>
   StyleSheet.create({
-    modalOverlay: {
-      flex: 1,
-      backgroundColor: "rgba(17, 24, 39, 0.72)",
-      justifyContent: "center",
-      padding: 16,
-    },
-    modalContainer: {
-      backgroundColor: theme.colors.surfaceCard,
-      borderRadius: 24,
-      borderWidth: 1,
-      borderColor: theme.colors.borderSubtle,
-      maxHeight: "85%",
-      overflow: "hidden",
-    },
-    scrollContent: {
-      padding: 22,
-    },
     title: {
       fontSize: 20,
       fontWeight: "600",
@@ -226,9 +178,9 @@ const useStyles = createThemedStyles((theme) =>
       marginBottom: 8,
     },
     bulletPoint: {
-      fontSize: 12,
+      fontSize: theme.type.supporting,
       color: theme.colors.textPrimary,
-      lineHeight: 16,
+
       marginLeft: 4,
       marginBottom: 4,
     },
@@ -262,14 +214,16 @@ const useStyles = createThemedStyles((theme) =>
       marginBottom: 6,
     },
     permissionStatusText: {
-      fontSize: 12,
+      fontSize: theme.type.supporting,
       color: theme.colors.textPrimary,
       marginBottom: 4,
     },
     primaryButton: {
       backgroundColor: theme.colors.primary,
       paddingVertical: 11,
-      borderRadius: 999,
+      borderRadius: theme.radii.input,
+      minHeight: theme.control.primary,
+      justifyContent: "center",
       alignItems: "center",
       marginTop: 8,
     },
@@ -282,6 +236,7 @@ const useStyles = createThemedStyles((theme) =>
       fontSize: 14,
     },
     closeButton: {
+      minHeight: theme.control.target,
       marginTop: 16,
       paddingVertical: 10,
       alignItems: "center",

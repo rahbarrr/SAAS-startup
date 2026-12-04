@@ -317,19 +317,23 @@ export function VisitChecklist({
 const useStyles = createThemedStyles((theme) =>
   StyleSheet.create({
     card: {
-      padding: 16,
+      padding: theme.space.lg,
       gap: 12,
       backgroundColor: theme.colors.surfaceCard,
       borderColor: theme.colors.borderSubtle,
       borderWidth: 1,
       borderRadius: theme.radii.card,
     },
-    title: { color: theme.colors.textPrimary, fontWeight: "700", fontSize: 17 },
+    title: {
+      color: theme.colors.textPrimary,
+      fontWeight: "700",
+      fontSize: theme.type.section,
+    },
     supportingText: { color: theme.colors.textSecondary },
     question: { color: theme.colors.textPrimary, fontSize: 15 },
     error: { color: theme.colors.dangerText },
     input: {
-      minHeight: 48,
+      minHeight: theme.control.target,
       color: theme.colors.textPrimary,
       paddingHorizontal: 8,
       borderWidth: 1,

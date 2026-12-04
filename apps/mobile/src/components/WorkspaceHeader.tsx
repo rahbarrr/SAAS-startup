@@ -21,6 +21,7 @@ export function WorkspaceHeader({
           accessibilityRole="button"
           accessibilityLabel="Back to trips"
           onPress={onBack}
+          android_ripple={{ color: theme.colors.primarySoft, borderless: true }}
           style={styles.action}
         >
           <NativeIcon name="back" color={theme.colors.textPrimary} />
@@ -37,6 +38,7 @@ export function WorkspaceHeader({
           accessibilityRole="button"
           accessibilityLabel={action.label}
           onPress={action.onPress}
+          android_ripple={{ color: theme.colors.primarySoft, borderless: true }}
           style={styles.action}
         >
           <NativeIcon name={action.icon} color={theme.colors.textPrimary} />
@@ -56,12 +58,15 @@ const useStyles = createThemedStyles((theme) =>
       paddingVertical: 8,
     },
     titles: { flex: 1, minWidth: 0, gap: 2 },
-    context: { color: theme.colors.textSecondary, fontSize: 13, fontWeight: "500" },
+    context: {
+      color: theme.colors.textSecondary,
+      fontSize: theme.type.supporting,
+      fontWeight: "500",
+    },
     title: {
       color: theme.colors.textPrimary,
-      fontSize: 25,
+      fontSize: theme.type.screen,
       fontWeight: "700",
-      letterSpacing: -0.6,
     },
     action: {
       minWidth: 48,

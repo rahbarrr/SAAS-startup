@@ -3,6 +3,7 @@ import { WorkspaceHeader } from "../components/WorkspaceHeader";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  BackHandler,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
@@ -23,6 +24,8 @@ import type { MobileAuthSession, MobileTrip, MobileTripSummary } from "../types"
 export interface TripSelectorScreenProps {
   session: MobileAuthSession;
   notificationTripId?: string;
+  approvalQueue: boolean;
+  onBack?: () => void;
   onNotificationTripClosed?: () => void;
   onSessionUpdated?: (session: MobileAuthSession) => void;
   onSelectOrganization: (orgId: string) => void;
@@ -33,6 +36,8 @@ export interface TripSelectorScreenProps {
 export function TripSelectorScreen({
   session,
   notificationTripId,
+  approvalQueue,
+  onBack,
   onNotificationTripClosed,
   onSessionUpdated,
   onSelectOrganization,
@@ -63,6 +68,15 @@ export function TripSelectorScreen({
     (item) => item.organization.id === activeOrgId
   )?.role;
   const canReview = role === "admin" || role === "manager";
+  const reviewing = approvalQueue && canReview;
+  useEffect(() => {
+    if (!onBack || request || notificationTripId) return;
+    const listener = BackHandler.addEventListener("hardwareBackPress", () => {
+      onBack();
+      return true;
+    });
+    return () => listener.remove();
+  }, [notificationTripId, onBack, request]);
   const reviewClient = useMemo(
     () =>
       activeOrgId
@@ -93,11 +107,13 @@ export function TripSelectorScreen({
             onSessionUpdated?.(refreshed);
           return;
         }
-        const page = await reviewClient.listTripsPage({
-          ownerUserId: canReview ? undefined : session.user.id,
-          cursor,
-          search,
-        });
+        const page = reviewing
+          ? await reviewClient.listApprovalsPage({ cursor, search })
+          : await reviewClient.listTripsPage({
+              ownerUserId: canReview ? undefined : session.user.id,
+              cursor,
+              search,
+            });
         if (version !== requestVersion.current) return;
         setTrips((current) => {
           if (!cursor) return page.items;
@@ -118,7 +134,7 @@ export function TripSelectorScreen({
         }
       }
     },
-    [canReview, onSessionUpdated, reviewClient, search, session]
+    [canReview, onSessionUpdated, reviewClient, reviewing, search, session]
   );
 
   useEffect(() => {
@@ -269,8 +285,14 @@ export function TripSelectorScreen({
         ListHeaderComponent={
           <>
             <WorkspaceHeader
-              title="Trips"
-              context={canReview ? "Workspace trips" : "Assigned fieldwork"}
+              title={reviewing ? "Approvals" : "Trips"}
+              context={
+                reviewing
+                  ? "Submitted trips awaiting a decision"
+                  : canReview
+                    ? "Workspace trips"
+                    : "Assigned fieldwork"
+              }
             />
             {!activeOrgId && (
               <TouchableOpacity
@@ -291,6 +313,8 @@ export function TripSelectorScreen({
                     const isSelected = membership.organization.id === activeOrgId;
                     return (
                       <TouchableOpacity
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: isSelected }}
                         key={membership.organization.id}
                         style={[
                           styles.orgPill,
@@ -326,8 +350,8 @@ export function TripSelectorScreen({
                     style={styles.onboardingInput}
                     value={orgNameInput}
                     onChangeText={setOrgNameInput}
-                    placeholder="Organization name (e.g. Apex Field Ops)"
-                    placeholderTextColor="#94a3b8"
+                    placeholder="Organization name"
+                    placeholderTextColor={theme.colors.textMuted}
                     editable={!isOnboardingSubmitting}
                   />
                   <Text style={styles.onboardingTitle}>Workspace slug (optional)</Text>
@@ -338,7 +362,7 @@ export function TripSelectorScreen({
                     value={orgSlugInput}
                     onChangeText={setOrgSlugInput}
                     placeholder="Slug (optional, e.g. apex-field-ops)"
-                    placeholderTextColor="#94a3b8"
+                    placeholderTextColor={theme.colors.textMuted}
                     autoCapitalize="none"
                     editable={!isOnboardingSubmitting}
                   />
@@ -348,14 +372,12 @@ export function TripSelectorScreen({
                     disabled={isOnboardingSubmitting}
                   >
                     <Text style={styles.onboardingBtnText}>
-                      {isOnboardingSubmitting
-                        ? "Working…"
-                        : "Create Organization Workspace"}
+                      {isOnboardingSubmitting ? "Working…" : "Create workspace"}
                     </Text>
                   </TouchableOpacity>
 
                   <Text style={[styles.onboardingTitle, { marginTop: 10 }]}>
-                    Or Accept Invitation Token
+                    Join with an invitation
                   </Text>
                   <TextInput
                     style={styles.onboardingInput}
@@ -364,7 +386,7 @@ export function TripSelectorScreen({
                     value={inviteTokenInput}
                     onChangeText={setInviteTokenInput}
                     placeholder="Paste invitation token"
-                    placeholderTextColor="#94a3b8"
+                    placeholderTextColor={theme.colors.textMuted}
                     autoCapitalize="none"
                     editable={!isOnboardingSubmitting}
                   />
@@ -374,7 +396,7 @@ export function TripSelectorScreen({
                     disabled={isOnboardingSubmitting}
                   >
                     <Text style={styles.onboardingSecondaryBtnText}>
-                      Accept Workspace Invitation
+                      Accept invitation
                     </Text>
                   </TouchableOpacity>
                 </View>
@@ -383,11 +405,13 @@ export function TripSelectorScreen({
 
             {errorMessage ? (
               <View style={styles.errorBox}>
-                <Text style={styles.errorText}>{errorMessage}</Text>
+                <Text accessibilityRole="alert" style={styles.errorText}>
+                  {errorMessage}
+                </Text>
               </View>
             ) : null}
 
-            {nextTrip && !isLoading && !errorMessage && !search ? (
+            {!reviewing && nextTrip && !isLoading && !errorMessage && !search ? (
               <View style={styles.featuredTrip}>
                 <Text style={styles.featuredStatus}>
                   {nextTrip.status === "in_progress" ? "In progress" : "Approved trip"}
@@ -407,14 +431,16 @@ export function TripSelectorScreen({
             ) : null}
 
             <View style={styles.sectionHeader}>
-              <Text style={styles.sectionTitle}>Trips ({trips.length} loaded)</Text>
+              <Text style={styles.sectionTitle}>
+                {reviewing ? "Approval queue" : "Trip list"}
+              </Text>
               <TouchableOpacity
                 style={styles.refreshBtn}
                 onPress={() => void loadTrips()}
                 disabled={isLoading || isLoadingMore}
               >
                 <Text style={styles.refreshBtnText}>
-                  {isLoading ? "Refreshing…" : "↻ Refresh"}
+                  {isLoading ? "Refreshing…" : "Refresh"}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -443,8 +469,12 @@ export function TripSelectorScreen({
               ) : null}
             </View>
 
-            {activeOrgId && (
-              <VisitAction title="New trip request" onPress={() => setRequest({})} />
+            {activeOrgId && !reviewing && (
+              <VisitAction
+                title="New trip request"
+                primary
+                onPress={() => setRequest({})}
+              />
             )}
           </>
         }
@@ -456,11 +486,15 @@ export function TripSelectorScreen({
             </View>
           ) : trips.length === 0 && errorMessage ? undefined : trips.length === 0 ? (
             <View style={styles.emptyCard}>
-              <Text style={styles.emptyTitle}>No trips found</Text>
+              <Text style={styles.emptyTitle}>
+                {reviewing ? "No approvals found" : "No trips found"}
+              </Text>
               <Text style={styles.emptySubtitle}>
                 {search
                   ? "Try a different search or clear the filter."
-                  : "Create a trip request with store stops to get started."}
+                  : reviewing
+                    ? "Submitted trips will appear here."
+                    : "Create a trip request with store stops to get started."}
               </Text>
             </View>
           ) : undefined
@@ -553,7 +587,7 @@ const useStyles = createThemedStyles((theme) =>
     container: {
       flex: 1,
       backgroundColor: theme.colors.canvasBg,
-      paddingHorizontal: 20,
+      paddingHorizontal: theme.space.lg,
       paddingTop: 16,
       paddingBottom: 16,
     },
@@ -576,6 +610,8 @@ const useStyles = createThemedStyles((theme) =>
       color: theme.colors.textPrimary,
     },
     signOutBtn: {
+      minHeight: theme.control.target,
+      justifyContent: "center",
       backgroundColor: theme.colors.surfaceCard,
       borderWidth: 1,
       borderColor: theme.colors.borderSubtle,
@@ -584,7 +620,7 @@ const useStyles = createThemedStyles((theme) =>
       borderRadius: theme.radii.pill,
     },
     signOutText: {
-      fontSize: 12,
+      fontSize: 14,
       fontWeight: "600",
       color: theme.colors.textPrimary,
     },
@@ -592,10 +628,9 @@ const useStyles = createThemedStyles((theme) =>
       marginBottom: 12,
     },
     orgLabel: {
-      fontSize: 11,
+      fontSize: 13,
       fontWeight: "600",
       color: theme.colors.textSecondary,
-      textTransform: "uppercase",
       marginBottom: 6,
     },
     orgPills: {
@@ -604,6 +639,8 @@ const useStyles = createThemedStyles((theme) =>
       gap: 8,
     },
     orgPill: {
+      minHeight: theme.control.target,
+      justifyContent: "center",
       backgroundColor: theme.colors.surfaceCard,
       borderWidth: 1,
       borderColor: theme.colors.borderSubtle,
@@ -616,7 +653,7 @@ const useStyles = createThemedStyles((theme) =>
       borderColor: theme.colors.primary,
     },
     orgPillText: {
-      fontSize: 12,
+      fontSize: 14,
       fontWeight: "600",
       color: theme.colors.textSecondary,
     },
@@ -641,7 +678,7 @@ const useStyles = createThemedStyles((theme) =>
       marginBottom: 12,
     },
     warningText: {
-      fontSize: 12,
+      fontSize: 14,
       color: theme.colors.warningText,
       lineHeight: 17,
     },
@@ -654,23 +691,27 @@ const useStyles = createThemedStyles((theme) =>
       borderColor: theme.colors.borderStrong,
     },
     onboardingTitle: {
-      fontSize: 12,
+      fontSize: 14,
       fontWeight: "600",
       color: theme.colors.textPrimary,
       marginBottom: 6,
     },
     onboardingInput: {
+      minHeight: theme.control.target,
+      justifyContent: "center",
       backgroundColor: theme.colors.canvasBg,
       borderWidth: 1,
       borderColor: theme.colors.borderStrong,
       borderRadius: 10,
       paddingHorizontal: 10,
       paddingVertical: 8,
-      fontSize: 12,
+      fontSize: 14,
       color: theme.colors.textPrimary,
       marginBottom: 6,
     },
     onboardingBtn: {
+      minHeight: theme.control.target,
+      justifyContent: "center",
       backgroundColor: theme.colors.primary,
       borderRadius: theme.radii.pill,
       paddingVertical: 9,
@@ -678,10 +719,12 @@ const useStyles = createThemedStyles((theme) =>
     },
     onboardingBtnText: {
       color: theme.colors.onPrimary,
-      fontSize: 12,
+      fontSize: 14,
       fontWeight: "600",
     },
     onboardingSecondaryBtn: {
+      minHeight: theme.control.target,
+      justifyContent: "center",
       backgroundColor: theme.colors.canvasBg,
       borderRadius: theme.radii.pill,
       paddingVertical: 9,
@@ -689,7 +732,7 @@ const useStyles = createThemedStyles((theme) =>
     },
     onboardingSecondaryBtnText: {
       color: theme.colors.textPrimary,
-      fontSize: 12,
+      fontSize: 14,
       fontWeight: "600",
     },
     errorBox: {
@@ -701,7 +744,7 @@ const useStyles = createThemedStyles((theme) =>
       marginBottom: 12,
     },
     errorText: {
-      fontSize: 12,
+      fontSize: 14,
       color: theme.colors.dangerText,
       lineHeight: 17,
     },
@@ -717,13 +760,15 @@ const useStyles = createThemedStyles((theme) =>
       color: theme.colors.textPrimary,
     },
     refreshBtn: {
+      minHeight: theme.control.target,
+      justifyContent: "center",
       paddingHorizontal: 12,
       paddingVertical: 5,
       backgroundColor: theme.colors.primarySoft,
       borderRadius: theme.radii.pill,
     },
     refreshBtnText: {
-      fontSize: 12,
+      fontSize: 14,
       fontWeight: "600",
       color: theme.colors.link,
     },
@@ -736,7 +781,7 @@ const useStyles = createThemedStyles((theme) =>
       marginBottom: 10,
     },
     infoBannerText: {
-      fontSize: 11,
+      fontSize: 13,
       color: theme.colors.textSecondary,
       lineHeight: 16,
     },
@@ -818,12 +863,12 @@ const useStyles = createThemedStyles((theme) =>
       color: theme.colors.link,
     },
     tripDates: {
-      fontSize: 12,
+      fontSize: 14,
       color: theme.colors.textSecondary,
       marginBottom: 4,
     },
     tripPurpose: {
-      fontSize: 12,
+      fontSize: 14,
       color: theme.colors.textSecondary,
       marginBottom: 12,
       lineHeight: 17,

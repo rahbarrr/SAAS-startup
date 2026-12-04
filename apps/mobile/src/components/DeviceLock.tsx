@@ -144,7 +144,11 @@ const useStyles = createThemedStyles((theme) =>
       borderWidth: 1,
       borderColor: theme.colors.borderSubtle,
     },
-    title: { fontSize: 26, fontWeight: "600", color: theme.colors.textPrimary },
+    title: {
+      fontSize: theme.type.screen,
+      fontWeight: "600",
+      color: theme.colors.textPrimary,
+    },
     description: { fontSize: 16, lineHeight: 24, color: theme.colors.textSecondary },
     error: { color: theme.colors.dangerText, fontSize: 15 },
   })

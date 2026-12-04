@@ -1,7 +1,7 @@
 import { googleSignIn, supportsGoogleSignIn } from "../services/googleSignIn";
 import * as Browser from "expo-web-browser";
 import { VisitAction } from "../components/VisitAction";
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -31,7 +31,8 @@ export function SignInScreen({
   initialBaseUrl,
   onSignedIn,
 }: SignInScreenProps): React.JSX.Element {
-  const { styles } = useStyles();
+  const { styles, theme } = useStyles();
+  const submitting = useRef(false);
   const staging = process.env.EXPO_PUBLIC_FIELDTRACK_CHANNEL === "staging";
   const [baseUrl, setBaseUrl] = useState(() => {
     if (initialBaseUrl && !staging) return initialBaseUrl;
@@ -48,6 +49,8 @@ export function SignInScreen({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const handleSignIn = async () => {
+    if (submitting.current) return;
+    submitting.current = true;
     setErrorMessage(null);
     setIsSubmitting(true);
     try {
@@ -65,6 +68,7 @@ export function SignInScreen({
       );
       setShowServerConfig(true);
     } finally {
+      submitting.current = false;
       setIsSubmitting(false);
     }
   };
@@ -86,8 +90,7 @@ export function SignInScreen({
         </View>
 
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>Sign in to your account</Text>
-          <Text style={styles.cardMeta}>Use your workspace account.</Text>
+          <Text style={styles.cardTitle}>Sign in to FieldTrack</Text>
 
           {errorMessage ? (
             <View
@@ -95,13 +98,13 @@ export function SignInScreen({
               accessibilityRole="alert"
               accessibilityLiveRegion="polite"
             >
-              <Text style={styles.errorTitle}>Sign-In Error</Text>
+              <Text style={styles.errorTitle}>Could not sign in</Text>
               <Text style={styles.errorText}>{errorMessage}</Text>
             </View>
           ) : null}
 
           <View style={styles.fieldGroup}>
-            <Text style={styles.label}>Work Email</Text>
+            <Text style={styles.label}>Work email</Text>
             <TextInput
               style={styles.input}
               value={email}
@@ -110,7 +113,7 @@ export function SignInScreen({
               importantForAutofill="yes"
               onChangeText={setEmail}
               placeholder="name@company.com"
-              placeholderTextColor="#94a3b8"
+              placeholderTextColor={theme.colors.textMuted}
               keyboardType="email-address"
               autoCapitalize="none"
               autoCorrect={false}
@@ -140,7 +143,7 @@ export function SignInScreen({
               importantForAutofill="yes"
               onChangeText={setPassword}
               placeholder="••••••••"
-              placeholderTextColor="#94a3b8"
+              placeholderTextColor={theme.colors.textMuted}
               secureTextEntry={!showPassword}
               autoCapitalize="none"
               autoCorrect={false}
@@ -176,7 +179,7 @@ export function SignInScreen({
                     value={baseUrl}
                     onChangeText={setBaseUrl}
                     placeholder="http://192.168.1.10:3000 or https://your-app.vercel.app"
-                    placeholderTextColor="#94a3b8"
+                    placeholderTextColor={theme.colors.textMuted}
                     autoCapitalize="none"
                     autoCorrect={false}
                     keyboardType="url"
@@ -199,11 +202,11 @@ export function SignInScreen({
           >
             {isSubmitting ? (
               <View style={styles.loadingRow}>
-                <ActivityIndicator color="#ffffff" size="small" />
+                <ActivityIndicator color={theme.colors.onPrimary} size="small" />
                 <Text style={styles.submitBtnText}>Signing in…</Text>
               </View>
             ) : (
-              <Text style={styles.submitBtnText}>Sign In to Workspace</Text>
+              <Text style={styles.submitBtnText}>Sign in</Text>
             )}
           </TouchableOpacity>
           {!staging && supportsGoogleSignIn(baseUrl) && (
@@ -211,6 +214,8 @@ export function SignInScreen({
               title="Continue with Google"
               disabled={isSubmitting}
               onPress={async () => {
+                if (submitting.current) return;
+                submitting.current = true;
                 setIsSubmitting(true);
                 setErrorMessage(null);
                 try {
@@ -221,6 +226,7 @@ export function SignInScreen({
                     error instanceof Error ? error.message : "Google sign-in failed."
                   );
                 } finally {
+                  submitting.current = false;
                   setIsSubmitting(false);
                 }
               }}
@@ -262,7 +268,7 @@ const useStyles = createThemedStyles((theme) =>
     scrollContent: {
       flexGrow: 1,
       justifyContent: "center",
-      paddingHorizontal: 20,
+      paddingHorizontal: theme.space.lg,
       paddingTop: 24,
       paddingBottom: 32,
     },
@@ -301,7 +307,7 @@ const useStyles = createThemedStyles((theme) =>
     card: {
       backgroundColor: theme.colors.surfaceCard,
       borderRadius: theme.radii.card,
-      padding: 22,
+      padding: theme.space.lg,
       borderWidth: 1,
       borderColor: theme.colors.borderSubtle,
     },
@@ -326,13 +332,13 @@ const useStyles = createThemedStyles((theme) =>
       marginBottom: 14,
     },
     errorTitle: {
-      fontSize: 12,
+      fontSize: 14,
       fontWeight: "600",
       color: theme.colors.dangerText,
       marginBottom: 2,
     },
     errorText: {
-      fontSize: 12,
+      fontSize: 14,
       color: theme.colors.dangerText,
       lineHeight: 17,
     },
@@ -357,11 +363,12 @@ const useStyles = createThemedStyles((theme) =>
       alignItems: "flex-end",
     },
     toggleText: {
-      fontSize: 12,
+      fontSize: 14,
       fontWeight: "600",
       color: theme.colors.link,
     },
     input: {
+      minHeight: theme.control.target,
       borderWidth: 1,
       borderColor: theme.colors.borderStrong,
       borderRadius: theme.radii.input,
@@ -383,7 +390,7 @@ const useStyles = createThemedStyles((theme) =>
       paddingVertical: 8,
     },
     serverToggleText: {
-      fontSize: 12,
+      fontSize: 14,
       color: theme.colors.textSecondary,
       fontWeight: "600",
     },
@@ -400,12 +407,13 @@ const useStyles = createThemedStyles((theme) =>
       borderColor: theme.colors.borderSubtle,
     },
     helperText: {
-      fontSize: 11,
+      fontSize: 13,
       color: theme.colors.textSecondary,
       marginTop: 6,
       lineHeight: 16,
     },
     submitBtn: {
+      minHeight: theme.control.primary,
       backgroundColor: theme.colors.primary,
       borderRadius: theme.radii.pill,
       paddingVertical: 13,

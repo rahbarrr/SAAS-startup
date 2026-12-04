@@ -38,7 +38,7 @@ export function TripRequestScreen({
   userId: string;
   canReview: boolean;
 }) {
-  const { styles } = useStyles();
+  const { styles, theme } = useStyles();
   const saving = useRef(false);
   const draftScope = JSON.stringify([client.getBaseUrl(), client.getOrgId(), userId]);
   const [draftMessage, setDraftMessage] = useState<string | null>(null);
@@ -50,6 +50,9 @@ export function TripRequestScreen({
     endDate: "",
   });
   const [stores, setStores] = useState<Store[]>([]);
+  const [knownStores, setKnownStores] = useState<Record<string, Store>>({});
+  const [storeSearch, setStoreSearch] = useState("");
+  const [search, setSearch] = useState("");
   const [storeCursor, setStoreCursor] = useState<string | null>(null);
   const [storeRequest, setStoreRequest] = useState<{ cursor?: string }>({});
   const [loadingStores, setLoadingStores] = useState(true);
@@ -105,11 +108,26 @@ export function TripRequestScreen({
   }, [client, detailAttempt, draftScope, tripId]);
 
   useEffect(() => {
+    const timer = setTimeout(() => {
+      const term = storeSearch.trim();
+      if (term !== search) {
+        setSearch(term);
+        setStores([]);
+        setStoreCursor(null);
+        setStoreRequest({});
+      }
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search, storeSearch]);
+
+  useEffect(() => {
+    if (tripId && !editing) return;
+    if (storeSearch.trim() !== search) return;
     let current = true;
     setLoadingStores(true);
     setStoreError(null);
     void client
-      .listStoresPage(storeRequest.cursor)
+      .listStoresPage(storeRequest.cursor, 30, search)
       .then((page) => {
         if (!current) return;
         setStores((previous) => {
@@ -118,6 +136,10 @@ export function TripRequestScreen({
           for (const store of page.items) byId.set(store.id, store);
           return [...byId.values()];
         });
+        setKnownStores((previous) => ({
+          ...previous,
+          ...Object.fromEntries(page.items.map((store) => [store.id, store])),
+        }));
         setStoreCursor(page.nextCursor);
       })
       .catch((cause) => {
@@ -132,7 +154,7 @@ export function TripRequestScreen({
     return () => {
       current = false;
     };
-  }, [client, storeRequest]);
+  }, [client, editing, search, storeRequest, storeSearch, tripId]);
 
   async function run(action: () => Promise<unknown>, close = true) {
     if (saving.current) return;
@@ -315,57 +337,70 @@ export function TripRequestScreen({
                 </View>
               ))}
               <Text style={styles.label}>Select stores in visit order</Text>
-              {stops
-                .filter((id) => !stores.some((store) => store.id === id))
-                .map((id) => (
-                  <VisitAction
-                    key={id}
-                    title={`Remove selected stop ${stops.indexOf(id) + 1}`}
-                    disabled={busy}
-                    onPress={() =>
-                      setStops((current) => current.filter((stop) => stop !== id))
-                    }
-                  />
-                ))}
-              {!loadingStores && !storeError && stores.length === 0 && (
-                <Text>No stores available.</Text>
-              )}
-              {stores.map((store) => {
-                const position = stops.indexOf(store.id);
-                return (
-                  <VisitAction
-                    key={store.id}
-                    title={
-                      position < 0
-                        ? `Add ${store.name}`
-                        : `Remove stop ${position + 1} · ${store.name}`
-                    }
-                    disabled={busy || (position < 0 && stops.length >= 50)}
-                    onPress={() =>
-                      setStops((current) =>
-                        current.includes(store.id)
-                          ? current.filter((id) => id !== store.id)
-                          : [...current, store.id]
-                      )
-                    }
-                  />
-                );
-              })}
+              <TextInput
+                accessibilityLabel="Search stores"
+                placeholder="Store name, city or region"
+                placeholderTextColor={theme.colors.textMuted}
+                style={styles.input}
+                value={storeSearch}
+                onChangeText={setStoreSearch}
+                maxLength={120}
+                autoCorrect={false}
+                returnKeyType="search"
+              />
+              {stops.map((id) => (
+                <VisitAction
+                  key={id}
+                  title={`Remove stop ${stops.indexOf(id) + 1}${knownStores[id] ? ` · ${knownStores[id].name}` : ""}`}
+                  disabled={busy}
+                  onPress={() =>
+                    setStops((current) => current.filter((stop) => stop !== id))
+                  }
+                />
+              ))}
+              {storeSearch.trim() === search &&
+                !loadingStores &&
+                !storeError &&
+                stores.length === 0 && (
+                  <Text style={styles.label}>
+                    {search ? "No matching stores." : "No stores available."}
+                  </Text>
+                )}
+              {storeSearch.trim() === search &&
+                stores
+                  .filter((store) => !stops.includes(store.id))
+                  .map((store) => (
+                    <VisitAction
+                      key={store.id}
+                      title={`Add ${store.name}${store.city ? ` · ${store.city}` : ""}`}
+                      disabled={busy || stops.length >= 50}
+                      onPress={() =>
+                        setStops((current) =>
+                          current.includes(store.id) || current.length >= 50
+                            ? current
+                            : [...current, store.id]
+                        )
+                      }
+                    />
+                  ))}
               {storeError && (
                 <Text accessibilityRole="alert" style={styles.error}>
                   {storeError}
                 </Text>
               )}
-              {loadingStores || storeError || storeCursor ? (
+              {loadingStores ||
+              storeSearch.trim() !== search ||
+              storeError ||
+              storeCursor ? (
                 <VisitAction
                   title={
-                    loadingStores
+                    loadingStores || storeSearch.trim() !== search
                       ? "Loading stores…"
                       : storeError
                         ? "Retry loading stores"
                         : "Load more stores"
                   }
-                  disabled={loadingStores || busy}
+                  disabled={loadingStores || storeSearch.trim() !== search || busy}
                   onPress={() => {
                     setLoadingStores(true);
                     setStoreRequest({
@@ -391,7 +426,9 @@ export function TripRequestScreen({
                     }
                   />
                   {draftMessage && (
-                    <Text accessibilityLiveRegion="polite">{draftMessage}</Text>
+                    <Text accessibilityLiveRegion="polite" style={styles.label}>
+                      {draftMessage}
+                    </Text>
                   )}
                 </>
               )}

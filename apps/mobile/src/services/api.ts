@@ -102,6 +102,13 @@ export interface MobileDashboardMetrics {
   tripsByStatus?: { in_progress: number };
 }
 
+export interface MobileOperationsReport {
+  timeWindow: { startDateFrom: string; startDateTo: string };
+  kpis: { overdueVisitsCount: number; activeStoresCount: number };
+  tripsByStatus: { status: string; label: string; count: number }[];
+  weeklyVisitsTrend: { week: string; visits: number; target: number }[];
+}
+
 export interface MobileNotification {
   auditEventId: string;
   tripId: string;
@@ -256,6 +263,23 @@ export class FieldTrackMobileApiClient {
     };
   }
 
+  async listApprovalsPage({ cursor, search }: { cursor?: string; search?: string }) {
+    const query = new URLSearchParams({
+      status: "submitted",
+      excludeOwnTrips: "true",
+      limit: "50",
+    });
+    if (cursor) query.set("cursor", cursor);
+    if (search) query.set("search", search);
+    const response = await this.requestEnvelope<MobileTripSummary[]>(
+      `approvals?${query}`
+    );
+    return {
+      items: response.data,
+      nextCursor: response.meta?.pagination?.nextCursor ?? null,
+    };
+  }
+
   private async request<T>(
     path: string,
     body?: object,
@@ -294,6 +318,10 @@ export class FieldTrackMobileApiClient {
       "dashboard?limit=1"
     );
     return result.metrics;
+  }
+
+  getOperationsReport(range: "7d" | "30d" | "quarter") {
+    return this.request<MobileOperationsReport>(`reports?range=${range}`);
   }
 
   updatePushDevice(token: string, enabled: boolean) {
@@ -402,9 +430,10 @@ export class FieldTrackMobileApiClient {
     });
   }
 
-  async listStoresPage(cursor?: string, limit = 30) {
+  async listStoresPage(cursor?: string, limit = 30, search?: string) {
     const query = new URLSearchParams({ limit: String(limit) });
     if (cursor) query.set("cursor", cursor);
+    if (search) query.set("search", search);
     const result = await this.requestEnvelope<RawStoreRecord[]>(`stores?${query}`);
     return {
       items: result.data,

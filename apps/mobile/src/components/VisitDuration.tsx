@@ -37,7 +37,7 @@ const useStyles = createThemedStyles((theme) =>
     panel: { paddingVertical: 16, gap: 8, alignItems: "center" },
     label: { fontSize: 14, color: theme.colors.textSecondary },
     duration: {
-      fontSize: 36,
+      fontSize: theme.type.metric,
       fontWeight: "600",
       color: theme.colors.textPrimary,
       fontVariant: ["tabular-nums"],

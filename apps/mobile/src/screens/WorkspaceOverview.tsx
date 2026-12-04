@@ -1,10 +1,14 @@
 import { formatTimestamp } from "../services/formatting";
+import { OperationsReport } from "../components/OperationsReport";
+import { RouteProgress } from "../components/RouteProgress";
+import { VisitAction } from "../components/VisitAction";
+import { openStoreDirections, hasStoreCoordinates } from "../services/directions";
 import { WorkspaceHeader } from "../components/WorkspaceHeader";
 import { NativeIcon } from "../components/NativeIcon";
 import { setWorkspacePush, supportsWorkspacePush } from "../services/workspacePush";
 import { arrivalsEnabled, setArrivalsEnabled } from "../services/arrivalNotifications";
 import { useDeviceLock } from "../components/DeviceLock";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -12,6 +16,7 @@ import {
   Pressable,
   RefreshControl,
   ScrollView,
+  useWindowDimensions,
   StyleSheet,
   Text,
   View,
@@ -39,23 +44,33 @@ export function WorkspaceOverview({
   trip,
   onSelectTrip,
   onTrips,
+  onApprovals,
+  onActivity,
   onNotificationTrip,
   onSignOut,
   onResumeTrip,
   onNotifications,
 }: {
-  tab: Exclude<WorkspaceTab, "Trips">;
+  tab: Exclude<WorkspaceTab, "Trips" | "Approvals">;
   inboxFirst: boolean;
   session: MobileAuthSession;
   trip: MobileTrip | null;
-  onSelectTrip: (trip: MobileTrip, client: FieldTrackMobileApiClient) => void;
+  onSelectTrip: (
+    trip: MobileTrip,
+    client: FieldTrackMobileApiClient,
+    checkInStopId?: string
+  ) => void;
   onTrips: () => void;
+  onApprovals: () => void;
+  onActivity: () => void;
   onNotificationTrip: (tripId: string) => void;
   onSignOut: () => void;
-  onResumeTrip: () => void;
+  onResumeTrip: (checkInStopId?: string) => void;
   onNotifications: () => void;
 }) {
   const { styles, theme } = useStyles();
+  const { width, fontScale } = useWindowDimensions();
+  const compactNumbers = width / fontScale < 265;
   const lock = useDeviceLock();
   const [pushStatus, setPushStatus] = useState("");
   const [arrivals, setArrivals] = useState<boolean | null>(null);
@@ -102,7 +117,10 @@ export function WorkspaceOverview({
     }
   }
   const membership = session.organizations.find(
-    (item) => item.organization.id === session.activeOrgId
+    (item) =>
+      item.organization.id === session.activeOrgId &&
+      item.status === "active" &&
+      item.organization.status !== "suspended"
   );
   const isAdmin = membership?.role === "admin";
   const canManage = membership?.role === "manager" || isAdmin;
@@ -137,6 +155,13 @@ export function WorkspaceOverview({
       }),
     [session.baseUrl, session.accessToken, session.activeOrgId]
   );
+
+  const reportClient = useMemo(createClient, [createClient]);
+  const openWeb = (path: string) => {
+    void Linking.openURL(new URL(path, session.baseUrl).toString()).catch(() =>
+      setError("Could not open FieldTrack in your browser.")
+    );
+  };
 
   useEffect(() => {
     if (tab === "Profile" || !session.activeOrgId) {
@@ -174,7 +199,12 @@ export function WorkspaceOverview({
             ) ??
             null;
           if (current) setToday(scheduled);
-          if (tab === "Home" && !canManage && scheduled && !trip) {
+          if (
+            tab === "Home" &&
+            !canManage &&
+            scheduled &&
+            (!trip || trip.status === "completed")
+          ) {
             const itinerary = await client.getExecutableTrip(scheduled.id);
             if (current) setTodayItinerary(itinerary);
           }
@@ -247,7 +277,8 @@ export function WorkspaceOverview({
   ]);
 
   useEffect(() => {
-    if (tab !== "Activity") return;
+    if (!session.activeOrgId || (tab !== "Activity" && (tab !== "Home" || canManage)))
+      return;
     let current = true;
     let generation = 0;
     const scope = outboxScope(createClient(), session.user.id);
@@ -271,7 +302,7 @@ export function WorkspaceOverview({
       current = false;
       unsubscribe();
     };
-  }, [createClient, revision, session.user.id, tab]);
+  }, [canManage, createClient, session.activeOrgId, session.user.id, tab]);
 
   async function loadMoreVisits() {
     if (!visitCursor || loading || pageRequest.current) return;
@@ -303,18 +334,18 @@ export function WorkspaceOverview({
     }
   }
 
-  async function openTrip() {
+  async function openTrip(checkInStopId?: string) {
     if (trip && (trip.status === "approved" || trip.status === "in_progress")) {
-      return onResumeTrip();
+      return onResumeTrip(checkInStopId);
     }
     if (!today) return onTrips();
     if (todayItinerary?.id === today.id)
-      return onSelectTrip(todayItinerary, createClient());
+      return onSelectTrip(todayItinerary, createClient(), checkInStopId);
     setLoading(true);
     setError(null);
     try {
       const client = createClient();
-      onSelectTrip(await client.getExecutableTrip(today.id), client);
+      onSelectTrip(await client.getExecutableTrip(today.id), client, checkInStopId);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not open trip.");
     } finally {
@@ -326,7 +357,12 @@ export function WorkspaceOverview({
     trip && (trip.status === "approved" || trip.status === "in_progress") ? trip : null;
   const itinerary =
     currentTrip ?? (todayItinerary?.id === today?.id ? todayItinerary : null);
-  const nextStop = itinerary?.stops.find((stop) => stop.status === "planned");
+  const nextStop =
+    itinerary?.stops.find((stop) => stop.id === itinerary.progress?.nextStopId) ??
+    itinerary?.stops.find((stop) => stop.status === "planned");
+  const schedule = itinerary?.progress?.rows.find(
+    (row) => row.id === nextStop?.id
+  )?.schedule;
   const stopCount = itinerary?.stops.length ?? 0;
   const visitedStopCount =
     itinerary?.stops.filter((stop) => stop.status === "visited").length ?? 0;
@@ -346,7 +382,7 @@ export function WorkspaceOverview({
               ? "Visit history"
               : tab === "Check In"
                 ? "Visits"
-                : "Profile"
+                : "More"
         }
         context={
           tab === "Home" && !canManage
@@ -376,6 +412,21 @@ export function WorkspaceOverview({
     </View>
   );
 
+  const queueNotice = queued && queued.count > 0 && (
+    <View style={[styles.card, styles.queueNotice]} accessibilityLiveRegion="polite">
+      <Text style={styles.title}>
+        {queued.blocked ? "Sync needs attention" : "Waiting to sync"}
+      </Text>
+      <Text style={styles.text}>
+        {queued.count} {queued.count === 1 ? "action is" : "actions are"} saved on this
+        device.
+      </Text>
+      {queued.blocked && (
+        <Action text="Open visit itinerary" onPress={() => void openTrip()} light />
+      )}
+    </View>
+  );
+
   if (tab === "Activity") {
     return (
       <FlatList
@@ -388,18 +439,7 @@ export function WorkspaceOverview({
         ListHeaderComponent={
           <>
             {heading}
-            {queued && queued.count > 0 && (
-              <View style={styles.card} accessibilityLiveRegion="polite">
-                <Text style={styles.title}>
-                  {queued.blocked ? "Visit sync needs attention" : "Waiting to sync"}
-                </Text>
-                <Text style={styles.text}>
-                  {queued.count} {queued.count === 1 ? "action is" : "actions are"} saved
-                  on this device.
-                </Text>
-                {queued.blocked && <Action text="Go to trips" onPress={onTrips} />}
-              </View>
-            )}
+            {queueNotice}
           </>
         }
         ListFooterComponent={
@@ -556,126 +596,184 @@ export function WorkspaceOverview({
       {heading}
       {inboxFirst && inbox}
       {tab === "Profile" ? (
-        <View style={styles.card}>
-          <Text style={styles.title}>{session.user.email}</Text>
-          <Text style={styles.text}>
-            {membership?.role.replaceAll("_", " ") ?? "Workspace access pending"}
-          </Text>
-          <Text style={styles.text}>
-            Visit location is captured at check-in and when available at checkout. Nearby
-            store reminders are optional.
-          </Text>
-          {preferenceError && (
-            <Text accessibilityRole="alert" style={styles.error}>
-              {preferenceError}
+        <>
+          <View style={styles.card}>
+            <Text accessibilityRole="header" style={styles.title}>
+              Workspace
             </Text>
-          )}
-          {arrivals === null && !loadingPreferences && (
-            <Action
-              text="Retry loading settings"
-              onPress={() => setPreferenceAttempt((value) => value + 1)}
-            />
-          )}
-          {savingPreference && (
-            <Text accessibilityLiveRegion="polite" style={styles.text}>
-              Saving settings…
-            </Text>
-          )}
-          <Action
-            text={lock.enabled ? "Disable device lock" : "Enable device lock"}
-            disabled={savingPreference}
-            onPress={() => void updatePreference(lock.toggle)}
-          />
-          <Action
-            text={
-              loadingPreferences
-                ? "Loading arrival settings…"
-                : arrivals
-                  ? "Turn off arrival reminders"
-                  : "Turn on arrival reminders"
-            }
-            disabled={savingPreference || loadingPreferences || arrivals === null}
-            onPress={() =>
-              void updatePreference(async () => {
-                const next = !arrivals;
-                await setArrivalsEnabled(next);
-                setArrivals(next);
-              })
-            }
-          />
-          {supportsWorkspacePush(session) && (
-            <>
-              {([true, false] as const).map((enable) => (
+            <Action text="Visit history" onPress={onActivity} light full />
+            <Action text="Notifications" onPress={onNotifications} light full />
+            {canManage && (
+              <>
                 <Action
-                  key={String(enable)}
-                  text={
-                    enable
-                      ? "Enable workspace notifications"
-                      : "Disable workspace notifications"
-                  }
-                  disabled={savingPreference}
-                  onPress={() =>
-                    void updatePreference(async () => {
-                      setPushStatus("");
-                      await setWorkspacePush(session, enable);
-                      setPushStatus(
-                        enable
-                          ? "Workspace notifications enabled."
-                          : "Workspace notifications disabled."
-                      );
-                    })
-                  }
+                  text="Review visits on the web"
+                  onPress={() => openWeb("/visits")}
+                  light
+                  full
                 />
-              ))}
-              {pushStatus ? (
-                <Text accessibilityLiveRegion="polite">{pushStatus}</Text>
-              ) : null}
-            </>
-          )}
-          <Action text="Sign out" onPress={onSignOut} />
-        </View>
+                <Action
+                  text="Reports on the web"
+                  onPress={() => openWeb("/reports")}
+                  light
+                  full
+                />
+                <Action
+                  text="Stores on the web"
+                  onPress={() => openWeb("/stores")}
+                  light
+                  full
+                />
+              </>
+            )}
+            {isAdmin && (
+              <>
+                <Action
+                  text="People and teams on the web"
+                  onPress={() => openWeb("/team")}
+                  light
+                  full
+                />
+                <Action
+                  text="Audit log on the web"
+                  onPress={() => openWeb("/audit")}
+                  light
+                  full
+                />
+                <Action
+                  text="Workspace settings on the web"
+                  onPress={() => openWeb("/settings")}
+                  light
+                  full
+                />
+              </>
+            )}
+          </View>
+          <View style={styles.card}>
+            <Text accessibilityRole="header" style={styles.title}>
+              Profile and preferences
+            </Text>
+            <Text style={styles.title}>{session.user.email}</Text>
+            <Text style={styles.text}>
+              {membership?.role.replaceAll("_", " ") ?? "Workspace access pending"}
+            </Text>
+            <Text style={styles.text}>
+              Visit location is captured at check-in and when available at checkout.
+              Nearby store reminders are optional.
+            </Text>
+            {preferenceError && (
+              <Text accessibilityRole="alert" style={styles.error}>
+                {preferenceError}
+              </Text>
+            )}
+            {arrivals === null && !loadingPreferences && (
+              <Action
+                text="Retry loading settings"
+                onPress={() => setPreferenceAttempt((value) => value + 1)}
+              />
+            )}
+            {savingPreference && (
+              <Text accessibilityLiveRegion="polite" style={styles.text}>
+                Saving settings…
+              </Text>
+            )}
+            <Action
+              text={lock.enabled ? "Disable device lock" : "Enable device lock"}
+              disabled={savingPreference}
+              onPress={() => void updatePreference(lock.toggle)}
+            />
+            <Action
+              text={
+                loadingPreferences
+                  ? "Loading arrival settings…"
+                  : arrivals
+                    ? "Turn off arrival reminders"
+                    : "Turn on arrival reminders"
+              }
+              disabled={savingPreference || loadingPreferences || arrivals === null}
+              onPress={() =>
+                void updatePreference(async () => {
+                  const next = !arrivals;
+                  await setArrivalsEnabled(next);
+                  setArrivals(next);
+                })
+              }
+            />
+            {supportsWorkspacePush(session) && (
+              <>
+                {([true, false] as const).map((enable) => (
+                  <Action
+                    key={String(enable)}
+                    text={
+                      enable
+                        ? "Enable workspace notifications"
+                        : "Disable workspace notifications"
+                    }
+                    disabled={savingPreference}
+                    onPress={() =>
+                      void updatePreference(async () => {
+                        setPushStatus("");
+                        await setWorkspacePush(session, enable);
+                        setPushStatus(
+                          enable
+                            ? "Workspace notifications enabled."
+                            : "Workspace notifications disabled."
+                        );
+                      })
+                    }
+                  />
+                ))}
+                {pushStatus ? (
+                  <Text accessibilityLiveRegion="polite" style={styles.text}>
+                    {pushStatus}
+                  </Text>
+                ) : null}
+              </>
+            )}
+            <Action text="Sign out" onPress={onSignOut} light />
+          </View>
+        </>
       ) : (
         <>
           {(tab !== "Home" || !canManage) && (
             <>
-              <View style={styles.tripCard}>
-                <Text style={styles.tripLabel}>
+              <View style={styles.card}>
+                <Text style={styles.text}>
                   {tab === "Check In"
                     ? "Visit itinerary"
                     : (itinerary?.status ?? today?.status) === "in_progress"
                       ? "Active trip"
                       : "Today’s route"}
                 </Text>
-                <Text accessibilityRole="header" style={styles.tripTitle}>
-                  {itinerary?.title ??
-                    today?.title ??
-                    (loading
-                      ? "Finding your trip…"
-                      : error
-                        ? "Trip unavailable"
-                        : "No trip scheduled")}
-                </Text>
-                {stopCount > 0 && (
-                  <View
-                    accessible
-                    accessibilityRole="progressbar"
-                    accessibilityLabel="Stops visited"
-                    accessibilityValue={{ min: 0, max: stopCount, now: visitedStopCount }}
-                    style={styles.tripProgress}
-                  >
-                    <View style={styles.tripProgressTrack}>
-                      <View
-                        style={[
-                          styles.tripProgressFill,
-                          { width: `${(100 * visitedStopCount) / stopCount}%` },
-                        ]}
-                      />
-                    </View>
-                    <Text style={styles.tripLabel}>
-                      {visitedStopCount} of {stopCount} stops visited
+                <View style={styles.tripSummary}>
+                  <View style={styles.stopDescription}>
+                    <Text accessibilityRole="header" style={styles.tripTitle}>
+                      {itinerary?.title ??
+                        today?.title ??
+                        (loading
+                          ? "Finding your trip…"
+                          : error
+                            ? "Trip unavailable"
+                            : "No trip scheduled")}
                     </Text>
+                    {stopCount > 0 && (
+                      <Text
+                        accessibilityRole="progressbar"
+                        accessibilityLabel="Stops visited"
+                        accessibilityValue={{
+                          min: 0,
+                          max: stopCount,
+                          now: visitedStopCount,
+                        }}
+                        style={styles.text}
+                      >
+                        {visitedStopCount} of {stopCount} stops visited
+                      </Text>
+                    )}
                   </View>
-                )}
+                  {stopCount > 0 && (
+                    <RouteProgress visited={visitedStopCount} total={stopCount} />
+                  )}
+                </View>
                 {!nextStop && (
                   <Action
                     text={
@@ -685,28 +783,49 @@ export function WorkspaceOverview({
                           ? "Open trip"
                           : "Browse trips"
                     }
-                    disabled={loading && !currentTrip}
+                    disabled={loading}
                     onPress={() => void openTrip()}
-                    light
+                    full
                   />
                 )}
               </View>
               {nextStop && (
-                <View style={styles.card}>
-                  <Text style={styles.text}>Next visit</Text>
-                  <Text accessibilityRole="header" style={styles.title}>
+                <View style={[styles.card, styles.nextCard]}>
+                  <Text style={styles.nextLabel}>
+                    Next visit · Stop {nextStop.sequenceNumber}
+                  </Text>
+                  <Text accessibilityRole="header" style={styles.tripTitle}>
                     {nextStop.storeName}
                   </Text>
-                  {nextStop.city ? (
-                    <Text style={styles.text}>{nextStop.city}</Text>
-                  ) : null}
-                  <Action
-                    text="Open visit itinerary"
-                    onPress={() => void openTrip()}
-                    full
-                  />
+                  <Text style={styles.text}>
+                    {[nextStop.addressLine1, nextStop.city].filter(Boolean).join(", ")}
+                  </Text>
+                  {schedule && <Text style={styles.text}>{schedule}</Text>}
+                  <View style={styles.notificationActions}>
+                    {hasStoreCoordinates(nextStop) && (
+                      <Action
+                        text="Directions"
+                        light
+                        onPress={() => {
+                          void openStoreDirections(nextStop).catch(() =>
+                            setError("Could not open directions.")
+                          );
+                        }}
+                      />
+                    )}
+                    <Action
+                      text={queued && queued.count > 0 ? "Open itinerary" : "Check in"}
+                      disabled={loading && !currentTrip}
+                      onPress={() =>
+                        void openTrip(
+                          queued && queued.count > 0 ? undefined : nextStop.id
+                        )
+                      }
+                    />
+                  </View>
                 </View>
               )}
+              {tab === "Home" && queueNotice}
             </>
           )}
 
@@ -722,6 +841,7 @@ export function WorkspaceOverview({
                     accessibilityRole="button"
                     accessibilityLabel={`View itinerary for ${stop.storeName}`}
                     onPress={() => void openTrip()}
+                    android_ripple={{ color: theme.colors.primarySoft }}
                     style={styles.itineraryRow}
                   >
                     <View
@@ -730,15 +850,15 @@ export function WorkspaceOverview({
                         stop.status === "visited" && styles.visitedMarker,
                       ]}
                     >
-                      <NativeIcon
-                        name={stop.status === "visited" ? "check" : "store"}
-                        size={17}
-                        color={
-                          stop.status === "visited"
-                            ? theme.colors.emeraldText
-                            : theme.colors.link
-                        }
-                      />
+                      {stop.status === "visited" ? (
+                        <NativeIcon
+                          name="check"
+                          size={18}
+                          color={theme.colors.emeraldText}
+                        />
+                      ) : (
+                        <Text style={styles.nextLabel}>{stop.sequenceNumber}</Text>
+                      )}
                     </View>
                     <View style={styles.stopDescription}>
                       <Text style={styles.storeName}>{stop.storeName}</Text>
@@ -763,7 +883,7 @@ export function WorkspaceOverview({
                 {isAdmin ? "Organization activity" : "Team work queue"}
               </Text>
               {metrics ? (
-                <View style={styles.metrics}>
+                <View style={[styles.metrics, compactNumbers && styles.metricsList]}>
                   {(isAdmin
                     ? [
                         ["Completed visits", metrics.completedVisits],
@@ -778,9 +898,18 @@ export function WorkspaceOverview({
                         ["Completed visits", metrics.completedVisits],
                       ]
                   ).map(([label, value]) => (
-                    <View key={label} style={[styles.card, styles.metric]}>
+                    <View
+                      key={label}
+                      style={[
+                        styles.card,
+                        styles.metric,
+                        compactNumbers && styles.metricRow,
+                      ]}
+                    >
                       <Text style={styles.metricValue}>{value}</Text>
-                      <Text style={styles.text}>{label}</Text>
+                      <Text style={[styles.text, compactNumbers && styles.metricLabel]}>
+                        {label}
+                      </Text>
                     </View>
                   ))}
                 </View>
@@ -794,22 +923,17 @@ export function WorkspaceOverview({
                   Team metrics unavailable. Pull to refresh.
                 </Text>
               )}
+              <Action text="Review approvals" onPress={onApprovals} full />
               <Action
-                text={isAdmin ? "Open workspace trips" : "Review team trips"}
+                text={isAdmin ? "Workspace trips" : "Team trips"}
                 onPress={onTrips}
-                full
-              />
-              <Action
-                text="Manage store locations on the web"
-                onPress={() => {
-                  void Linking.openURL(
-                    new URL("/stores", session.baseUrl).toString()
-                  ).catch(() =>
-                    setError("Could not open store management in your browser.")
-                  );
-                }}
                 light
                 full
+              />
+              <OperationsReport
+                client={reportClient}
+                revision={revision}
+                admin={isAdmin}
               />
             </View>
           )}
@@ -935,29 +1059,27 @@ function Action({
   light?: boolean;
   full?: boolean;
 }) {
-  const { styles } = useStyles();
   return (
-    <Pressable
-      accessibilityRole="button"
-      disabled={disabled}
+    <VisitAction
+      title={text}
       onPress={onPress}
-      accessibilityState={{ disabled }}
-      style={({ pressed }) => [
-        styles.button,
-        light && styles.lightButton,
-        full && styles.fullButton,
-        (pressed || disabled) && styles.dimmed,
-      ]}
-    >
-      <Text style={[styles.buttonText, light && styles.lightButtonText]}>{text}</Text>
-    </Pressable>
+      disabled={disabled}
+      primary={!light}
+      full={full}
+    />
   );
 }
 
 const useStyles = createThemedStyles((theme) =>
   StyleSheet.create({
     page: { flex: 1 },
-    content: { padding: 16, gap: 16, width: "100%", maxWidth: 720, alignSelf: "center" },
+    content: {
+      padding: theme.space.lg,
+      gap: theme.space.lg,
+      width: "100%",
+      maxWidth: 720,
+      alignSelf: "center",
+    },
     header: { gap: 4, paddingVertical: 8 },
     section: { gap: 8 },
     notificationRow: {
@@ -968,20 +1090,17 @@ const useStyles = createThemedStyles((theme) =>
     },
     notificationUnread: { color: theme.colors.link, fontWeight: "600" },
     notificationActions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-    tripCard: {
-      backgroundColor: theme.colors.primary,
-      padding: 15,
-      borderRadius: theme.radii.hero,
-      gap: 8,
-    },
-    tripProgress: { gap: 8 },
-    tripProgressTrack: {
-      height: 4,
-      borderRadius: 2,
-      overflow: "hidden",
+    tripSummary: { flexDirection: "row", alignItems: "center", gap: theme.space.md },
+    nextCard: {
       backgroundColor: theme.colors.primarySoft,
+      borderColor: theme.colors.primarySoft,
     },
-    tripProgressFill: { height: "100%", backgroundColor: theme.colors.onPrimary },
+    queueNotice: { backgroundColor: theme.colors.warningSoft },
+    nextLabel: {
+      color: theme.colors.link,
+      fontSize: theme.type.supporting,
+      fontWeight: "600",
+    },
     itineraryRow: {
       flexDirection: "row",
       gap: 12,
@@ -1009,13 +1128,28 @@ const useStyles = createThemedStyles((theme) =>
       alignItems: "center",
     },
     visitedMarker: { backgroundColor: theme.colors.emeraldSoft },
-    fullButton: { alignSelf: "stretch", alignItems: "center" },
     stopDescription: { flex: 1, gap: 4 },
-    tripTitle: { color: theme.colors.onPrimary, fontSize: 20, fontWeight: "700" },
-    tripLabel: { color: theme.colors.onPrimary, fontSize: 15 },
+    tripTitle: {
+      color: theme.colors.textPrimary,
+      fontSize: theme.type.section,
+      fontWeight: "700",
+    },
     metrics: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    metricsList: { flexDirection: "column" },
+    metricRow: {
+      flexBasis: "auto",
+      flexDirection: "row",
+      alignItems: "center",
+      gap: theme.space.md,
+    },
+    metricLabel: { flex: 1 },
     metric: { flexGrow: 1, flexBasis: "45%", marginBottom: 0 },
-    metricValue: { fontSize: 24, fontWeight: "600", color: theme.colors.textPrimary },
+    metricValue: {
+      fontSize: theme.type.metric,
+      fontVariant: ["tabular-nums"],
+      fontWeight: "600",
+      color: theme.colors.textPrimary,
+    },
     heading: { color: theme.colors.textPrimary, fontSize: 28, fontWeight: "600" },
     title: { color: theme.colors.textPrimary, fontSize: 18, fontWeight: "600" },
     text: { color: theme.colors.textSecondary, fontSize: 15 },
@@ -1027,19 +1161,6 @@ const useStyles = createThemedStyles((theme) =>
       borderRadius: theme.radii.card,
       padding: 16,
       gap: 8,
-      marginBottom: 10,
     },
-    button: {
-      backgroundColor: theme.colors.primary,
-      paddingHorizontal: 16,
-      minHeight: 48,
-      justifyContent: "center",
-      alignSelf: "flex-start",
-      borderRadius: 10,
-    },
-    lightButton: { backgroundColor: theme.colors.canvasBg },
-    lightButtonText: { color: theme.colors.textPrimary },
-    dimmed: { opacity: 0.7 },
-    buttonText: { color: theme.colors.onPrimary, fontWeight: "600" },
   })
 );

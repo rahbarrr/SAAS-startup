@@ -12,10 +12,12 @@ import {
   ActivityIndicator,
   Alert,
   AppState,
+  BackHandler,
   StatusBar,
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
 } from "react-native";
 import {
   SafeAreaProvider,
@@ -64,6 +66,7 @@ function WorkspaceApp({
     tripId: string;
   } | null>(null);
   const [inboxRequest, setInboxRequest] = useState<string | null>(null);
+  const [checkInStopId, setCheckInStopId] = useState<string>();
   const [tab, setTab] = useState<WorkspaceTab>("Home");
   const [session, setSession] = useState<MobileAuthSession | null>(null);
   const [selectedTrip, setSelectedTrip] = useState<MobileTrip | null>(activeTrip);
@@ -311,7 +314,8 @@ function WorkspaceApp({
 
   const handleSelectTrip = async (
     trip: MobileTrip,
-    client: FieldTrackMobileApiClient
+    client: FieldTrackMobileApiClient,
+    stopId?: string
   ) => {
     if (selectedTrip && selectedTrip.id !== trip.id) {
       await GeofenceManager.stopGeofencing();
@@ -325,6 +329,7 @@ function WorkspaceApp({
       const scope = JSON.stringify([session.baseUrl, client.getOrgId(), session.user.id]);
       void saveTripSnapshot(scope, trip).catch(() => {});
     }
+    setCheckInStopId(stopId);
     setTab("Check In");
     setSelectedTrip(trip);
     setSelectedApiClient(client);
@@ -361,7 +366,36 @@ function WorkspaceApp({
     );
   }, []);
 
+  const clearCheckInRequest = React.useCallback(() => setCheckInStopId(undefined), []);
   const handleBackToTrips = () => setTab("Trips");
+  const activeMembership = session?.organizations.find(
+    ({ organization, status }) =>
+      organization.id === orgId &&
+      status === "active" &&
+      organization.status !== "suspended"
+  );
+  const role = activeMembership?.role;
+  const canReview = role === "manager" || role === "admin";
+  const screen = tab === "Approvals" && !canReview ? "Home" : tab;
+  const { width } = useWindowDimensions();
+  const rail = width >= 720;
+  const showNavigation = Boolean(activeMembership) && !isRestoringSession;
+
+  useEffect(() => {
+    if (!session || screen === "Home" || screen === "Trips" || screen === "Approvals")
+      return;
+    const listener = BackHandler.addEventListener("hardwareBackPress", () => {
+      setTab(
+        screen === "Activity"
+          ? "Profile"
+          : screen === "Check In" && selectedTrip
+            ? "Trips"
+            : "Home"
+      );
+      return true;
+    });
+    return () => listener.remove();
+  }, [screen, selectedTrip, session]);
 
   const handleSignOut = () =>
     Alert.alert(
@@ -400,77 +434,98 @@ function WorkspaceApp({
     setSession(null);
   };
 
+  const navigation = showNavigation && (
+    <WorkspaceTabs
+      role={role}
+      rail={rail}
+      selected={screen}
+      onSelect={(next) => {
+        if (next !== "Trips") setNotificationTrip(null);
+        setInboxRequest(null);
+        clearCheckInRequest();
+        setTab(next);
+      }}
+    />
+  );
+
   return (
-    <>
-      {selectedTrip && selectedApiClient && (tab === "Check In" || !session) ? (
-        <ActiveTripScreen
-          key={selectedTrip.id}
-          trip={selectedTrip}
-          apiClient={selectedApiClient}
-          currentUserId={session?.user.id}
-          usingCachedTrip={usingCachedTrip}
-          onBackToTrips={session ? handleBackToTrips : undefined}
-          onTripUnavailable={session ? handleTripUnavailable : undefined}
-          onTripUpdated={handleTripUpdated}
-        />
-      ) : isRestoringSession ? (
-        <View style={styles.loadingState}>
-          <ActivityIndicator size="large" color={theme.colors.primary} />
-          <Text style={styles.loadingText}>Initializing FieldTrack Mobile…</Text>
-        </View>
-      ) : session && (tab === "Trips" || !session.activeOrgId) ? (
-        <TripSelectorScreen
-          key={JSON.stringify([session.baseUrl, session.activeOrgId, session.user.id])}
-          session={session}
-          notificationTripId={notificationTripId}
-          onNotificationTripClosed={() => setNotificationTrip(null)}
-          onSessionUpdated={(updated) => setSession(updated)}
-          onSelectOrganization={handleSelectOrganization}
-          onSelectTrip={handleSelectTrip}
-          onSignOut={handleSignOut}
-        />
-      ) : session && tab !== "Trips" ? (
-        <WorkspaceOverview
-          key={JSON.stringify([
-            session.baseUrl,
-            session.activeOrgId,
-            session.user.id,
-            tab,
-            inboxRequest,
-          ])}
-          tab={tab}
-          inboxFirst={tab === "Home" && inboxRequest !== null}
-          session={session}
-          trip={selectedTrip}
-          onSelectTrip={handleSelectTrip}
-          onTrips={() => setTab("Trips")}
-          onNotificationTrip={(tripId) => {
-            setNotificationTrip({ scope: workspaceScope, tripId });
-            setTab("Trips");
-          }}
-          onSignOut={handleSignOut}
-          onResumeTrip={() => setTab("Check In")}
-          onNotifications={() => setInboxRequest(String(Date.now()))}
-        />
-      ) : (
-        <SignInScreen onSignedIn={handleSignedIn} />
-      )}
-      {session?.activeOrgId && !isRestoringSession && (
-        <WorkspaceTabs
-          role={
-            session.organizations.find(
-              (item) => item.organization.id === session.activeOrgId
-            )?.role
-          }
-          selected={tab}
-          onSelect={(next) => {
-            if (next !== "Trips") setNotificationTrip(null);
-            setInboxRequest(null);
-            setTab(next);
-          }}
-        />
-      )}
-    </>
+    <View style={[styles.workspace, rail && showNavigation && styles.workspaceRail]}>
+      {rail && navigation}
+      <View style={styles.workspace}>
+        {selectedTrip && selectedApiClient && (screen === "Check In" || !session) ? (
+          <ActiveTripScreen
+            key={selectedTrip.id}
+            trip={selectedTrip}
+            apiClient={selectedApiClient}
+            currentUserId={session?.user.id}
+            usingCachedTrip={usingCachedTrip}
+            checkInStopId={checkInStopId}
+            onCheckInRequestHandled={clearCheckInRequest}
+            onBackToTrips={session ? handleBackToTrips : undefined}
+            onTripUnavailable={session ? handleTripUnavailable : undefined}
+            onTripUpdated={handleTripUpdated}
+          />
+        ) : isRestoringSession ? (
+          <View style={styles.loadingState}>
+            <ActivityIndicator size="large" color={theme.colors.primary} />
+            <Text style={styles.loadingText}>Initializing FieldTrack Mobile…</Text>
+          </View>
+        ) : session &&
+          (screen === "Trips" || screen === "Approvals" || !session.activeOrgId) ? (
+          <TripSelectorScreen
+            key={JSON.stringify([
+              session.baseUrl,
+              session.activeOrgId,
+              session.user.id,
+              screen,
+            ])}
+            approvalQueue={screen === "Approvals"}
+            onBack={session.activeOrgId ? () => setTab("Home") : undefined}
+            session={session}
+            notificationTripId={notificationTripId}
+            onNotificationTripClosed={() => setNotificationTrip(null)}
+            onSessionUpdated={(updated) => setSession(updated)}
+            onSelectOrganization={handleSelectOrganization}
+            onSelectTrip={handleSelectTrip}
+            onSignOut={handleSignOut}
+          />
+        ) : session && screen !== "Trips" && screen !== "Approvals" ? (
+          <WorkspaceOverview
+            key={JSON.stringify([
+              session.baseUrl,
+              session.activeOrgId,
+              session.user.id,
+              screen,
+              inboxRequest,
+            ])}
+            tab={screen}
+            inboxFirst={screen === "Home" && inboxRequest !== null}
+            session={session}
+            trip={selectedTrip}
+            onSelectTrip={handleSelectTrip}
+            onTrips={() => setTab("Trips")}
+            onApprovals={() => setTab("Approvals")}
+            onActivity={() => setTab("Activity")}
+            onNotificationTrip={(tripId) => {
+              setNotificationTrip({ scope: workspaceScope, tripId });
+              setTab("Trips");
+            }}
+            onSignOut={handleSignOut}
+            onResumeTrip={(stopId) => {
+              setCheckInStopId(stopId);
+              setTab("Check In");
+            }}
+            onNotifications={() => {
+              setTab("Home");
+              setInboxRequest(String(Date.now()));
+            }}
+          />
+        ) : (
+          <SignInScreen onSignedIn={handleSignedIn} />
+        )}
+      </View>
+      {!rail && navigation}
+    </View>
   );
 }
 
@@ -491,6 +546,8 @@ export default App;
 
 const useStyles = createThemedStyles((theme) =>
   StyleSheet.create({
+    workspace: { flex: 1 },
+    workspaceRail: { flexDirection: "row" },
     safeArea: {
       flex: 1,
       backgroundColor: theme.colors.canvasBg,

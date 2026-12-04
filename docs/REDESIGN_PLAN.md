@@ -145,3 +145,7 @@ Local verification covered 668 web/database tests, 56 native tests, and Android/
 The geofence event schema now uses the shared 150 m store default when a device omits its radius. The automatic departure regression in `phase11-mobile-geofencing.test.ts` previously recorded 120 m for that input. All seven geofencing service tests passed after the change.
 
 A disposable four-store itinerary retained the chosen order, arrival times and service durations after manual reordering, optimization and reload. After two checkouts, the employee mobile web and admin desktop views showed 50% completion, two remaining stores and the expected next stop. The Android API 36 QA app showed the same visit counts and next store. The four-store run used straight-line estimates. Earlier road geometry evidence covers a separate three-store Geoapify run. The verification package includes the screenshots. Physical-device testing and remote push delivery remain open.
+
+## December 4 Android field operations pass
+
+The dedicated `codex/android-field-operations-ux` branch adds the navy design tokens, native role navigation, Today route actions and queue visibility, an approval inbox, interactive reports and store search. The [Android implementation report](../MOBILE_UI_UX_IMPLEMENTATION_REPORT.md) records the modified files, emulator screenshots, executed checks, and remaining staging and physical-device verification.

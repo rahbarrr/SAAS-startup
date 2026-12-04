@@ -76,7 +76,11 @@ const useStyles = createThemedStyles((theme) =>
       fontWeight: "600",
       fontSize: 13,
     },
-    action: { minHeight: 48, justifyContent: "center", paddingHorizontal: 11 },
+    action: {
+      minHeight: theme.control.target,
+      justifyContent: "center",
+      paddingHorizontal: 11,
+    },
     actionText: { color: theme.colors.link, fontWeight: "700", fontSize: 13 },
   })
 );

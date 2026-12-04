@@ -98,12 +98,12 @@ const useStyles = createThemedStyles((theme) =>
       backgroundColor: theme.colors.periwinkle,
     },
     statusTitle: {
-      fontSize: 12,
+      fontSize: 13,
       fontWeight: "600",
       color: theme.colors.textPrimary,
     },
     statusSubtitle: {
-      fontSize: 11,
+      fontSize: 13,
       color: theme.colors.textSecondary,
       marginTop: 2,
     },
@@ -120,7 +120,7 @@ const useStyles = createThemedStyles((theme) =>
     buttonStartText: {
       color: theme.colors.onPrimary,
       fontWeight: "600",
-      fontSize: 12,
+      fontSize: 13,
     },
     buttonStop: {
       backgroundColor: theme.colors.surfaceCard,
@@ -129,13 +129,13 @@ const useStyles = createThemedStyles((theme) =>
     buttonStopText: {
       color: theme.colors.dangerText,
       fontWeight: "600",
-      fontSize: 12,
+      fontSize: 13,
     },
     buttonDisabled: {
       opacity: 0.5,
     },
     buttonText: {
-      fontSize: 12,
+      fontSize: 13,
       fontWeight: "600",
     },
   })

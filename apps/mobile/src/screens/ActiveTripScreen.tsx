@@ -2,19 +2,19 @@ import { formatTimestamp } from "../services/formatting";
 import { WorkspaceHeader } from "../components/WorkspaceHeader";
 import { NativeIcon } from "../components/NativeIcon";
 import { showArrivalNotification } from "../services/arrivalNotifications";
+import { hasStoreCoordinates, openStoreDirections } from "../services/directions";
 import { TripMap } from "../components/TripMap";
 import * as Location from "expo-location";
 import { VisitDuration } from "../components/VisitDuration";
 import { VisitAction } from "../components/VisitAction";
 import NetInfo from "@react-native-community/netinfo";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Alert,
   AppState,
   KeyboardAvoidingView,
   Platform,
   FlatList,
-  Linking,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -64,6 +64,8 @@ export interface ActiveTripScreenProps {
   apiClient: FieldTrackMobileApiClient;
   currentUserId?: string;
   usingCachedTrip?: boolean;
+  checkInStopId?: string;
+  onCheckInRequestHandled?: () => void;
   onBackToTrips?: () => void;
   onTripUnavailable?: () => void;
   onTripUpdated?: (updatedTrip: MobileTrip) => void;
@@ -74,6 +76,8 @@ export function ActiveTripScreen({
   apiClient,
   currentUserId,
   usingCachedTrip = false,
+  checkInStopId,
+  onCheckInRequestHandled,
   onBackToTrips,
   onTripUnavailable,
   onTripUpdated,
@@ -506,7 +510,7 @@ export function ActiveTripScreen({
     );
   };
 
-  const getCurrentDeviceCoords = async (): Promise<{
+  const getCurrentDeviceCoords = useCallback(async (): Promise<{
     latitude: number | null;
     longitude: number | null;
     accuracyMeters: number | null;
@@ -526,32 +530,64 @@ export function ActiveTripScreen({
       // Non-blocking fallback
     }
     return { latitude: null, longitude: null, accuracyMeters: null };
-  };
+  }, []);
 
-  const handleOpenCheckInModal = async (stop: MobileTripStop) => {
-    setCheckInCoords(null);
-    setDistanceToStore(null);
-    setSelectedStopForCheckIn(stop);
-    const coords = await getCurrentDeviceCoords();
-    setCheckInCoords(coords);
-
-    if (
-      coords.latitude !== null &&
-      coords.longitude !== null &&
-      stop.latitude !== null &&
-      stop.longitude !== null
-    ) {
-      const dist = calculateDistanceMeters(
-        coords.latitude,
-        coords.longitude,
-        stop.latitude,
-        stop.longitude
-      );
-      setDistanceToStore(dist);
-    } else {
+  const handleOpenCheckInModal = useCallback(
+    async (stop: MobileTripStop) => {
+      setCheckInCoords(null);
       setDistanceToStore(null);
-    }
-  };
+      setSelectedStopForCheckIn(stop);
+      const coords = await getCurrentDeviceCoords();
+      setCheckInCoords(coords);
+
+      if (
+        coords.latitude !== null &&
+        coords.longitude !== null &&
+        stop.latitude !== null &&
+        stop.longitude !== null
+      ) {
+        const dist = calculateDistanceMeters(
+          coords.latitude,
+          coords.longitude,
+          stop.latitude,
+          stop.longitude
+        );
+        setDistanceToStore(dist);
+      } else {
+        setDistanceToStore(null);
+      }
+    },
+    [getCurrentDeviceCoords]
+  );
+
+  useEffect(() => {
+    if (!checkInStopId || isLoadingVisit) return;
+    onCheckInRequestHandled?.();
+    if (
+      trip.ownerUserId !== currentUserId ||
+      trip.status === "completed" ||
+      activeVisitId ||
+      pending.length ||
+      visitLookupError ||
+      selectedStopForCheckIn
+    )
+      return;
+    const stop = trip.stops.find(
+      ({ id, status }) => id === checkInStopId && status === "planned"
+    );
+    if (stop) void handleOpenCheckInModal(stop);
+  }, [
+    activeVisitId,
+    checkInStopId,
+    currentUserId,
+    handleOpenCheckInModal,
+    isLoadingVisit,
+    onCheckInRequestHandled,
+    pending.length,
+    selectedStopForCheckIn,
+    trip,
+    visitLookupError,
+  ]);
 
   const handleRefreshGpsReading = async () => {
     if (!selectedStopForCheckIn) return;
@@ -563,7 +599,7 @@ export function ActiveTripScreen({
         setCheckInCoords({ latitude: null, longitude: null, accuracyMeters: null });
         Alert.alert(
           "Location permission denied",
-          "Enable precise location in device settings, then try Fresh GPS."
+          "Enable precise location in device settings, then tap Retry GPS."
         );
         return;
       }
@@ -595,7 +631,7 @@ export function ActiveTripScreen({
     } catch {
       setCheckInCoords({ latitude: null, longitude: null, accuracyMeters: null });
       setDistanceToStore(null);
-      Alert.alert("GPS unavailable", "Move to an open area and try Fresh GPS again.");
+      Alert.alert("GPS unavailable", "Move to an open area and tap Retry GPS.");
     }
   };
 
@@ -1044,7 +1080,7 @@ export function ActiveTripScreen({
           </>
         }
         renderItem={({ item }) => {
-          const hasCoords = item.latitude !== null && item.longitude !== null;
+          const hasCoords = hasStoreCoordinates(item);
           const isCurrentStop =
             Boolean(activeVisitId) &&
             acceptedStopId === item.id &&
@@ -1069,15 +1105,11 @@ export function ActiveTripScreen({
                     item.status === "visited" && styles.badgeVisited,
                   ]}
                 >
-                  <NativeIcon
-                    name={item.status === "visited" ? "check" : "store"}
-                    size={16}
-                    color={
-                      item.status === "visited"
-                        ? theme.colors.emeraldText
-                        : theme.colors.link
-                    }
-                  />
+                  {item.status === "visited" ? (
+                    <NativeIcon name="check" size={18} color={theme.colors.emeraldText} />
+                  ) : (
+                    <Text style={styles.stopNumber}>{item.sequenceNumber}</Text>
+                  )}
                 </View>
                 <View style={styles.stopInfo}>
                   <Text style={styles.storeName}>{item.storeName}</Text>
@@ -1104,8 +1136,7 @@ export function ActiveTripScreen({
                     accessibilityRole="button"
                     style={styles.directionsBtn}
                     onPress={() => {
-                      const url = `https://www.google.com/maps/dir/?api=1&destination=${item.latitude},${item.longitude}`;
-                      void Linking.openURL(url).catch(() =>
+                      void openStoreDirections(item).catch(() =>
                         Alert.alert("Directions unavailable")
                       );
                     }}
@@ -1148,7 +1179,7 @@ export function ActiveTripScreen({
                 onRevokeConsent={handleRevokeConsent}
               />
             )}
-            <TripMap stops={trip.stops} />
+            <TripMap stops={trip.stops} origin={trip.origin} />
           </>
         }
       />
@@ -1276,7 +1307,7 @@ const useStyles = createThemedStyles((theme) =>
     },
     stopSequence: {
       width: 28,
-      height: 28,
+      minHeight: 28,
       borderRadius: 14,
       backgroundColor: theme.colors.primarySoft,
       justifyContent: "center",
@@ -1293,15 +1324,20 @@ const useStyles = createThemedStyles((theme) =>
       color: theme.colors.textPrimary,
     },
     storeAddress: {
-      fontSize: 11.5,
+      fontSize: theme.type.supporting,
       color: theme.colors.textSecondary,
       marginTop: 1,
     },
-    stopStatusBadge: {
-      fontSize: 10,
+    stopNumber: {
+      color: theme.colors.link,
       fontWeight: "600",
-      textTransform: "uppercase",
-      paddingHorizontal: 10,
+      fontSize: theme.type.supporting,
+    },
+    stopStatusBadge: {
+      fontSize: 13,
+      flexShrink: 1,
+      fontWeight: "600",
+      paddingHorizontal: 8,
       paddingVertical: 4,
       borderRadius: theme.radii.pill,
     },
