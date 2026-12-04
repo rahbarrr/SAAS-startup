@@ -1,10 +1,10 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { createThemedStyles } from "../theme";
 
 const height = 44;
 
-export function ReportTrend({ values }: { values: number[] }) {
+export const ReportTrend = memo(function ReportTrend({ values }: { values: number[] }) {
   const { styles } = useStyles();
   const [width, setWidth] = useState(0);
   if (values.length < 2) return null;
@@ -44,7 +44,7 @@ export function ReportTrend({ values }: { values: number[] }) {
         })}
     </View>
   );
-}
+});
 
 const useStyles = createThemedStyles((theme) =>
   StyleSheet.create({

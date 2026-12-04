@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { NativeIcon, type NativeIconName } from "./NativeIcon";
 import { createThemedStyles } from "../theme";
@@ -11,7 +12,7 @@ const trips: Destination = { screen: "Trips", label: "Trips", icon: "trips" };
 const visits: Destination = { screen: "Check In", label: "Visits", icon: "visits" };
 const more: Destination = { screen: "Profile", label: "More", icon: "settings" };
 
-export function WorkspaceTabs({
+export const WorkspaceTabs = memo(function WorkspaceTabs({
   selected,
   role,
   rail,
@@ -69,7 +70,7 @@ export function WorkspaceTabs({
       })}
     </View>
   );
-}
+});
 
 const useStyles = createThemedStyles((theme) =>
   StyleSheet.create({

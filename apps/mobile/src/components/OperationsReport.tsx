@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import type { FieldTrackMobileApiClient, MobileOperationsReport } from "../services/api";
 import { formatTripDates } from "../services/formatting";
@@ -14,7 +14,7 @@ const ranges = [
 ] as const;
 type Range = (typeof ranges)[number]["value"];
 
-export function OperationsReport({
+export const OperationsReport = memo(function OperationsReport({
   client,
   revision,
   admin,
@@ -50,23 +50,28 @@ export function OperationsReport({
 
   const report = result?.range === range ? result.report : null;
   const loading = result?.range !== range;
-  const weeks = report?.weeklyVisitsTrend ?? [];
-  const max = Math.max(1, ...weeks.map(({ target }) => target));
-  const statuses = report?.tripsByStatus.filter(({ count }) => count > 0) ?? [];
-  const seriesColors = [
-    theme.colors.primary,
-    theme.colors.emeraldText,
-    theme.colors.warningText,
-    theme.colors.textSecondary,
-    theme.colors.dangerText,
-    theme.colors.borderStrong,
-    theme.colors.obsidianHero,
-  ];
-  const series = statuses.map((status, index) => ({
-    ...status,
-    color: seriesColors[index % seriesColors.length]!,
-  }));
-  const total = statuses.reduce((count, status) => count + status.count, 0);
+  const { weeks, max, trend, series, total } = useMemo(() => {
+    const weeks = report?.weeklyVisitsTrend ?? [];
+    const colors = [
+      theme.colors.primary,
+      theme.colors.emeraldText,
+      theme.colors.warningText,
+      theme.colors.textSecondary,
+      theme.colors.dangerText,
+      theme.colors.borderStrong,
+      theme.colors.obsidianHero,
+    ];
+    const series = (report?.tripsByStatus ?? [])
+      .filter(({ count }) => count > 0)
+      .map((status, index) => ({ ...status, color: colors[index % colors.length]! }));
+    return {
+      weeks,
+      max: Math.max(1, ...weeks.map(({ target }) => target)),
+      trend: weeks.map(({ visits, target }) => (target ? visits / target : 0)),
+      series,
+      total: series.reduce((count, status) => count + status.count, 0),
+    };
+  }, [report, theme]);
 
   return (
     <View style={styles.section}>
@@ -132,9 +137,7 @@ export function OperationsReport({
                 {weeks.length > 1 && (
                   <>
                     <Text style={styles.support}>Completion rate by week</Text>
-                    <ReportTrend
-                      values={weeks.map(({ visits, target }) => visits / target)}
-                    />
+                    <ReportTrend values={trend} />
                   </>
                 )}
                 {weeks.map(({ week, visits, target }) => {
@@ -241,7 +244,7 @@ export function OperationsReport({
       )}
     </View>
   );
-}
+});
 
 const useStyles = createThemedStyles((theme) =>
   StyleSheet.create({

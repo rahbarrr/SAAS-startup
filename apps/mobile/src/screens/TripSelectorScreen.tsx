@@ -279,7 +279,12 @@ export function TripSelectorScreen({
       behavior={Platform.OS === "ios" ? "padding" : "height"}
     >
       <FlatList
-        data={isLoading ? [] : trips}
+        data={trips}
+        initialNumToRender={5}
+        maxToRenderPerBatch={6}
+        windowSize={7}
+        refreshing={isLoading && trips.length > 0}
+        onRefresh={() => void loadTrips()}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         ListHeaderComponent={

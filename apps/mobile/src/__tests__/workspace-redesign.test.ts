@@ -86,4 +86,18 @@ describe("Android workspace redesign", () => {
       search: "market & point",
     });
   });
+  it("lets a superseded store search cancel its HTTP request", async () => {
+    const request = new AbortController();
+    const fetcher = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (_url, options) => {
+        options?.signal?.throwIfAborted();
+        return new Response(JSON.stringify({ data: [] }));
+      });
+    request.abort();
+    await expect(
+      client.listStoresPage(undefined, 30, "market", request.signal)
+    ).rejects.toThrow();
+    expect(fetcher.mock.calls[0]?.[1]?.signal).toBe(request.signal);
+  });
 });

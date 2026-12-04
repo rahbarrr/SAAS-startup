@@ -8,7 +8,14 @@ import * as Location from "expo-location";
 import { VisitDuration } from "../components/VisitDuration";
 import { VisitAction } from "../components/VisitAction";
 import NetInfo from "@react-native-community/netinfo";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, {
+  memo,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
 import {
   Alert,
   AppState,
@@ -262,10 +269,23 @@ export function ActiveTripScreen({
       const rows = await listVisitOperations(scope);
       if (!mounted) return;
       const current = rows.filter((row) => row.trip_id === trip.id);
-      setPending(
-        rows[0]?.failure
-          ? [rows[0], ...current.filter((row) => row.id !== rows[0]?.id)]
-          : current
+      const next = rows[0]?.failure
+        ? [rows[0], ...current.filter((row) => row.id !== rows[0]?.id)]
+        : current;
+      setPending((previous) =>
+        previous.length === next.length &&
+        previous.every((row, index) => {
+          const replacement = next[index];
+          return (
+            row.id === replacement?.id &&
+            row.payload === replacement.payload &&
+            row.attempts === replacement.attempts &&
+            row.next_attempt === replacement.next_attempt &&
+            row.failure === replacement.failure
+          );
+        })
+          ? previous
+          : next
       );
     }
     const refresh = () => {
@@ -393,17 +413,17 @@ export function ActiveTripScreen({
     };
   }, [trip, usingCachedTrip, currentUserId]);
 
+  const applyVisit = useEffectEvent((visit: MobileVisitSummary | null) => {
+    setAcceptedVisit(visit);
+    if ((visit?.id ?? null) !== confirmedVisitId) {
+      setActiveVisitId(visit?.id ?? null);
+      setVisitNotes(visit?.notes ?? "");
+    }
+  });
+
   useEffect(() => {
     if (!currentUserId || !scope) return;
     let current = true;
-    const applyVisit = (visit: MobileVisitSummary | null) => {
-      if (!current) return;
-      setAcceptedVisit(visit);
-      if ((visit?.id ?? null) !== confirmedVisitId) {
-        setActiveVisitId(visit?.id ?? null);
-        setVisitNotes(visit?.notes ?? "");
-      }
-    };
     async function restoreVisit() {
       if (!currentUserId || !scope) return;
       try {
@@ -452,7 +472,6 @@ export function ActiveTripScreen({
     };
   }, [
     apiClient,
-    confirmedVisitId,
     currentUserId,
     scope,
     trip.id,
@@ -687,24 +706,22 @@ export function ActiveTripScreen({
     }
   };
 
-  useEffect(() =>
-    GeofenceManager.subscribeToArrival((stop) => {
-      if (activeVisitId || selectedStopForCheckIn) return;
-      if (AppState.currentState !== "active") {
-        if (scope)
-          void showArrivalNotification({ scope, tripId: trip.id }).catch(() => {});
-        return;
-      }
-      Alert.alert(
-        "Nearby store",
-        `You are near ${stop.storeName}. Would you like to check in?`,
-        [
-          { text: "Not Now", style: "cancel" },
-          { text: "Check In", onPress: () => void handleOpenCheckInModal(stop) },
-        ]
-      );
-    })
-  );
+  const handleArrival = useEffectEvent((stop: MobileTripStop) => {
+    if (activeVisitId || selectedStopForCheckIn) return;
+    if (AppState.currentState !== "active") {
+      if (scope) void showArrivalNotification({ scope, tripId: trip.id }).catch(() => {});
+      return;
+    }
+    Alert.alert(
+      "Nearby store",
+      `You are near ${stop.storeName}. Would you like to check in?`,
+      [
+        { text: "Not Now", style: "cancel" },
+        { text: "Check In", onPress: () => void handleOpenCheckInModal(stop) },
+      ]
+    );
+  });
+  useEffect(() => GeofenceManager.subscribeToArrival((stop) => handleArrival(stop)), []);
 
   const handleManualCheckOut = async () => {
     if (
@@ -788,6 +805,9 @@ export function ActiveTripScreen({
       {/* Stops List */}
       <FlatList
         data={trip.stops}
+        initialNumToRender={5}
+        maxToRenderPerBatch={6}
+        windowSize={7}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.stopsList}
         keyboardShouldPersistTaps="handled"
@@ -1079,95 +1099,19 @@ export function ActiveTripScreen({
             )}
           </>
         }
-        renderItem={({ item }) => {
-          const hasCoords = hasStoreCoordinates(item);
-          const isCurrentStop =
-            Boolean(activeVisitId) &&
-            acceptedStopId === item.id &&
-            item.status === "planned";
-          const stopStatus = isCurrentStop
-            ? checkoutQueued
-              ? "Checkout pending"
-              : confirmed
-                ? "In progress"
-                : "Check-in pending"
-            : item.status === "visited"
-              ? "Visited"
-              : item.status === "skipped"
-                ? "Skipped"
-                : "Planned";
-          return (
-            <View style={styles.stopCard}>
-              <View style={styles.stopHeader}>
-                <View
-                  style={[
-                    styles.stopSequence,
-                    item.status === "visited" && styles.badgeVisited,
-                  ]}
-                >
-                  {item.status === "visited" ? (
-                    <NativeIcon name="check" size={18} color={theme.colors.emeraldText} />
-                  ) : (
-                    <Text style={styles.stopNumber}>{item.sequenceNumber}</Text>
-                  )}
-                </View>
-                <View style={styles.stopInfo}>
-                  <Text style={styles.storeName}>{item.storeName}</Text>
-                  <Text style={styles.storeAddress}>
-                    {item.addressLine1}
-                    {item.city ? `, ${item.city}` : ""}
-                  </Text>
-                </View>
-                <Text
-                  style={[
-                    styles.stopStatusBadge,
-                    item.status === "visited" ? styles.badgeVisited : styles.badgePlanned,
-                  ]}
-                >
-                  {stopStatus}
-                </Text>
-              </View>
-
-              <View style={styles.stopFooter}>
-                {!hasCoords && <Text style={styles.coordMeta}>Location unavailable</Text>}
-
-                {hasCoords && (
-                  <TouchableOpacity
-                    accessibilityRole="button"
-                    style={styles.directionsBtn}
-                    onPress={() => {
-                      void openStoreDirections(item).catch(() =>
-                        Alert.alert("Directions unavailable")
-                      );
-                    }}
-                  >
-                    <Text style={styles.directionsText}>Directions</Text>
-                  </TouchableOpacity>
-                )}
-
-                {trip.status !== "completed" &&
-                  item.status === "planned" &&
-                  !activeVisitId &&
-                  pending.length === 0 && (
-                    <TouchableOpacity
-                      accessibilityRole="button"
-                      accessibilityState={{
-                        disabled: isProcessingManual || isLoadingVisit,
-                      }}
-                      style={[
-                        styles.manualCheckInBtn,
-                        (isProcessingManual || isLoadingVisit) && styles.disabledAction,
-                      ]}
-                      onPress={() => handleOpenCheckInModal(item)}
-                      disabled={isProcessingManual || isLoadingVisit}
-                    >
-                      <Text style={styles.manualBtnText}>Check in</Text>
-                    </TouchableOpacity>
-                  )}
-              </View>
-            </View>
-          );
-        }}
+        renderItem={({ item }) => (
+          <TripStopRow
+            item={item}
+            current={Boolean(activeVisitId) && acceptedStopId === item.id}
+            confirmed={confirmed}
+            checkoutQueued={checkoutQueued}
+            canCheckIn={
+              trip.status !== "completed" && !activeVisitId && pending.length === 0
+            }
+            checkInDisabled={isProcessingManual || isLoadingVisit}
+            onCheckIn={handleOpenCheckInModal}
+          />
+        )}
         ListFooterComponent={
           <>
             {!usingCachedTrip && trip.status !== "completed" && (
@@ -1205,6 +1149,101 @@ export function ActiveTripScreen({
     </KeyboardAvoidingView>
   );
 }
+
+const TripStopRow = memo(function TripStopRow({
+  item,
+  current,
+  confirmed,
+  checkoutQueued,
+  canCheckIn,
+  checkInDisabled,
+  onCheckIn,
+}: {
+  item: MobileTripStop;
+  current: boolean;
+  confirmed: boolean;
+  checkoutQueued: boolean;
+  canCheckIn: boolean;
+  checkInDisabled: boolean;
+  onCheckIn: (stop: MobileTripStop) => void;
+}) {
+  const { styles, theme } = useStyles();
+  const hasCoords = hasStoreCoordinates(item);
+  const isCurrentStop = current && item.status === "planned";
+  const stopStatus = isCurrentStop
+    ? checkoutQueued
+      ? "Checkout pending"
+      : confirmed
+        ? "In progress"
+        : "Check-in pending"
+    : item.status === "visited"
+      ? "Visited"
+      : item.status === "skipped"
+        ? "Skipped"
+        : "Planned";
+  return (
+    <View style={styles.stopCard}>
+      <View style={styles.stopHeader}>
+        <View
+          style={[styles.stopSequence, item.status === "visited" && styles.badgeVisited]}
+        >
+          {item.status === "visited" ? (
+            <NativeIcon name="check" size={18} color={theme.colors.emeraldText} />
+          ) : (
+            <Text style={styles.stopNumber}>{item.sequenceNumber}</Text>
+          )}
+        </View>
+        <View style={styles.stopInfo}>
+          <Text style={styles.storeName}>{item.storeName}</Text>
+          <Text style={styles.storeAddress}>
+            {item.addressLine1}
+            {item.city ? `, ${item.city}` : ""}
+          </Text>
+        </View>
+        <Text
+          style={[
+            styles.stopStatusBadge,
+            item.status === "visited" ? styles.badgeVisited : styles.badgePlanned,
+          ]}
+        >
+          {stopStatus}
+        </Text>
+      </View>
+
+      <View style={styles.stopFooter}>
+        {!hasCoords && <Text style={styles.coordMeta}>Location unavailable</Text>}
+
+        {hasCoords && (
+          <TouchableOpacity
+            accessibilityRole="button"
+            style={styles.directionsBtn}
+            onPress={() => {
+              void openStoreDirections(item).catch(() =>
+                Alert.alert("Directions unavailable")
+              );
+            }}
+          >
+            <Text style={styles.directionsText}>Directions</Text>
+          </TouchableOpacity>
+        )}
+
+        {canCheckIn && item.status === "planned" && (
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityState={{
+              disabled: checkInDisabled,
+            }}
+            style={[styles.manualCheckInBtn, checkInDisabled && styles.disabledAction]}
+            onPress={() => onCheckIn(item)}
+            disabled={checkInDisabled}
+          >
+            <Text style={styles.manualBtnText}>Check in</Text>
+          </TouchableOpacity>
+        )}
+      </View>
+    </View>
+  );
+});
 
 const useStyles = createThemedStyles((theme) =>
   StyleSheet.create({

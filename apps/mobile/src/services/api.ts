@@ -291,12 +291,14 @@ export class FieldTrackMobileApiClient {
   private async requestEnvelope<T>(
     path: string,
     body?: object,
-    method = body === undefined ? "GET" : "POST"
+    method = body === undefined ? "GET" : "POST",
+    signal?: AbortSignal
   ): Promise<{ data: T; meta?: { pagination?: { nextCursor?: string | null } } }> {
     const response = await fetch(
       `${this.config.baseUrl}/api/orgs/${this.config.orgId}/${path}`,
       {
         method,
+        signal,
         headers: this.getAuthHeaders(),
         body: body === undefined ? undefined : JSON.stringify(body),
       }
@@ -430,11 +432,21 @@ export class FieldTrackMobileApiClient {
     });
   }
 
-  async listStoresPage(cursor?: string, limit = 30, search?: string) {
+  async listStoresPage(
+    cursor?: string,
+    limit = 30,
+    search?: string,
+    signal?: AbortSignal
+  ) {
     const query = new URLSearchParams({ limit: String(limit) });
     if (cursor) query.set("cursor", cursor);
     if (search) query.set("search", search);
-    const result = await this.requestEnvelope<RawStoreRecord[]>(`stores?${query}`);
+    const result = await this.requestEnvelope<RawStoreRecord[]>(
+      `stores?${query}`,
+      undefined,
+      "GET",
+      signal
+    );
     return {
       items: result.data,
       nextCursor: result.meta?.pagination?.nextCursor ?? null,

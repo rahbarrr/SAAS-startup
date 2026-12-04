@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import { Animated, Easing, StyleSheet, View } from "react-native";
 import { createThemedStyles } from "../theme";
 import { useReducedMotion } from "./useReducedMotion";
@@ -6,11 +6,30 @@ import { useReducedMotion } from "./useReducedMotion";
 const size = 56;
 const radius = size / 2;
 
-export function RouteProgress({ visited, total }: { visited: number; total: number }) {
+export const RouteProgress = memo(function RouteProgress({
+  visited,
+  total,
+}: {
+  visited: number;
+  total: number;
+}) {
   const { styles, theme } = useStyles();
   const reduced = useReducedMotion();
   const fraction = visited / total;
-  const progress = useRef(new Animated.Value(reduced ? fraction : 0)).current;
+  const [progress] = useState(() => new Animated.Value(fraction));
+  const rotation = useMemo(
+    () => ({
+      right: progress.interpolate({
+        inputRange: [0, 0.5, 1],
+        outputRange: ["0deg", "180deg", "180deg"],
+      }),
+      left: progress.interpolate({
+        inputRange: [0, 0.5, 1],
+        outputRange: ["0deg", "0deg", "180deg"],
+      }),
+    }),
+    [progress]
+  );
 
   useEffect(() => {
     if (reduced) {
@@ -29,23 +48,13 @@ export function RouteProgress({ visited, total }: { visited: number; total: numb
 
   return (
     <View style={styles.track} importantForAccessibility="no-hide-descendants">
-      <RingSegment
-        color={theme.colors.primary}
-        right={progress.interpolate({
-          inputRange: [0, 0.5, 1],
-          outputRange: ["0deg", "180deg", "180deg"],
-        })}
-        left={progress.interpolate({
-          inputRange: [0, 0.5, 1],
-          outputRange: ["0deg", "0deg", "180deg"],
-        })}
-      />
+      <RingSegment color={theme.colors.primary} {...rotation} />
       <View style={styles.center} />
     </View>
   );
-}
+});
 
-export function StatusDonut({
+export const StatusDonut = memo(function StatusDonut({
   segments,
 }: {
   segments: { label: string; count: number; color: string }[];
@@ -72,7 +81,7 @@ export function StatusDonut({
       <View style={styles.center} />
     </View>
   );
-}
+});
 
 type Rotation = string | Animated.AnimatedInterpolation<string>;
 

@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
 import MapView, { Circle, Marker, Polyline } from "react-native-maps";
 import { hasStoreCoordinates } from "../services/directions";
@@ -5,7 +6,7 @@ import { DEFAULT_GEOFENCE_RADIUS_METERS } from "../services/geofencing";
 import { createThemedStyles } from "../theme";
 import type { MobileTrip, MobileTripStop } from "../types";
 
-export function TripMap({
+export const TripMap = memo(function TripMap({
   stops,
   origin,
 }: {
@@ -92,7 +93,7 @@ export function TripMap({
       )}
     </View>
   );
-}
+});
 
 const useStyles = createThemedStyles((theme) =>
   StyleSheet.create({

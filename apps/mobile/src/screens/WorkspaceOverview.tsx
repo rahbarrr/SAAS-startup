@@ -156,7 +156,10 @@ export function WorkspaceOverview({
     [session.baseUrl, session.accessToken, session.activeOrgId]
   );
 
-  const reportClient = useMemo(createClient, [createClient]);
+  const client = useMemo(createClient, [createClient]);
+  const hasCurrentTrip = trip?.status === "approved" || trip?.status === "in_progress";
+  const needsOwnTrips =
+    !hasCurrentTrip && (tab === "Check In" || (tab === "Home" && !canManage));
   const openWeb = (path: string) => {
     void Linking.openURL(new URL(path, session.baseUrl).toString()).catch(() =>
       setError("Could not open FieldTrack in your browser.")
@@ -174,7 +177,6 @@ export function WorkspaceOverview({
     setPageError(null);
     setVisitCursor(null);
     setError(null);
-    const client = createClient();
     async function load() {
       try {
         if (tab === "Activity") {
@@ -183,7 +185,7 @@ export function WorkspaceOverview({
             setVisits(page.items);
             setVisitCursor(page.nextCursor);
           }
-        } else {
+        } else if (needsOwnTrips) {
           const now = new Date();
           const date = new Date(now.getTime() - now.getTimezoneOffset() * 60_000)
             .toISOString()
@@ -199,12 +201,7 @@ export function WorkspaceOverview({
             ) ??
             null;
           if (current) setToday(scheduled);
-          if (
-            tab === "Home" &&
-            !canManage &&
-            scheduled &&
-            (!trip || trip.status === "completed")
-          ) {
+          if (tab === "Home" && scheduled) {
             const itinerary = await client.getExecutableTrip(scheduled.id);
             if (current) setTodayItinerary(itinerary);
           }
@@ -237,12 +234,12 @@ export function WorkspaceOverview({
     };
   }, [
     canManage,
-    createClient,
+    client,
+    needsOwnTrips,
     revision,
     session.activeOrgId,
     session.user.id,
     tab,
-    trip,
   ]);
 
   useEffect(() => {
@@ -287,7 +284,13 @@ export function WorkspaceOverview({
       try {
         const rows = await listVisitOperations(scope);
         if (current && request === generation) {
-          setQueued({ count: rows.length, blocked: Boolean(rows[0]?.failure) });
+          const count = rows.length;
+          const blocked = Boolean(rows[0]?.failure);
+          setQueued((previous) =>
+            previous?.count === count && previous.blocked === blocked
+              ? previous
+              : { count, blocked }
+          );
         }
       } catch {
         if (current && request === generation) setQueued(null);
@@ -295,14 +298,15 @@ export function WorkspaceOverview({
     }
     const unsubscribe = subscribeToVisitOutbox((completedTripId) => {
       void readQueue();
-      if (completedTripId) setRevision((value) => value + 1);
+      if (completedTripId && (tab === "Activity" || needsOwnTrips))
+        setRevision((value) => value + 1);
     });
     void readQueue();
     return () => {
       current = false;
       unsubscribe();
     };
-  }, [canManage, createClient, session.activeOrgId, session.user.id, tab]);
+  }, [canManage, createClient, needsOwnTrips, session.activeOrgId, session.user.id, tab]);
 
   async function loadMoreVisits() {
     if (!visitCursor || loading || pageRequest.current) return;
@@ -432,6 +436,9 @@ export function WorkspaceOverview({
       <FlatList
         style={styles.page}
         contentContainerStyle={styles.content}
+        initialNumToRender={5}
+        maxToRenderPerBatch={6}
+        windowSize={7}
         data={visits}
         refreshing={loading}
         onRefresh={refresh}
@@ -930,11 +937,7 @@ export function WorkspaceOverview({
                 light
                 full
               />
-              <OperationsReport
-                client={reportClient}
-                revision={revision}
-                admin={isAdmin}
-              />
+              <OperationsReport client={client} revision={revision} admin={isAdmin} />
             </View>
           )}
 

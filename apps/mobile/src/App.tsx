@@ -367,7 +367,17 @@ function WorkspaceApp({
   }, []);
 
   const clearCheckInRequest = React.useCallback(() => setCheckInStopId(undefined), []);
-  const handleBackToTrips = () => setTab("Trips");
+  const handleBackToTrips = React.useCallback(() => setTab("Trips"), []);
+  const handleBackToHome = React.useCallback(() => setTab("Home"), []);
+  const selectWorkspaceTab = React.useCallback(
+    (next: WorkspaceTab) => {
+      if (next !== "Trips") setNotificationTrip(null);
+      setInboxRequest(null);
+      clearCheckInRequest();
+      setTab(next);
+    },
+    [clearCheckInRequest]
+  );
   const activeMembership = session?.organizations.find(
     ({ organization, status }) =>
       organization.id === orgId &&
@@ -439,12 +449,7 @@ function WorkspaceApp({
       role={role}
       rail={rail}
       selected={screen}
-      onSelect={(next) => {
-        if (next !== "Trips") setNotificationTrip(null);
-        setInboxRequest(null);
-        clearCheckInRequest();
-        setTab(next);
-      }}
+      onSelect={selectWorkspaceTab}
     />
   );
 
@@ -480,11 +485,11 @@ function WorkspaceApp({
               screen,
             ])}
             approvalQueue={screen === "Approvals"}
-            onBack={session.activeOrgId ? () => setTab("Home") : undefined}
+            onBack={session.activeOrgId ? handleBackToHome : undefined}
             session={session}
             notificationTripId={notificationTripId}
             onNotificationTripClosed={() => setNotificationTrip(null)}
-            onSessionUpdated={(updated) => setSession(updated)}
+            onSessionUpdated={setSession}
             onSelectOrganization={handleSelectOrganization}
             onSelectTrip={handleSelectTrip}
             onSignOut={handleSignOut}
