@@ -311,8 +311,10 @@ describe("Phase 4: In-App Notifications & Delivery Isolation", () => {
 
   it("routes early-arrival alerts only to the employee and preserves exact minutes", () => {
     const { notificationsRepo } = setupFixture();
+    const approvedEvent = notificationsRepo.dataset.auditEvents[1];
+    if (!approvedEvent) throw new Error("Expected approval event");
     const event: TripAuditEvent = {
-      ...notificationsRepo.dataset.auditEvents[1]!,
+      ...approvedEvent,
       eventType: "stop_ahead",
       note: "Stop 1 · 25 minutes early",
       newStatus: "in_progress",
