@@ -6,6 +6,7 @@ import { openStoreDirections, hasStoreCoordinates } from "../services/directions
 import { WorkspaceHeader } from "../components/WorkspaceHeader";
 import { NativeIcon } from "../components/NativeIcon";
 import { setWorkspacePush, supportsWorkspacePush } from "../services/workspacePush";
+import { addNotificationReceivedListener } from "expo-notifications";
 import { arrivalsEnabled, setArrivalsEnabled } from "../services/arrivalNotifications";
 import { useDeviceLock } from "../components/DeviceLock";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -131,6 +132,14 @@ export function WorkspaceOverview({
   const [inboxLimit, setInboxLimit] = useState(5);
   const [inboxTotal, setInboxTotal] = useState(0);
   const [inboxRevision, setInboxRevision] = useState(0);
+  useEffect(() => {
+    const subscription = addNotificationReceivedListener(notification => {
+      if (notification.request.content.data?.kind === "fieldtrack-workspace") {
+        setInboxRevision(value => value + 1);
+      }
+    });
+    return () => subscription.remove();
+  }, []);
   const [loadingInbox, setLoadingInbox] = useState(true);
   const [markingRead, setMarkingRead] = useState(false);
   const [notificationsError, setNotificationsError] = useState<string | null>(null);
