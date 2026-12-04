@@ -38,6 +38,12 @@ export async function POST(request: Request) {
     for (const item of pending) {
       const receipt = receipts?.[item.ticket_id];
       if (!receipt) continue;
+      if (receipt.status === "error" && receipt.details?.error === "DeviceNotRegistered") {
+        const { error } = await db.rpc("revoke_failed_push_device", {
+          p_event: item.event_id, p_token: item.device_token,
+        });
+        if (error) return Response.json({ error: "Device cleanup failed" }, { status: 503 });
+      }
       const retry =
         receipt.status === "error" && receipt.details?.error === "MessageRateExceeded";
       if (receipt.status !== "ok" && receipt.status !== "error") continue;
@@ -84,6 +90,12 @@ export async function POST(request: Request) {
       const ticket = result.data[i];
       const validTicket =
         ticket?.status === "ok" && typeof ticket.id === "string" && ticket.id.length > 0;
+      if (ticket?.details?.error === "DeviceNotRegistered") {
+        const { error } = await db.rpc("revoke_failed_push_device", {
+          p_event: item.event_id, p_token: item.device_token,
+        });
+        if (error) return Response.json({ error: "Device cleanup failed" }, { status: 503 });
+      }
       if (validTicket || ticket?.details?.error === "DeviceNotRegistered") {
         const queue = db.from("trip_push_outbox");
         const write = validTicket
