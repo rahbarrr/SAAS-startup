@@ -101,3 +101,26 @@ language sql security invoker set search_path='' as $$
  returning q.event_id,q.device_token,q.attempts;
 $$;
 
+
+-- Preserve registration generation for routine token refreshes so pending deliveries survive.
+create function public.register_mobile_push_device(p_token text,p_org uuid,p_user uuid) returns void
+language sql security invoker set search_path='' as $$
+  insert into public.mobile_push_devices(expo_token,organization_id,user_id,registered_at)
+  values(p_token,p_org,p_user,now())
+  on conflict(expo_token) do update set organization_id=excluded.organization_id,
+    user_id=excluded.user_id,registered_at=excluded.registered_at
+  where mobile_push_devices.organization_id is distinct from excluded.organization_id
+     or mobile_push_devices.user_id is distinct from excluded.user_id;
+$$;
+revoke all on function public.register_mobile_push_device(text,uuid,uuid) from public,anon,authenticated;
+grant execute on function public.register_mobile_push_device(text,uuid,uuid) to service_role;
+
+-- Only revoke the exact device generation associated with the failed push.
+create function public.revoke_failed_push_device(p_event uuid,p_token text) returns void
+language sql security invoker set search_path='' as $$
+  delete from public.mobile_push_devices d using public.trip_push_outbox q
+  where q.event_id=p_event and q.device_token=p_token and d.expo_token=q.device_token
+    and d.organization_id=q.organization_id and d.user_id=q.user_id and d.registered_at=q.registered_at;
+$$;
+revoke all on function public.revoke_failed_push_device(uuid,text) from public,anon,authenticated;
+grant execute on function public.revoke_failed_push_device(uuid,text) to service_role;
