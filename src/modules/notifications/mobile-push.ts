@@ -42,6 +42,8 @@ export async function notifyTripOwnerOfDecision(orgId: string, userId: string) {
           batch.map((device) => ({
             to: device.expo_token,
             channelId: "workspace",
+            priority: "high",
+            sound: "default",
             title: "FieldTrack",
             body: "Open your workspace inbox for a trip update.",
             data: { kind: "fieldtrack-workspace" },
