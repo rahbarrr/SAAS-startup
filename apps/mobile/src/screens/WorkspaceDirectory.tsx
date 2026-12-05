@@ -4,6 +4,7 @@ import {
   Alert,
   FlatList,
   Linking,
+  Platform,
   Pressable,
   StyleSheet,
   ScrollView,
@@ -12,6 +13,7 @@ import {
   View,
 } from "react-native";
 import NetInfo from "@react-native-community/netinfo";
+import MapView, { Marker } from "react-native-maps";
 import { NavigationContainer, NavigationIndependentTree, type NavigationContainerRefWithCurrent } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { StoreEditor } from "./StoreEditor";
@@ -137,11 +139,44 @@ function DirectoryDetail({ item, session, scope, openTrip, goBack, editStore }: 
       {store ? (
         <>
           {editStore && <VisitAction title="Edit store" onPress={editStore} />}
-          <Text style={styles.title}>Location</Text>
-          <Text style={styles.body}>{[store.addressLine1, store.city, store.region].filter(Boolean).join(", ")}</Text>
-          {hasStoreCoordinates(store) && <VisitAction title="Directions" onPress={() =>
-            void openStoreDirections(store).catch(() => Alert.alert("Could not open directions"))
-          } />}
+          {hasStoreCoordinates(store) && (Platform.OS !== "android" || process.env.EXPO_PUBLIC_GOOGLE_MAPS_ANDROID_KEY) && (
+            <MapView
+              key={`${store.latitude}:${store.longitude}`}
+              accessibilityLabel={`Location of ${store.name}`}
+              style={styles.locationMap}
+              initialRegion={{
+                latitude: store.latitude, longitude: store.longitude,
+                latitudeDelta: 0.006, longitudeDelta: 0.006,
+              }}
+              scrollEnabled={false}
+              zoomEnabled={false}
+              pitchEnabled={false}
+              rotateEnabled={false}
+              userInterfaceStyle={theme.dark ? "dark" : "light"}
+            >
+              <Marker coordinate={{ latitude: store.latitude, longitude: store.longitude }} title={store.name} />
+            </MapView>
+          )}
+          {hasStoreCoordinates(store) ? (
+            <Pressable
+              style={styles.row}
+              accessibilityRole="button"
+              android_ripple={{ color: theme.colors.primarySoft }}
+              onPress={() => void openStoreDirections(store).catch(() => Alert.alert("Could not open directions"))}
+            >
+              <NativeIcon name="visits" color={theme.colors.link} />
+              <View style={styles.description}>
+                <Text style={styles.title}>Directions</Text>
+                <Text style={styles.support}>{[store.addressLine1, store.city, store.region].filter(Boolean).join(", ")}</Text>
+              </View>
+              <NativeIcon name="next" color={theme.colors.textSecondary} size={18} />
+            </Pressable>
+          ) : (
+            <View style={styles.field}>
+              <Text accessibilityRole="header" style={styles.title}>Location</Text>
+              <Text style={styles.body}>{[store.addressLine1, store.city, store.region].filter(Boolean).join(", ")}</Text>
+            </View>
+          )}
         </>
       ) : "role" in item && (
         <Text style={styles.body}>{memberRoles[item.role]} · {item.status}</Text>
@@ -224,13 +259,17 @@ function DirectoryActivity(props: ActivityProps) {
     return () => { active = false; };
   }, [client, scope, key, kind, ownerId, storeId, cursor, refresh]);
 
-  return <View>
+  return <View style={styles.activitySection}>
     <Text accessibilityRole="header" style={styles.title}>{title}</Text>
     {loading && !page && <View accessible accessibilityLabel={`Loading ${title.toLowerCase()}`} accessibilityState={{ busy: true }}>
       {[0, 1].map((row) => <View key={row} style={styles.skeleton} />)}
     </View>}
     {page?.items.map((row) => {
-      const time = "tripId" in row ? row.checkedOutAt ?? row.checkedInAt ?? row.plannedAt : null;
+      const visit = "tripId" in row ? row : null;
+      const time = visit ? visit.checkedOutAt ?? visit.checkedInAt ?? visit.plannedAt : null;
+      const minutes = visit?.checkedInAt && visit.checkedOutAt
+        ? Math.max(0, Math.round((Date.parse(visit.checkedOutAt) - Date.parse(visit.checkedInAt)) / 60_000))
+        : null;
       return <Pressable key={row.id} style={styles.row} accessibilityRole="button"
         android_ripple={{ color: theme.colors.primarySoft }}
         onPress={() => openTrip("tripId" in row ? row.tripId : row.id)}>
@@ -239,6 +278,7 @@ function DirectoryActivity(props: ActivityProps) {
           <Text style={styles.title}>{row.title}</Text>
           <Text style={styles.support}>{time ? formatTimestamp(time) : row.startDate}
             {"status" in row ? ` · ${row.status.replaceAll("_", " ")}` : ""}
+            {minutes !== null && Number.isFinite(minutes) ? ` · ${minutes} min` : ""}
           </Text>
         </View>
         <NativeIcon name="next" color={theme.colors.textSecondary} size={18} />
@@ -529,6 +569,9 @@ const useStyles = createThemedStyles((theme) =>
       alignSelf: "center",
     },
     header: { paddingBottom: 12, gap: 8 },
+    field: { gap: 4 },
+    activitySection: { marginTop: 16, gap: 4 },
+    locationMap: { height: 144, borderRadius: theme.radii.input, marginTop: 10 },
     search: {
       minHeight: 48,
       color: theme.colors.textPrimary,
