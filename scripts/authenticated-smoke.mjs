@@ -209,6 +209,10 @@ const departureReplay = await request(
   departureRequest
 );
 assert.equal(departureReplay.id, departure.id);
+const storeActivity = workspace + "/stores/" + store.id + "/activity";
+const scheduled = await request(storeActivity + "?kind=scheduled&offset=0", 200, employeeToken);
+assert.ok(scheduled.items.some((item) => item.id === approved.stops[0].id));
+await request(storeActivity + "?kind=scheduled&offset=0", 403, outsideToken);
 const checkInRequest = {
   tripStopId: approved.stops[0].id,
   eventSource: "manual",
@@ -354,6 +358,9 @@ assert.deepEqual(
   replayedCheckout.evidence.map((item) => item.id),
   [evidence.id]
 );
+const history = await request(storeActivity + "?kind=history&offset=0", 200, employeeToken);
+assert.ok(history.items.some((item) => item.id === checkin.visit.id && item.checkedOutAt));
+console.log("Store activity showed the assigned visit before check-in and in history after checkout.");
 const outsideOrg = await request("/api/orgs", 201, outsideToken, {
   name: "Separate retail workspace",
   slug: "outside-" + randomUUID(),
