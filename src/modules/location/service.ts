@@ -353,6 +353,16 @@ export async function submitLiveLocationUpdate(params: {
     );
   }
 
+  const capturedAt = Date.parse(input.recordedAt);
+  const consentStart = Math.max(Date.parse(session.startedAt), Date.parse(session.consentRecordedAt));
+  if (capturedAt < consentStart) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "This reading predates the tracking session. Wait for a fresh location reading.",
+      422
+    );
+  }
+
   return params.locationRepository.recordLocationEvent({
     orgId: context.orgId,
     tripId: detail.trip.id,

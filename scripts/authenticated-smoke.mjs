@@ -251,6 +251,12 @@ await request(tracking + "/events", 409, employeeToken, position);
 const consent = { tripId: draft.trip.id, consentRecordedAt: new Date().toISOString() };
 const session = await request(tracking + "/sessions", 201, employeeToken, consent);
 assert.equal(session.status, "active");
+// A sample taken before the database acknowledged consent can never be replayed as fresh.
+position.recordedAt = new Date(Date.parse(session.startedAt) - 1).toISOString();
+await request(tracking + "/events", 422, employeeToken, position);
+const waitForConsent = Math.max(Date.parse(session.startedAt), Date.parse(consent.consentRecordedAt)) - Date.now() + 2;
+assert.ok(waitForConsent < 5000, "Test device clock must be synchronized with the local database.");
+if (waitForConsent > 0) await new Promise((resolve) => setTimeout(resolve, waitForConsent));
 position.recordedAt = new Date().toISOString();
 const sent = await request(tracking + "/events", 201, employeeToken, position);
 assert.equal(sent.employeeId, employee.id);

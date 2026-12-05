@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type {
   InsertAuditEventInput,
   OrganizationAuditEvent,
@@ -14,6 +14,7 @@ import {
   listTripBreadcrumbs,
   purgeExpiredLocationBreadcrumbsForOrg,
   recordActiveTripBreadcrumb,
+  submitLiveLocationUpdate,
 } from "@/modules/location/service";
 import type {
   AuthenticatedUser,
@@ -362,6 +363,21 @@ describe("Workstream 4: Controlled, Privacy-Aware Location Tracking", () => {
 
     return { locationRepo, tripRepo, tenancyRepo, auditRepo };
   }
+
+  it("rejects a pre-consent or pre-session sample while accepting the next fresh sample", async () => {
+    const { locationRepo, tripRepo, tenancyRepo } = setup();
+    const session = { consentRecordedAt: "2026-12-04T10:00:01.000Z", startedAt: "2026-12-04T10:00:02.000Z" };
+    vi.spyOn(locationRepo, "getActiveTrackingSession").mockResolvedValue(session);
+    const insert = vi.spyOn(locationRepo, "recordLocationEvent");
+    const submit = (recordedAt: string) => submitLiveLocationUpdate({
+      user: repUser, candidateOrgId: orgId, tenancyRepository: tenancyRepo,
+      tripsRepository: tripRepo, locationRepository: locationRepo,
+      rawInput: { tripId: activeTrip.id, latitude: 20, longitude: 60, recordedAt },
+    });
+    await expect(submit("2026-12-04T10:00:01.999Z")).rejects.toMatchObject({ status: 422 });
+    expect(insert).not.toHaveBeenCalled();
+    await expect(submit("2026-12-04T10:00:02.001Z")).resolves.toMatchObject({ employeeId: repUser.id });
+  });
 
   describe("Active Trip Location Checkpoints", () => {
     it("successfully records breadcrumb for an in_progress trip owned by the user", async () => {

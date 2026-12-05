@@ -404,6 +404,10 @@ export class SupabaseLocationRepository implements LocationRepository {
       .select("*")
       .single<DbLocationEventRow>();
 
+    // Consent can be withdrawn between the session lookup and this RLS-protected insert.
+    if (error?.code === "42501") {
+      throw new AppError("FORBIDDEN_RESOURCE_ACCESS", "Current tracking authorization does not allow this reading.", 403);
+    }
     if (error || !data) {
       throw new AppError(
         "INTERNAL_ERROR",
