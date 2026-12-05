@@ -50,6 +50,7 @@ export function WorkspaceDrawer({
           ["Approvals", "Approvals", "check"],
           ["Team", "Team", "profile"],
           ["Reports", "Reports", "overview"],
+          ["Audit", "Audit log", "history"],
           ["Notifications", "Notifications", "bell"],
           ["Sync", "Synchronization", "history"],
           ["Profile", "Settings and profile", "settings"],

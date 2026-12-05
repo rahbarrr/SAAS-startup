@@ -9,6 +9,15 @@ describe("Android workspace navigation", () => {
     expect(canOpenWorkspaceTab(undefined, screen)).toBe(false);
   });
 
+  it("opens the audit log only for administrators, including from a deep link", () => {
+    const audit = workspaceLink("fieldtrack://workspace/audit");
+    expect(audit).toBe("Audit");
+    expect(canOpenWorkspaceTab(undefined, "Audit")).toBe(false);
+    expect(canOpenWorkspaceTab("field_employee", "Audit")).toBe(false);
+    expect(canOpenWorkspaceTab("manager", "Audit")).toBe(false);
+    expect(canOpenWorkspaceTab("admin", "Audit")).toBe(true);
+  });
+
   it("routes known links without accepting unauthenticated or arbitrary destinations", () => {
     expect(workspaceLink("fieldtrack://workspace/stores")).toBe("Stores");
     expect(workspaceLink("fieldtrack://workspace/settings")).toBe("Profile");

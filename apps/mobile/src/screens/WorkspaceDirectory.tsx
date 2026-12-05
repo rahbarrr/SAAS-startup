@@ -3,7 +3,6 @@ import {
   AppState,
   Alert,
   FlatList,
-  Linking,
   Platform,
   Pressable,
   StyleSheet,
@@ -16,6 +15,7 @@ import NetInfo from "@react-native-community/netinfo";
 import MapView, { Marker } from "react-native-maps";
 import { NavigationContainer, NavigationIndependentTree, type NavigationContainerRefWithCurrent } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
+import { TeamAdminScreen, teamRoleLabels as memberRoles } from "./TeamAdminScreen";
 import { StoreEditor } from "./StoreEditor";
 import { VisitAction } from "../components/VisitAction";
 import { WorkspaceHeader } from "../components/WorkspaceHeader";
@@ -42,17 +42,12 @@ import { formatTimestamp } from "../services/formatting";
 import type { MobileAuthSession, MobileTripSummary } from "../types";
 
 type Row = RawStoreRecord | MobileTeamMember;
-const memberRoles = {
-  admin: "Administrator",
-  manager: "Manager",
-  field_employee: "Field employee",
-};
-
 type Props = {
   screen: "Stores" | "Team";
   session: MobileAuthSession;
   scope: DirectoryScope;
   canManage: boolean;
+  canManageMembers: boolean;
   openTrip: (tripId: string) => void;
   navigationRef: NavigationContainerRefWithCurrent<DirectoryRoutes>;
 };
@@ -60,11 +55,12 @@ export type DirectoryRoutes = {
   Directory: undefined;
   Detail: { item: Row };
   EditStore: { store?: RawStoreRecord };
+  TeamAdmin: { member?: MobileTeamMember };
 };
 const Stack = createNativeStackNavigator<DirectoryRoutes>();
 export function WorkspaceDirectory(props: Props) {
   const { theme } = useStyles();
-  const [storeRevision, setStoreRevision] = useState(0);
+  const [directoryRevision, setDirectoryRevision] = useState(0);
   return (
     <NavigationIndependentTree>
       <NavigationContainer ref={props.navigationRef}>
@@ -80,7 +76,8 @@ export function WorkspaceDirectory(props: Props) {
                 {...props}
                 open={(item) => navigation.push("Detail", { item })}
                 newStore={props.canManage ? () => navigation.push("EditStore", {}) : undefined}
-                storeRevision={storeRevision}
+                directoryRevision={directoryRevision}
+                inviteMember={props.canManageMembers ? () => navigation.push("TeamAdmin", {}) : undefined}
               />
             )}
           </Stack.Screen>
@@ -88,7 +85,9 @@ export function WorkspaceDirectory(props: Props) {
             {({ navigation, route }) => {
               const item = route.params.item;
               return <DirectoryDetail item={item} session={props.session} scope={props.scope} openTrip={props.openTrip} goBack={navigation.goBack}
-                editStore={props.canManage && "city" in item ? () => navigation.push("EditStore", { store: item }) : undefined} />;
+                editStore={props.canManage && "city" in item ? () => navigation.push("EditStore", { store: item }) : undefined}
+                editMember={props.canManageMembers && "role" in item && item.userId !== props.session.user.id
+                  ? () => navigation.push("TeamAdmin", { member: item }) : undefined} />;
             }}
           </Stack.Screen>
           {props.canManage && props.screen === "Stores" && (
@@ -99,10 +98,24 @@ export function WorkspaceDirectory(props: Props) {
                 onBack={navigation.goBack}
                 onSave={async (store) => {
                   await evictStoreDirectory(props.scope).catch(() => {});
-                  setStoreRevision((value) => value + 1);
+                  setDirectoryRevision((value) => value + 1);
                   if (!navigation.isFocused()) return;
                   if (route.params.store) navigation.popTo("Detail", { item: store });
                   else navigation.replace("Detail", { item: store });
+                }}
+              />}
+            </Stack.Screen>
+          )}
+          {props.canManageMembers && props.screen === "Team" && (
+            <Stack.Screen name="TeamAdmin">
+              {({ navigation, route }) => <TeamAdminScreen
+                session={props.session}
+                member={route.params.member}
+                onBack={navigation.goBack}
+                onSaved={async (member) => {
+                  await saveWorkspaceSnapshot(props.scope, "team", null).catch(() => {});
+                  setDirectoryRevision((value) => value + 1);
+                  if (navigation.isFocused()) navigation.popTo("Detail", { item: member });
                 }}
               />}
             </Stack.Screen>
@@ -112,13 +125,14 @@ export function WorkspaceDirectory(props: Props) {
     </NavigationIndependentTree>
   );
 }
-function DirectoryDetail({ item, session, scope, openTrip, goBack, editStore }: {
+function DirectoryDetail({ item, session, scope, openTrip, goBack, editStore, editMember }: {
   item: Row;
   session: MobileAuthSession;
   scope: DirectoryScope;
   openTrip: (tripId: string) => void;
   goBack: () => void;
   editStore?: () => void;
+  editMember?: () => void;
 }) {
   const { styles, theme } = useStyles();
   const store = "city" in item ? item : null;
@@ -179,7 +193,10 @@ function DirectoryDetail({ item, session, scope, openTrip, goBack, editStore }: 
           )}
         </>
       ) : "role" in item && (
-        <Text style={styles.body}>{memberRoles[item.role]} · {item.status}</Text>
+        <View style={styles.field}>
+          <Text style={styles.body}>{memberRoles[item.role]} · {item.status}</Text>
+          {editMember && <VisitAction title="Edit member access" onPress={editMember} />}
+        </View>
       )}
       {store ? (
         <>
@@ -304,8 +321,9 @@ function DirectoryList({
   scope,
   open,
   newStore,
-  storeRevision,
-}: Props & { open: (item: Row) => void; newStore?: () => void; storeRevision: number }) {
+  inviteMember,
+  directoryRevision,
+}: Props & { open: (item: Row) => void; newStore?: () => void; inviteMember?: () => void; directoryRevision: number }) {
   const { styles, theme } = useStyles();
   const [rows, setRows] = useState<Row[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -365,7 +383,7 @@ function DirectoryList({
       try {
         const result =
           screen === "Team"
-            ? await client.listTeamPage(undefined, request.signal)
+            ? await client.listTeamPage(undefined, request.signal, { search: query })
             : cacheable
               ? await refreshStoreDirectory(scope, client)
               : await client.listStoresPage(undefined, 30, query, request.signal);
@@ -402,7 +420,7 @@ function DirectoryList({
       page.current?.abort();
       page.current = null;
     };
-  }, [client, query, revision, scope, screen, storeRevision]);
+  }, [client, query, revision, scope, screen, directoryRevision]);
 
   async function loadMore() {
     if (loading || !cursor || page.current) return;
@@ -412,7 +430,7 @@ function DirectoryList({
     try {
       const result =
         screen === "Team"
-          ? await client.listTeamPage(cursor, request.signal)
+          ? await client.listTeamPage(cursor, request.signal, { search: query })
           : await client.listStoresPage(cursor, 30, query, request.signal);
       if (request.signal.aborted) return;
       setRows((current) => [
@@ -430,11 +448,6 @@ function DirectoryList({
     }
   }
 
-  const openWeb = (path: string) => {
-    void Linking.openURL(new URL(path, session.baseUrl).toString()).catch(() =>
-      setError("Could not open the workspace in your browser.")
-    );
-  };
   return (
     <FlatList
       data={rows}
@@ -449,24 +462,18 @@ function DirectoryList({
         <View style={styles.header}>
           <WorkspaceHeader title={screen} />
           {screen === "Stores" && newStore && <VisitAction title="Add store" onPress={newStore} />}
-          {screen === "Stores" ? (
-            <TextInput
-              accessibilityLabel="Search store directory"
-              placeholder="Search by name, city or region"
-              placeholderTextColor={theme.colors.textMuted}
-              value={search}
-              onChangeText={setSearch}
-              style={styles.search}
-              maxLength={120}
-              returnKeyType="search"
-              autoCorrect={false}
-            />
-          ) : (
-            <VisitAction
-              title="Open team management on the web"
-              onPress={() => openWeb("/team")}
-            />
-          )}
+          {screen === "Team" && inviteMember && <VisitAction title="Invite team member" onPress={inviteMember} />}
+          <TextInput
+            accessibilityLabel={screen === "Stores" ? "Search store directory" : "Search team directory"}
+            placeholder={screen === "Stores" ? "Search by name, city or region" : "Search team members"}
+            placeholderTextColor={theme.colors.textMuted}
+            value={search}
+            onChangeText={setSearch}
+            style={styles.search}
+            maxLength={120}
+            returnKeyType="search"
+            autoCorrect={false}
+          />
           {stale && (
             <Text style={styles.support} accessibilityLiveRegion="polite">
               {screen === "Stores" ? "Showing last saved stores" : "Showing last saved team members"}

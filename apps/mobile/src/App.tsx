@@ -58,6 +58,7 @@ import {
 import { clearPendingEvidence } from "./services/pendingEvidence";
 import { EventQueueManager } from "./services/eventQueue";
 import { ActiveTripScreen, type ActiveTripScreenProps } from "./screens/ActiveTripScreen";
+import { AuditScreen } from "./screens/AuditScreen";
 import { SignInScreen } from "./screens/SignInScreen";
 import { TripSelectorScreen } from "./screens/TripSelectorScreen";
 import { FieldTrackMobileApiClient, MobileConnectionError } from "./services/api";
@@ -462,7 +463,7 @@ function WorkspaceApp({
         return true;
       }
       setTab(
-        screen === "Activity"
+        screen === "Activity" || screen === "Audit"
           ? "Profile"
           : screen === "Check In" && selectedTrip
             ? "Trips"
@@ -563,8 +564,12 @@ function WorkspaceApp({
             }}
             screen={screen}
             canManage={role === "admin" || role === "manager"}
+            canManageMembers={role === "admin"}
           />
+        ) : session && directoryScope && role === "admin" && screen === "Audit" ? (
+          <AuditScreen key={workspaceScope} session={session} scope={directoryScope} onBack={() => setTab("Profile")} />
         ) : session &&
+          screen !== "Audit" &&
           screen !== "Trips" &&
           screen !== "Approvals" &&
           screen !== "Stores" &&
@@ -596,6 +601,7 @@ function WorkspaceApp({
             onNotifications={() => selectWorkspaceTab("Notifications")}
             onReports={() => selectWorkspaceTab("Reports")}
             onTeam={() => selectWorkspaceTab("Team")}
+            onAudit={() => selectWorkspaceTab("Audit")}
           />
         ) : (
           <SignInScreen onSignedIn={handleSignedIn} />

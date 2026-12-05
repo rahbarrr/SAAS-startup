@@ -62,9 +62,10 @@ export function WorkspaceOverview({
   onNotifications,
   onReports,
   onTeam,
+  onAudit,
 }: {
   cacheScope: DirectoryScope | null;
-  tab: Exclude<WorkspaceTab, "Trips" | "Approvals" | "Stores" | "Team">;
+  tab: Exclude<WorkspaceTab, "Trips" | "Approvals" | "Stores" | "Team" | "Audit">;
   session: MobileAuthSession;
   trip: MobileTrip | null;
   onSelectTrip: (
@@ -81,6 +82,7 @@ export function WorkspaceOverview({
   onNotifications: () => void;
   onReports: () => void;
   onTeam: () => void;
+  onAudit: () => void;
 }) {
   const { styles, theme } = useStyles();
   const { width, fontScale } = useWindowDimensions();
@@ -787,14 +789,14 @@ export function WorkspaceOverview({
             {isAdmin && (
               <>
                 <Action
-                  text="People and teams on the web"
-                  onPress={() => openWeb("/team")}
+                  text="People and teams"
+                  onPress={onTeam}
                   light
                   full
                 />
                 <Action
-                  text="Audit log on the web"
-                  onPress={() => openWeb("/audit")}
+                  text="Audit log"
+                  onPress={onAudit}
                   light
                   full
                 />

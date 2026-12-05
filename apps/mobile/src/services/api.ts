@@ -76,8 +76,17 @@ export interface MobileStoreActivity {
   checkedOutAt: string | null;
 }
 
+export interface MobileAuditEvent {
+  id: string;
+  actionType: string;
+  entityType: string;
+  actorRole: MobileOrganizationMembership["role"] | null;
+  createdAt: string;
+}
+
 export interface MobileTeamMember {
   fullName?: string | null;
+  managerUserId?: string | null;
   id: string;
   userId: string;
   role: MobileOrganizationMembership["role"];
@@ -498,9 +507,44 @@ export class FieldTrackMobileApiClient {
     );
   }
 
-  async listTeamPage(cursor?: string, signal?: AbortSignal) {
+  async listAuditPage(cursor?: string, signal?: AbortSignal) {
+    const query = new URLSearchParams({ limit: "25" });
+    if (cursor) query.set("cursor", cursor);
+    const { data } = await this.requestEnvelope<{
+      items: MobileAuditEvent[];
+      pagination: { nextCursor: string | null };
+    }>(`audit?${query}`, undefined, "GET", signal);
+    const items = data.items.map(({ id, actionType, entityType, actorRole, createdAt }) => ({
+      id, actionType, entityType, actorRole, createdAt,
+    }));
+    return { items, nextCursor: data.pagination.nextCursor };
+  }
+
+  updateTeamMember(input: {
+    userId: string;
+    role?: MobileTeamMember["role"];
+    status?: Exclude<MobileTeamMember["status"], "invited">;
+    managerUserId?: string | null;
+  }) {
+    return this.request<MobileTeamMember>("members", input, "PATCH");
+  }
+
+  inviteTeamMember(email: string, role: "manager" | "field_employee") {
+    return this.request<{ inviteToken: string; emailDelivery?: { delivered: boolean; provider: string } }>(
+      "invitations", { email, role, expiresInHours: 72 },
+    );
+  }
+
+  async listTeamPage(cursor?: string, signal?: AbortSignal, filters?: {
+    search?: string;
+    role?: MobileTeamMember["role"];
+    status?: MobileTeamMember["status"];
+  }) {
     const query = new URLSearchParams({ limit: "30", names: "1" });
     if (cursor) query.set("cursor", cursor);
+    if (filters?.search) query.set("search", filters.search);
+    if (filters?.role) query.set("role", filters.role);
+    if (filters?.status) query.set("status", filters.status);
     const { data, meta } = await this.requestEnvelope<MobileTeamMember[]>(
       `members?${query}`,
       undefined,

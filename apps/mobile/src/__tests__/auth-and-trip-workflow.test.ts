@@ -55,6 +55,44 @@ describe("FieldTrack Mobile Auth & Trip Loading Workflow", () => {
       expect.objectContaining({ method: "PATCH" }));
   });
 
+  it("loads audit summaries with the server cursor and omits record metadata", async () => {
+    const event = {
+      id: "event-1", actionType: "member.role_changed", entityType: "member",
+      actorRole: "admin", createdAt: "2026-12-05T00:00:00Z",
+    };
+    const fetchAudit = vi.fn().mockResolvedValue(Response.json({
+      data: { items: [{ ...event, reason: "Private note", metadata: { userId: "internal" } }], pagination: { nextCursor: "page-2" } },
+    }));
+    vi.stubGlobal("fetch", fetchAudit);
+    const client = new FieldTrackMobileApiClient({
+      baseUrl: "https://fieldtrack.example", orgId: "org-1", authToken: "test",
+    });
+    await expect(client.listAuditPage("previous+page")).resolves.toEqual({ items: [event], nextCursor: "page-2" });
+    expect(fetchAudit).toHaveBeenCalledWith(
+      "https://fieldtrack.example/api/orgs/org-1/audit?limit=25&cursor=previous%2Bpage",
+      expect.objectContaining({ method: "GET" }),
+    );
+  });
+
+  it("sends membership changes and invitations to the scoped endpoints", async () => {
+    const input = { userId: "member", role: "manager" as const, managerUserId: null };
+    const fetchTeam = vi.fn()
+      .mockResolvedValueOnce(Response.json({ data: input }))
+      .mockResolvedValueOnce(Response.json({ data: { inviteToken: "fixture-token" } }, { status: 201 }))
+      .mockResolvedValueOnce(Response.json({ error: { message: "Forbidden" } }, { status: 403 }));
+    vi.stubGlobal("fetch", fetchTeam);
+    const client = new FieldTrackMobileApiClient({
+      baseUrl: "https://fieldtrack.example", orgId: "org-1", authToken: "test",
+    });
+    await expect(client.updateTeamMember(input)).resolves.toEqual(input);
+    await expect(client.inviteTeamMember("qa@example.test", "manager")).resolves.toEqual({ inviteToken: "fixture-token" });
+    await expect(client.updateTeamMember(input)).rejects.toMatchObject({ status: 403 });
+    expect(fetchTeam).toHaveBeenNthCalledWith(1, "https://fieldtrack.example/api/orgs/org-1/members",
+      expect.objectContaining({ method: "PATCH", body: JSON.stringify(input) }));
+    expect(fetchTeam).toHaveBeenNthCalledWith(2, "https://fieldtrack.example/api/orgs/org-1/invitations",
+      expect.objectContaining({ method: "POST", body: JSON.stringify({ email: "qa@example.test", role: "manager", expiresInHours: 72 }) }));
+  });
+
   it("refreshes the new account independently of an older pending request", async () => {
     const session = {
       baseUrl: "https://fieldtrack.example",

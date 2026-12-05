@@ -10,6 +10,7 @@ const links = new Map<string, WorkspaceTab>([
   ["fieldtrack://workspace/team", "Team"],
   ["fieldtrack://workspace/notifications", "Notifications"],
   ["fieldtrack://workspace/reports", "Reports"],
+  ["fieldtrack://workspace/audit", "Audit"],
   ["fieldtrack://workspace/approvals", "Approvals"],
   ["fieldtrack://workspace/sync", "Sync"],
   ["fieldtrack://workspace/settings", "Profile"],
@@ -23,6 +24,7 @@ export function canOpenWorkspaceTab(
   role: MobileOrganizationMembership["role"] | undefined,
   tab: WorkspaceTab
 ) {
+  if (tab === "Audit") return role === "admin";
   if (tab === "Approvals" || tab === "Team" || tab === "Reports") {
     return role === "admin" || role === "manager";
   }
