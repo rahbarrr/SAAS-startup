@@ -15,12 +15,18 @@ import {
   View,
 } from "react-native";
 import { VisitAction } from "../components/VisitAction";
-import type { FieldTrackMobileApiClient, RawTripDetailResponse } from "../services/api";
+import {
+  MobileRequestError,
+  type FieldTrackMobileApiClient,
+  type RawTripDetailResponse,
+} from "../services/api";
 import {
   clearTripFormDraft,
   loadTripFormDraft,
   saveTripFormDraft,
 } from "../services/visitDrafts";
+import type { DirectoryScope } from "../services/storeDirectoryCache";
+import { clearSavedTripReview, loadTripReview } from "../services/tripReviewCache";
 import { validateTripFields } from "../services/tripForm";
 import { createThemedStyles } from "../theme";
 
@@ -36,12 +42,14 @@ type Store = Awaited<
 >["items"][number];
 
 export function TripRequestScreen({
+  cacheScope,
   client,
   onClose,
   tripId,
   userId,
   canReview,
 }: {
+  cacheScope: DirectoryScope | null;
   client: FieldTrackMobileApiClient;
   onClose: () => void;
   tripId?: string;
@@ -81,6 +89,7 @@ export function TripRequestScreen({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(true);
   const [detailAttempt, setDetailAttempt] = useState(0);
+  const [savedReview, setSavedReview] = useState(false);
   const backDisabled = busy && (Boolean(detail) || !tripId);
   const goBack = useCallback(() => {
     if (!saving.current && !backDisabled) onClose();
@@ -95,34 +104,38 @@ export function TripRequestScreen({
   }, [goBack]);
 
   useEffect(() => {
-    let current = true;
+    const request = new AbortController();
+    const { signal } = request;
     setError(null);
     setBusy(true);
     async function load() {
       try {
         if (tripId) {
-          const result = await client.getTripReview(tripId);
-          if (current) setDetail(result);
+          const result = await loadTripReview(client, cacheScope, tripId, signal);
+          if (signal.aborted) return;
+          setDetail(result.detail);
+          setSavedReview(result.saved);
         } else {
           const draft = await loadTripFormDraft(draftScope);
-          if (current && draft) {
+          if (!signal.aborted && draft) {
             setFields(draft.fields);
             setStops(draft.stops);
             setDraftMessage("Restored the trip draft saved on this device.");
           }
         }
       } catch (cause) {
-        if (current)
+        if (!signal.aborted) {
+          setDetail(null);
+          setSavedReview(false);
           setError(cause instanceof Error ? cause.message : "Could not load trip.");
+        }
       } finally {
-        if (current) setBusy(false);
+        if (!signal.aborted) setBusy(false);
       }
     }
     void load();
-    return () => {
-      current = false;
-    };
-  }, [client, detailAttempt, draftScope, tripId]);
+    return () => request.abort();
+  }, [cacheScope, client, detailAttempt, draftScope, tripId]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -175,8 +188,16 @@ export function TripRequestScreen({
     setError(null);
     try {
       await action();
+      if (tripId && cacheScope) await clearSavedTripReview(cacheScope, tripId).catch(() => {});
       if (close) onClose();
     } catch (cause) {
+      if (tripId && cause instanceof MobileRequestError && [401, 403, 404].includes(cause.status)) {
+        if (cacheScope) await clearSavedTripReview(cacheScope, tripId).catch(() => {});
+        setDetail(null);
+        setEditing(false);
+        setDecision(null);
+        setNote("");
+      }
       setError(cause instanceof Error ? cause.message : "Trip update failed.");
     } finally {
       saving.current = false;
@@ -307,7 +328,12 @@ export function TripRequestScreen({
                 {error}
               </Text>
             )}
-            {error && tripId && !detail && (
+            {savedReview && (
+              <Text accessibilityLiveRegion="polite" style={styles.meta}>
+                Showing the last saved trip. Reconnect to make changes.
+              </Text>
+            )}
+            {tripId && (savedReview || (error && !detail)) && (
               <VisitAction
                 title="Retry loading trip"
                 disabled={busy}
@@ -372,20 +398,20 @@ export function TripRequestScreen({
                 {canEdit && (
                   <VisitAction
                     title="Edit itinerary"
-                    disabled={busy}
+                    disabled={busy || savedReview}
                     onPress={() => editTrip(detail)}
                   />
                 )}
                 {trip.ownerUserId === userId &&
                   (trip.status === "draft" || trip.status === "changes_requested") && (
                     <VisitAction
-                      disabled={busy}
+                      disabled={busy || savedReview}
                       primary
                       title="Submit for approval"
                       onPress={() => void run(() => client.submitTrip(trip.id))}
                     />
                   )}
-                {reviewing && (
+                {reviewing && !savedReview && (
                   decision ? (
                     <View style={styles.tripSummary}>
                       <Text accessibilityRole="header" style={styles.sectionTitle}>

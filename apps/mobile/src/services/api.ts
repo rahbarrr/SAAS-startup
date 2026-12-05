@@ -594,10 +594,10 @@ export class FieldTrackMobileApiClient {
     );
   }
 
-  getTripReview(tripId: string) {
-    return this.request<RawTripDetailResponse>(
-      `trips/${encodeURIComponent(tripId)}?include=execution`
-    );
+  async getTripReview(tripId: string, signal?: AbortSignal) {
+    return (await this.requestEnvelope<RawTripDetailResponse>(
+      `trips/${encodeURIComponent(tripId)}?include=execution`, undefined, "GET", signal
+    )).data;
   }
 
   submitTrip(tripId: string) {

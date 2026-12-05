@@ -626,6 +626,8 @@ export function TripSelectorScreen({
             <TripStack.Screen name="Request" options={{ gestureEnabled: false }}>
               {() => (
                 <TripRequestScreen
+                  key={notificationTripId ?? request?.tripId ?? "new"}
+                  cacheScope={cacheScope}
                   client={reviewClient}
                   tripId={notificationTripId ?? request?.tripId}
                   userId={session.user.id}
