@@ -163,6 +163,8 @@ const store = await request(workspace + "/stores", 201, adminToken, {
   latitude: 28.6,
   longitude: 77.2,
 });
+const storePath = workspace + "/stores/" + store.id;
+await request(storePath, 403, employeeToken, { name: "Unauthorized edit" }, "PATCH");
 const date = new Date().toISOString().slice(0, 10);
 const draft = await request(workspace + "/trips", 201, employeeToken, {
   title: "Pilot store visit",
@@ -272,6 +274,12 @@ const managerInvite = await request(workspace + "/invitations", 201, adminToken,
   expiresInHours: 72,
 });
 await request(invitationPath, 200, managerToken, { token: managerInvite.inviteToken });
+const updatedStore = await request(storePath, 200, managerToken, {
+  addressLine1: "1 Main Road, Unit 2",
+}, "PATCH");
+assert.equal(updatedStore.addressLine1, "1 Main Road, Unit 2");
+assert.equal(updatedStore.latitude, store.latitude);
+console.log("Store management allowed an authorized manager edit and denied the employee edit.");
 for (const token of [employeeToken, managerToken, adminToken, outsideToken]) {
   const removed = await fetch(app + tracking + "/latest", {
     headers: { Authorization: "Bearer " + token },
