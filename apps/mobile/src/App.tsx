@@ -41,7 +41,7 @@ import {
   clearStoreDirectory,
   createDirectoryScope,
 } from "./services/storeDirectoryCache";
-import { WorkspaceTabs, type WorkspaceTab } from "./components/WorkspaceTabs";
+import { WorkspaceTabs, workspaceDestinations, type WorkspaceTab } from "./components/WorkspaceTabs";
 import { WorkspaceOverview } from "./screens/WorkspaceOverview";
 import { LiveTrackingManager } from "./services/liveTracking";
 import {
@@ -505,6 +505,96 @@ function WorkspaceApp({
     setSession(null);
   };
 
+  function renderScreen(screen: WorkspaceTab) {
+    return selectedTrip && selectedApiClient && (screen === "Check In" || !session) ? (
+          <ActiveTripScreen
+            key={selectedTrip.id}
+            trip={selectedTrip}
+            apiClient={selectedApiClient}
+            currentUserId={session?.user.id}
+            usingCachedTrip={usingCachedTrip}
+            checkInStopId={checkInStopId}
+            onCheckInRequestHandled={clearCheckInRequest}
+            onBackToTrips={session ? handleBackToTrips : undefined}
+            onTripUnavailable={session ? handleTripUnavailable : undefined}
+            onTripUpdated={handleTripUpdated}
+          />
+        ) : isRestoringSession ? (
+          <View style={styles.loadingState}>
+            <ActivityIndicator size="large" color={theme.colors.primary} />
+            <Text style={styles.loadingText}>Initializing FieldTrack Mobile…</Text>
+          </View>
+        ) : session &&
+          (screen === "Trips" || screen === "Approvals" || !session.activeOrgId) ? (
+          <TripSelectorScreen
+            key={JSON.stringify([
+              session.baseUrl,
+              session.activeOrgId,
+              session.user.id,
+              screen,
+            ])}
+            cacheScope={directoryScope}
+            approvalQueue={screen === "Approvals"}
+            onBack={session.activeOrgId ? handleBackToHome : undefined}
+            session={session}
+            notificationTripId={notificationTripId}
+            onNotificationTripClosed={() => setNotificationTrip(null)}
+            onSessionUpdated={setSession}
+            onSelectOrganization={handleSelectOrganization}
+            onSelectTrip={handleSelectTrip}
+            onSignOut={handleSignOut}
+          />
+        ) : session && directoryScope && (screen === "Stores" || screen === "Team") ? (
+          <WorkspaceDirectory
+            navigationRef={directoryNavigation}
+            key={`${workspaceScope}:${screen}`}
+            session={session}
+            scope={directoryScope}
+            openTrip={(tripId) => {
+              setNotificationTrip({ scope: workspaceScope, tripId });
+              setTab("Trips");
+            }}
+            screen={screen}
+            canManage={role === "admin" || role === "manager"}
+          />
+        ) : session &&
+          screen !== "Trips" &&
+          screen !== "Approvals" &&
+          screen !== "Stores" &&
+          screen !== "Team" ? (
+          <WorkspaceOverview
+            key={JSON.stringify([
+              session.baseUrl,
+              session.activeOrgId,
+              session.user.id,
+              screen,
+            ])}
+            cacheScope={directoryScope}
+            tab={screen}
+            session={session}
+            trip={selectedTrip}
+            onSelectTrip={handleSelectTrip}
+            onTrips={() => setTab("Trips")}
+            onApprovals={() => setTab("Approvals")}
+            onActivity={() => setTab("Activity")}
+            onNotificationTrip={(tripId) => {
+              setNotificationTrip({ scope: workspaceScope, tripId });
+              setTab("Trips");
+            }}
+            onSignOut={handleSignOut}
+            onResumeTrip={(stopId) => {
+              setCheckInStopId(stopId);
+              setTab("Check In");
+            }}
+            onNotifications={() => selectWorkspaceTab("Notifications")}
+            onReports={() => selectWorkspaceTab("Reports")}
+            onTeam={() => selectWorkspaceTab("Team")}
+          />
+        ) : (
+          <SignInScreen onSignedIn={handleSignedIn} />
+        );
+  }
+
   const navigation = showNavigation && (
     <WorkspaceTabs
       role={role}
@@ -580,92 +670,29 @@ function WorkspaceApp({
             </SafeAreaView>
           </Modal>
         )}
-        {selectedTrip && selectedApiClient && (screen === "Check In" || !session) ? (
-          <ActiveTripScreen
-            key={selectedTrip.id}
-            trip={selectedTrip}
-            apiClient={selectedApiClient}
-            currentUserId={session?.user.id}
-            usingCachedTrip={usingCachedTrip}
-            checkInStopId={checkInStopId}
-            onCheckInRequestHandled={clearCheckInRequest}
-            onBackToTrips={session ? handleBackToTrips : undefined}
-            onTripUnavailable={session ? handleTripUnavailable : undefined}
-            onTripUpdated={handleTripUpdated}
-          />
-        ) : isRestoringSession ? (
-          <View style={styles.loadingState}>
-            <ActivityIndicator size="large" color={theme.colors.primary} />
-            <Text style={styles.loadingText}>Initializing FieldTrack Mobile…</Text>
-          </View>
-        ) : session &&
-          (screen === "Trips" || screen === "Approvals" || !session.activeOrgId) ? (
-          <TripSelectorScreen
-            key={JSON.stringify([
-              session.baseUrl,
-              session.activeOrgId,
-              session.user.id,
-              screen,
-            ])}
-            approvalQueue={screen === "Approvals"}
-            onBack={session.activeOrgId ? handleBackToHome : undefined}
-            session={session}
-            notificationTripId={notificationTripId}
-            onNotificationTripClosed={() => setNotificationTrip(null)}
-            onSessionUpdated={setSession}
-            onSelectOrganization={handleSelectOrganization}
-            onSelectTrip={handleSelectTrip}
-            onSignOut={handleSignOut}
-          />
-        ) : session && directoryScope && (screen === "Stores" || screen === "Team") ? (
-          <WorkspaceDirectory
-            navigationRef={directoryNavigation}
-            key={`${workspaceScope}:${screen}`}
-            session={session}
-            scope={directoryScope}
-            screen={screen}
-            canManage={role === "admin" || role === "manager"}
-          />
-        ) : session &&
-          screen !== "Trips" &&
-          screen !== "Approvals" &&
-          screen !== "Stores" &&
-          screen !== "Team" ? (
-          <WorkspaceOverview
-            key={JSON.stringify([
-              session.baseUrl,
-              session.activeOrgId,
-              session.user.id,
-              screen,
-            ])}
-            cacheScope={directoryScope}
-            tab={screen}
-            session={session}
-            trip={selectedTrip}
-            onSelectTrip={handleSelectTrip}
-            onTrips={() => setTab("Trips")}
-            onApprovals={() => setTab("Approvals")}
-            onActivity={() => setTab("Activity")}
-            onNotificationTrip={(tripId) => {
-              setNotificationTrip({ scope: workspaceScope, tripId });
-              setTab("Trips");
-            }}
-            onSignOut={handleSignOut}
-            onResumeTrip={(stopId) => {
-              setCheckInStopId(stopId);
-              setTab("Check In");
-            }}
-            onNotifications={() => selectWorkspaceTab("Notifications")}
-            onReports={() => selectWorkspaceTab("Reports")}
-            onTeam={() => selectWorkspaceTab("Team")}
-          />
-        ) : (
-          <SignInScreen onSignedIn={handleSignedIn} />
-        )}
+        {session && role && showNavigation ? (
+          <WorkspacePages key={workspaceScope + role} screen={screen} role={role} render={renderScreen} />
+        ) : renderScreen(screen)}
       </View>
       {!rail && navigation}
     </View>
   );
+}
+
+function WorkspacePages({ screen, role, render }: {
+  screen: WorkspaceTab;
+  role: keyof typeof workspaceDestinations;
+  render: (screen: WorkspaceTab) => React.ReactElement;
+}) {
+  const [opened, setOpened] = useState<WorkspaceTab[]>([]);
+  const primary = workspaceDestinations[role].some((item) => item.screen === screen);
+  if (primary && !opened.includes(screen)) setOpened([...opened, screen]);
+  const pages = opened.includes(screen) ? opened : [...opened, screen];
+  return pages.map((page) => (
+    <React.Activity key={page} mode={page === screen ? "visible" : "hidden"}>
+      {render(page)}
+    </React.Activity>
+  ));
 }
 
 export function App(props: FieldTrackMobileAppProps) {

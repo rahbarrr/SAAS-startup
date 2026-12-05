@@ -32,7 +32,7 @@ export const TripMap = memo(function TripMap({
   const south = Math.min(...latitudes);
   const east = Math.max(...longitudes);
   const west = Math.min(...longitudes);
-  const next = points.find(({ stop }) => stop.status === "planned");
+  const next = points.find(({ stop }) => stop.status === "planned" && stop.geofence?.enabled !== false);
   if (Platform.OS === "android" && !process.env.EXPO_PUBLIC_GOOGLE_MAPS_ANDROID_KEY) {
     const scale = Math.cos(((north + south) * Math.PI) / 360);
     const span = Math.max((east - west) * scale, 0.00001);
@@ -137,8 +137,8 @@ export const TripMap = memo(function TripMap({
           {validOrigin && <Marker coordinate={validOrigin} title="Trip origin" />}
           {next && (
             <Circle
-              center={next.coordinate}
-              radius={DEFAULT_GEOFENCE_RADIUS_METERS}
+              center={next.stop.geofence && hasStoreCoordinates(next.stop.geofence) ? next.stop.geofence : next.coordinate}
+              radius={next.stop.geofence?.radiusMeters ?? DEFAULT_GEOFENCE_RADIUS_METERS}
               strokeColor={theme.colors.primary}
               fillColor={`${theme.colors.primary}26`}
             />

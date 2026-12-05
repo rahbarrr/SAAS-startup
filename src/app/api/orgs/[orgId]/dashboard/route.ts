@@ -42,6 +42,16 @@ export async function GET(
       reportingRepository,
     });
 
+    if (searchParams.get("mobile") === "1" && user) {
+      const membership = await tenancyRepository.getMembershipByUserAndOrg(user.id, orgId);
+      if (membership?.role === "admin") {
+        const { count, error } = await supabase.from("organization_members")
+          .select("id", { count: "exact", head: true })
+          .eq("organization_id", orgId).eq("status", "active").eq("role", "field_employee");
+        if (!error && count !== null) result.metrics.fieldStaffCount = count;
+      }
+      return jsonSuccess({ metrics: result.metrics });
+    }
     return jsonSuccess(
       {
         metrics: result.metrics,

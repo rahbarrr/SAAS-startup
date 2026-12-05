@@ -1,4 +1,5 @@
 export interface MobileTripStop {
+  geofence?: { latitude: number | null; longitude: number | null; radiusMeters: number; enabled: boolean };
   id: string;
   storeId: string;
   storeName: string;

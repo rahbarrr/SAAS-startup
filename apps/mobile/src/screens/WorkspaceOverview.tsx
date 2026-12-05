@@ -1,3 +1,4 @@
+import { DailyVisitChart } from "../components/DailyVisitChart";
 import {
   readHistory,
   readWorkspaceSnapshot,
@@ -151,6 +152,7 @@ export function WorkspaceOverview({
   const [notificationsError, setNotificationsError] = useState<string | null>(null);
   const [cachedInbox, setCachedInbox] = useState(false);
   const [notifications, setNotifications] = useState<MobileNotification[] | null>(null);
+  const lastHistory = useRef<{ client: FieldTrackMobileApiClient; revision: number; trip: typeof trip; time: number } | null>(null);
   const [cachedHistory, setCachedHistory] = useState(false);
   const [visits, setVisits] = useState<MobileVisitSummary[]>([]);
   const [evidenceVisitId, setEvidenceVisitId] = useState<string | null>(null);
@@ -189,6 +191,14 @@ export function WorkspaceOverview({
       setLoading(false);
       return;
     }
+    if (tab === "Activity") {
+      const last = lastHistory.current;
+      if (last && last.client === client && last.revision === revision && last.trip === trip && Date.now() - last.time < 15_000) {
+        setLoadingPage(false);
+        return;
+      }
+      lastHistory.current = null;
+    }
     let current = true;
     setLoading(true);
     setLoadingPage(false);
@@ -208,6 +218,7 @@ export function WorkspaceOverview({
           }
           const page = await client.listVisitsPage(session.user.id);
           if (current) {
+            lastHistory.current = { client, revision, trip, time: Date.now() };
             setCachedHistory(false);
             if (cacheScope) void saveHistory(cacheScope, page).catch(() => {});
           }
@@ -291,6 +302,7 @@ export function WorkspaceOverview({
     isAdmin,
     client,
     needsOwnTrips,
+    trip,
     revision,
     session.activeOrgId,
     session.user.id,
@@ -1040,10 +1052,12 @@ export function WorkspaceOverview({
                 <View style={[styles.metrics, compactNumbers && styles.metricsList]}>
                   {(isAdmin
                     ? [
-                        ["Live routes", metrics.tripsByStatus?.in_progress ?? "—"],
-                        ["Completed visits", metrics.completedVisits],
-                        ["Awaiting approval", metrics.tripsAwaitingApproval],
-                      ]
+                        [metrics.fieldStaffCount === undefined ? "Travelers" : "Field staff", metrics.fieldStaffCount ?? metrics.activeTravelers ?? "—"],
+                      ["Live routes", metrics.tripsByStatus?.in_progress ?? "—"],
+                      ["Completion", metrics.completedVisits + metrics.pendingVisits > 0
+                        ? Math.round(100 * metrics.completedVisits / (metrics.completedVisits + metrics.pendingVisits)) + "%"
+                        : "—"],
+                    ]
                     : [
                         ["On route", metrics.tripsByStatus?.in_progress ?? "—"],
                         ["Exceptions", metrics.exceptionsRequiringAttention],
@@ -1067,12 +1081,15 @@ export function WorkspaceOverview({
                 <View style={styles.dispatchFocus}>
                   <Text style={styles.focusLabel}>ATTENTION REQUIRED</Text>
                   <Text style={styles.focusTitle}>
-                    {metrics.exceptionsRequiringAttention} {metrics.exceptionsRequiringAttention === 1 ? "visit exception" : "visit exceptions"}
+                    {metrics.exceptionPreview?.storeName ?? (metrics.exceptionsRequiringAttention + (metrics.exceptionsRequiringAttention === 1 ? " visit exception" : " visit exceptions"))}
                   </Text>
-                  <Action text="Review assignments" onPress={onTrips} light />
+                  {metrics.exceptionPreview && <Text style={styles.focusLabel}>{metrics.exceptionPreview.reason}</Text>}
+                  <Action text="Review assignments" onPress={metrics.exceptionPreview
+                    ? () => onNotificationTrip(metrics.exceptionPreview!.tripId)
+                    : onTrips} light />
                 </View>
               )}
-              {isAdmin && <OperationsReport cacheScope={cacheScope} client={client} revision={revision} admin />}
+              {isAdmin && metrics?.dailyCompletions && <DailyVisitChart days={metrics.dailyCompletions} />}
               <Text accessibilityRole="header" style={styles.title}>{isAdmin ? "Workspace activity" : "Decision queue"}</Text>
               {(isAdmin ? [
                 { icon: "overview", label: "Territory performance", detail: "Compare weekly visit totals", open: onReports },

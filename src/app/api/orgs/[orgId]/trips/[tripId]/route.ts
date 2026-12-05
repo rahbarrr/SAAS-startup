@@ -14,7 +14,7 @@ interface RouteContext {
 }
 
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   context: RouteContext
 ): Promise<Response> {
   try {
@@ -32,23 +32,35 @@ export async function GET(
       tripsRepository,
     });
 
-    const visits = await new SupabaseVisitsRepository(supabase).listVisitsForStops(
-      orgId,
-      detail.stops.map((s) => s.id)
-    );
+    const storeIds = [...new Set(detail.stops.map((stop) => stop.storeId))];
+    const storesRepository = new SupabaseStoresRepository(supabase);
+    const withExecution = request.nextUrl.searchParams.get("include") === "execution";
+    const [visits, stores, fences] = await Promise.all([
+      new SupabaseVisitsRepository(supabase).listVisitsForStops(orgId, detail.stops.map((s) => s.id)),
+      withExecution ? storesRepository.getStoresByIds(orgId, storeIds) : null,
+      withExecution && storeIds.length
+        ? supabase.from("store_geofences").select("store_id,latitude,longitude,radius_m,enabled")
+            .eq("org_id", orgId).in("store_id", storeIds)
+        : null,
+    ]);
+    if (fences?.error) throw new AppError("INTERNAL_ERROR", "Could not load trip geofences.", 500);
+    const fenceByStore = new Map((fences?.data ?? []).map((fence) => [fence.store_id, fence]));
     return jsonSuccess(
       {
         ...detail,
+        ...(stores && { executionStores: stores.map(({ id, name, addressLine1, city, latitude, longitude }) => {
+          const fence = fenceByStore.get(id);
+          return { id, name, addressLine1, city, latitude, longitude,
+            geofence: { latitude: fence?.latitude ?? latitude, longitude: fence?.longitude ?? longitude,
+              radiusMeters: fence?.radius_m ?? 150, enabled: fence?.enabled ?? true } };
+        }) }),
         progress: await calculateRoutedTripProgress(
           detail,
           visits,
           user?.id ?? "",
           async () => {
-            const stores = await new SupabaseStoresRepository(supabase).getStoresByIds(
-              orgId,
-              detail.stops.map((stop) => stop.storeId)
-            );
-            return Object.fromEntries(stores.map((store) => [store.id, store]));
+            const routeStores = stores ?? await storesRepository.getStoresByIds(orgId, storeIds);
+            return Object.fromEntries(routeStores.map((store) => [store.id, store]));
           }
         ),
       },

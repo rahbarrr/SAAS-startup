@@ -22,6 +22,27 @@ const trips: Destination = { screen: "Trips", label: "Trips", icon: "trips" };
 const visits: Destination = { screen: "Check In", label: "Visits", icon: "visits" };
 const team: Destination = { screen: "Team", label: "Team", icon: "profile" };
 const overview: Destination = { screen: "Home", label: "Overview", icon: "overview" };
+export const workspaceDestinations: Record<MobileOrganizationMembership["role"], readonly Destination[]> = {
+  field_employee: [
+            { screen: "Home", label: "Today", icon: "home" },
+            trips,
+            { ...visits, screen: "Activity" },
+            { screen: "Stores", label: "Stores", icon: "store" },
+          ],
+  manager: [
+            overview,
+            { screen: "Approvals", label: "Approvals", icon: "check" },
+            trips,
+            team,
+          ],
+  admin: [
+          overview,
+          { screen: "Reports", label: "Reports", icon: "overview" },
+          team,
+          { screen: "Profile", label: "Settings", icon: "settings" },
+        ],
+};
+
 export const WorkspaceTabs = memo(function WorkspaceTabs({
   selected,
   role,
@@ -35,27 +56,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs({
 }) {
   const { styles, theme } = useStyles();
 
-  const destinations: Destination[] =
-    role === "admin"
-      ? [
-          overview,
-          { screen: "Reports", label: "Reports", icon: "overview" },
-          team,
-          { screen: "Profile", label: "Settings", icon: "settings" },
-        ]
-      : role === "manager"
-        ? [
-            overview,
-            { screen: "Approvals", label: "Approvals", icon: "check" },
-            trips,
-            team,
-          ]
-        : [
-            { screen: "Home", label: "Today", icon: "home" },
-            trips,
-            { ...visits, screen: "Activity" },
-            { screen: "Stores", label: "Stores", icon: "store" },
-          ];
+  const destinations = workspaceDestinations[role ?? "field_employee"];
 
   return (
     <View style={[styles.bar, rail && styles.rail]} accessibilityRole="tablist">

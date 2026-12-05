@@ -315,8 +315,28 @@ function evaluateFilteredDashboardDataset(params: {
     tripsByStatus[trip.status] = (tripsByStatus[trip.status] ?? 0) + 1;
   }
 
+  const weekEnd = Date.parse(referenceDateUtc + "T00:00:00Z");
+  const dailyCompletions = Array.from({ length: 7 }, (_, index) => ({
+    date: new Date(weekEnd - (6 - index) * 86_400_000).toISOString().slice(0, 10),
+    count: 0,
+  }));
+  const daily = new Map(dailyCompletions.map((day) => [day.date, day]));
+  for (const stop of filteredStopRows) {
+    if (!stop.checkedOutAt || !["submitted", "reviewed"].includes(stop.actualVisitStatus)) continue;
+    const time = Date.parse(stop.checkedOutAt);
+    if (!Number.isFinite(time)) continue;
+    const bucket = daily.get(new Date(time).toISOString().slice(0, 10));
+    if (bucket) bucket.count++;
+  }
+  const exception = filteredStopRows.find((stop) => stop.requiresAttention);
   return {
     metrics: {
+      dailyCompletions,
+      activeTravelers: new Set(tripsForMetrics.map((trip) => trip.ownerUserId)).size,
+      ...(exception && { exceptionPreview: {
+        tripId: exception.tripId, storeName: exception.storeName,
+        reason: exception.attentionReasons[0] ?? "Review visit progress",
+      } }),
       tripsAwaitingApproval,
       approvedTrips,
       approvedTripsBreakdown: {

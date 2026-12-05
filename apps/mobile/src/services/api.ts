@@ -25,6 +25,7 @@ interface RawTripStopRecord {
 }
 
 export interface RawTripDetailResponse {
+  executionStores?: RawStoreRecord[];
   progress?: MobileTrip["progress"];
   trip: {
     id: string;
@@ -53,6 +54,7 @@ export interface RawTripDetailResponse {
 }
 
 export interface RawStoreRecord {
+  geofence?: MobileTripStop["geofence"];
   id: string;
   name: string;
   addressLine1: string;
@@ -63,7 +65,18 @@ export interface RawStoreRecord {
   longitude: number | null;
 }
 
+export interface MobileStoreActivity {
+  id: string;
+  tripId: string;
+  title: string;
+  plannedAt: string | null;
+  startDate: string;
+  checkedInAt: string | null;
+  checkedOutAt: string | null;
+}
+
 export interface MobileTeamMember {
+  fullName?: string | null;
   id: string;
   userId: string;
   role: MobileOrganizationMembership["role"];
@@ -104,6 +117,10 @@ export interface MobileVisitDetail {
 }
 
 export interface MobileDashboardMetrics {
+  dailyCompletions?: { date: string; count: number }[];
+  fieldStaffCount?: number;
+  activeTravelers?: number;
+  exceptionPreview?: { tripId: string; storeName: string; reason: string };
   tripsAwaitingApproval: number;
   completedVisits: number;
   pendingVisits: number;
@@ -326,7 +343,7 @@ export class FieldTrackMobileApiClient {
 
   async getDashboardMetrics() {
     const result = await this.request<{ metrics: MobileDashboardMetrics }>(
-      "dashboard?limit=1"
+      "dashboard?limit=1&mobile=1"
     );
     return result.metrics;
   }
@@ -462,8 +479,14 @@ export class FieldTrackMobileApiClient {
     };
   }
 
+  getStoreActivity(storeId: string, kind: "scheduled" | "history", offset = 0) {
+    return this.request<{ items: MobileStoreActivity[]; nextOffset: number | null }>(
+      `stores/${encodeURIComponent(storeId)}/activity?kind=${kind}&offset=${offset}`
+    );
+  }
+
   async listTeamPage(cursor?: string, signal?: AbortSignal) {
-    const query = new URLSearchParams({ limit: "30" });
+    const query = new URLSearchParams({ limit: "30", names: "1" });
     if (cursor) query.set("cursor", cursor);
     const { data, meta } = await this.requestEnvelope<MobileTeamMember[]>(
       `members?${query}`,
@@ -519,7 +542,7 @@ export class FieldTrackMobileApiClient {
    */
   async getExecutableTrip(tripId: string): Promise<MobileTrip> {
     const detail = await this.request<RawTripDetailResponse>(
-      `trips/${encodeURIComponent(tripId)}`
+      `trips/${encodeURIComponent(tripId)}?include=execution`
     );
     if (
       detail.trip.status !== "approved" &&
@@ -532,10 +555,10 @@ export class FieldTrackMobileApiClient {
       );
     }
 
-    const storesMap = new Map<string, RawStoreRecord>();
+    const storesMap = new Map((detail.executionStores ?? []).map((store) => [store.id, store]));
     const neededStores = new Set(detail.stops.map((stop) => stop.storeId));
     let cursor: string | undefined;
-    while (neededStores.size > 0) {
+    while (!detail.executionStores && neededStores.size > 0) {
       const page = await this.listStoresPage(cursor, 100);
       for (const store of page.items) {
         if (neededStores.delete(store.id)) storesMap.set(store.id, store);
@@ -555,6 +578,7 @@ export class FieldTrackMobileApiClient {
           sequenceNumber: stop.sequenceNumber,
           latitude: store?.latitude ?? null,
           longitude: store?.longitude ?? null,
+          geofence: store?.geofence,
           addressLine1: store?.addressLine1 ?? "Address unavailable",
           city: store?.city ?? "",
           status: stop.status,

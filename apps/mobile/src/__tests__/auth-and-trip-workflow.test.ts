@@ -301,7 +301,7 @@ describe("FieldTrack Mobile Auth & Trip Loading Workflow", () => {
     await expect(client.getDashboardMetrics()).resolves.toEqual(metrics);
     await expect(client.getDashboardMetrics()).rejects.toMatchObject({ status: 403 });
     expect(fetchDashboard).toHaveBeenCalledWith(
-      "https://fieldtrack.example/api/orgs/org-1/dashboard?limit=1",
+      "https://fieldtrack.example/api/orgs/org-1/dashboard?limit=1&mobile=1",
       expect.objectContaining({
         method: "GET",
         headers: expect.objectContaining({ Authorization: "Bearer mobile-token" }),
@@ -455,7 +455,7 @@ describe("FieldTrack Mobile Auth & Trip Loading Workflow", () => {
           }),
         };
       }
-      if (url.endsWith("/api/orgs/org-1/trips/trip-1")) {
+      if (url.endsWith("/api/orgs/org-1/trips/trip-1?include=execution")) {
         return {
           ok: true,
           status: 200,
@@ -664,7 +664,7 @@ describe("FieldTrack Mobile Auth & Trip Loading Workflow", () => {
             }),
           };
         }
-        if (url.endsWith("/api/orgs/org-created-1/trips/trip-draft")) {
+        if (url.endsWith("/api/orgs/org-created-1/trips/trip-draft?include=execution")) {
           return {
             ok: true,
             status: 200,

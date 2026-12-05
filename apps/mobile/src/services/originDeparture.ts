@@ -58,9 +58,10 @@ export async function observeOriginDeparture(
         distanceInterval: 0,
         mayShowUserSettingsDialog: false,
       },
-      ({ coords, timestamp }) => {
+      ({ coords, timestamp, mocked }) => {
         const { latitude, longitude, accuracy } = coords;
         if (
+          mocked ||
           accuracy === null ||
           accuracy <= 0 ||
           accuracy > 30 ||

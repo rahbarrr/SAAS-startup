@@ -77,7 +77,9 @@ export async function handleGeofenceTaskEvent({
       (parsed.storeId === undefined || item.storeId === parsed.storeId) &&
       item.status === "planned"
   );
-  if (!stop || stop.latitude === null || stop.longitude === null) return;
+  if (!stop || stop.geofence?.enabled === false) return;
+  const center = stop.geofence ?? stop;
+  if (center.latitude === null || center.longitude === null) return;
   if (data.eventType === Location.GeofencingEventType.Exit) {
     promptedStops.delete(stop.id);
     return;
@@ -97,6 +99,7 @@ export async function handleGeofenceTaskEvent({
   );
   const point = position?.coords;
   if (
+    position?.mocked ||
     !point ||
     point.accuracy === null ||
     !Number.isFinite(point.accuracy) ||
@@ -109,11 +112,11 @@ export async function handleGeofenceTaskEvent({
   const distance = calculateDistanceMeters(
     point.latitude,
     point.longitude,
-    stop.latitude,
-    stop.longitude
+    center.latitude,
+    center.longitude
   );
   if (
-    distance > DEFAULT_GEOFENCE_RADIUS_METERS ||
+    distance > (stop.geofence?.radiusMeters ?? DEFAULT_GEOFENCE_RADIUS_METERS) ||
     activeMonitoredTrip?.id !== trip.id ||
     promptedStops.has(stop.id)
   )
@@ -180,19 +183,11 @@ export class GeofenceManager {
 
     // Filter valid stops with finite WGS84 coordinates and cap at 20 regions
     const validStops = plannedStops
-      .filter(
-        (stop) =>
-          stop.latitude !== null &&
-          stop.longitude !== null &&
-          typeof stop.latitude === "number" &&
-          typeof stop.longitude === "number" &&
-          Number.isFinite(stop.latitude) &&
-          Number.isFinite(stop.longitude) &&
-          stop.latitude >= -90 &&
-          stop.latitude <= 90 &&
-          stop.longitude >= -180 &&
-          stop.longitude <= 180
-      )
+      .filter((stop) => {
+        const center = stop.geofence ?? stop;
+        return stop.geofence?.enabled !== false && center.latitude != null && center.longitude != null &&
+          Math.abs(center.latitude) <= 90 && Math.abs(center.longitude) <= 180;
+      })
       .slice(0, MAX_CONCURRENT_REGIONS);
 
     const skippedUnconfiguredCount = plannedStops.length - validStops.length;
@@ -209,9 +204,9 @@ export class GeofenceManager {
 
     const regions: GeofenceRegion[] = validStops.map((stop: MobileTripStop) => ({
       identifier: buildRegionIdentifier(trip.id, stop.id),
-      latitude: stop.latitude as number,
-      longitude: stop.longitude as number,
-      radius: DEFAULT_GEOFENCE_RADIUS_METERS,
+      latitude: (stop.geofence ?? stop).latitude as number,
+      longitude: (stop.geofence ?? stop).longitude as number,
+      radius: stop.geofence?.radiusMeters ?? DEFAULT_GEOFENCE_RADIUS_METERS,
       notifyOnEnter: true,
       notifyOnExit: true,
     }));

@@ -20,7 +20,8 @@ import {
   View,
 } from "react-native";
 import { VisitAction } from "../components/VisitAction";
-import { FieldTrackMobileApiClient } from "../services/api";
+import { readWorkspaceSnapshot, saveWorkspaceSnapshot, type DirectoryScope } from "../services/storeDirectoryCache";
+import { FieldTrackMobileApiClient, MobileRequestError } from "../services/api";
 import { MobileAuthService } from "../services/auth";
 import { TripRequestScreen } from "./TripRequestScreen";
 import { createThemedStyles } from "../theme";
@@ -28,6 +29,7 @@ import type { MobileAuthSession, MobileTrip, MobileTripSummary } from "../types"
 
 export interface TripSelectorScreenProps {
   session: MobileAuthSession;
+  cacheScope: DirectoryScope | null;
   notificationTripId?: string;
   approvalQueue: boolean;
   onBack?: () => void;
@@ -41,6 +43,7 @@ export interface TripSelectorScreenProps {
 const TripStack = createNativeStackNavigator<{ List: undefined; Request: undefined }>();
 export function TripSelectorScreen({
   session,
+  cacheScope,
   notificationTripId,
   approvalQueue,
   onBack,
@@ -57,6 +60,7 @@ export function TripSelectorScreen({
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [pageError, setPageError] = useState<string | null>(null);
+  const [cached, setCached] = useState(false);
   const requestVersion = useRef(0);
   const [isLoading, setIsLoading] = useState(false);
   const [loadingTripId, setLoadingTripId] = useState<string | null>(null);
@@ -100,9 +104,12 @@ export function TripSelectorScreen({
     [activeOrgId, session.accessToken, session.baseUrl]
   );
 
+  const lastPage = useRef<{ client: typeof reviewClient; search: string; reviewing: boolean; time: number } | null>(null);
+
   const loadTrips = useCallback(
     async (cursor?: string) => {
       const version = ++requestVersion.current;
+      if (!cursor) lastPage.current = null;
       if (cursor) {
         setIsLoadingMore(true);
       } else {
@@ -111,7 +118,18 @@ export function TripSelectorScreen({
         setErrorMessage(null);
       }
       setPageError(null);
+      const resource = (reviewing ? "approvals:" : "trips:") + role;
+      const cacheFirstPage = !cursor && !search && cacheScope;
       try {
+        if (cacheFirstPage) {
+          const saved = await readWorkspaceSnapshot<MobileTripSummary[]>(cacheFirstPage, resource).catch(() => null);
+          if (version !== requestVersion.current) return;
+          if (saved) {
+            setTrips(saved);
+            setNextCursor(null);
+            setCached(true);
+          }
+        }
         if (!reviewClient) {
           const refreshed = await MobileAuthService.refreshOrganizations(session);
           if (refreshed && version === requestVersion.current)
@@ -126,6 +144,9 @@ export function TripSelectorScreen({
               search,
             });
         if (version !== requestVersion.current) return;
+        if (!cursor) lastPage.current = { client: reviewClient, search, reviewing, time: Date.now() };
+        setCached(false);
+        if (cacheFirstPage) void saveWorkspaceSnapshot(cacheFirstPage, resource, page.items).catch(() => {});
         setTrips((current) => {
           if (!cursor) return page.items;
           const seen = new Set(current.map((trip) => trip.id));
@@ -134,6 +155,12 @@ export function TripSelectorScreen({
         setNextCursor(page.nextCursor);
       } catch (err) {
         if (version !== requestVersion.current) return;
+        if (err instanceof MobileRequestError && [401, 403].includes(err.status)) {
+          setTrips([]);
+          setNextCursor(null);
+          setCached(false);
+          if (cacheScope) void saveWorkspaceSnapshot(cacheScope, resource, null).catch(() => {});
+        }
         const message =
           err instanceof Error ? err.message : "Failed to load field trips.";
         if (cursor) setPageError(message);
@@ -145,15 +172,20 @@ export function TripSelectorScreen({
         }
       }
     },
-    [canReview, onSessionUpdated, reviewClient, reviewing, search, session]
+    [cacheScope, canReview, onSessionUpdated, reviewClient, reviewing, role, search, session]
   );
 
   useEffect(() => {
+    const last = lastPage.current;
+    if (last && last.client === reviewClient && last.search === search && last.reviewing === reviewing && Date.now() - last.time < 15_000) {
+      setIsLoadingMore(false);
+      return;
+    }
     void loadTrips();
     return () => {
       requestVersion.current += 1;
     };
-  }, [loadTrips]);
+  }, [loadTrips, reviewClient, reviewing, search]);
 
   const applySearch = (value: string) => {
     Keyboard.dismiss();
@@ -161,6 +193,7 @@ export function TripSelectorScreen({
     if (term === search) return;
     requestVersion.current += 1;
     setTrips([]);
+    setCached(false);
     setNextCursor(null);
     setErrorMessage(null);
     setIsLoading(true);
@@ -416,6 +449,7 @@ export function TripSelectorScreen({
                         </View>
                       )}
 
+                      {cached && <Text accessibilityLiveRegion="polite" style={styles.stateText}>Showing the last saved list</Text>}
                       {errorMessage ? (
                         <View style={styles.errorBox}>
                           <Text accessibilityRole="alert" style={styles.errorText}>

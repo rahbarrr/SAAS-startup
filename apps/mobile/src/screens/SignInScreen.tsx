@@ -78,19 +78,10 @@ export function SignInScreen({
       style={styles.keyboardWrapper}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        keyboardShouldPersistTaps="handled"
-      >
-        <View style={styles.brandHeader}>
-          <View style={styles.brandBadge}>
-            <Text style={styles.brandBadgeLetter}>F</Text>
-          </View>
-          <Text style={styles.title}>FieldTrack</Text>
-        </View>
-
+      <View style={styles.brandHeader}><Text style={styles.title}>FieldTrack</Text></View>
+      <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>Sign in</Text>
+          <Text accessibilityRole="header" style={styles.cardTitle}>Sign in</Text>
 
           {errorMessage ? (
             <View
@@ -151,48 +142,6 @@ export function SignInScreen({
             />
           </View>
 
-          {!staging && (
-            <View style={styles.serverSection}>
-              <TouchableOpacity
-                accessibilityRole="button"
-                accessibilityState={{
-                  expanded: showServerConfig,
-                  disabled: isSubmitting,
-                }}
-                style={styles.serverToggleBtn}
-                onPress={() => setShowServerConfig((prev) => !prev)}
-                disabled={isSubmitting}
-              >
-                <Text style={styles.serverToggleText}>
-                  {showServerConfig ? "▼" : "▶"} FieldTrack Server:{" "}
-                  <Text style={styles.serverUrlPreview}>{baseUrl}</Text>
-                </Text>
-              </TouchableOpacity>
-
-              {showServerConfig ? (
-                <View style={styles.serverConfigBox}>
-                  <Text style={styles.label}>FieldTrack API Base URL</Text>
-                  <TextInput
-                    style={styles.input}
-                    accessibilityLabel="FieldTrack API base URL"
-                    autoComplete="off"
-                    value={baseUrl}
-                    onChangeText={setBaseUrl}
-                    placeholder="http://192.168.1.10:3000 or https://your-app.vercel.app"
-                    placeholderTextColor={theme.colors.textMuted}
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    keyboardType="url"
-                    editable={!isSubmitting}
-                  />
-                  <Text style={styles.helperText}>
-                    Enter the server URL provided by your workspace administrator.
-                  </Text>
-                </View>
-              ) : null}
-            </View>
-          )}
-
           <TouchableOpacity
             style={[styles.submitBtn, isSubmitting ? styles.submitBtnDisabled : null]}
             accessibilityRole="button"
@@ -232,15 +181,14 @@ export function SignInScreen({
               }}
             />
           )}
+          <View style={styles.links}>
           {(
             [
               ["Create account", "/signup"],
               ["Forgot password?", "/forgot-password"],
             ] as const
           ).map(([label, path]) => (
-            <VisitAction
-              key={path}
-              title={label}
+            <TouchableOpacity accessibilityRole="link" style={styles.link} key={path}
               disabled={isSubmitting}
               onPress={async () => {
                 try {
@@ -251,8 +199,50 @@ export function SignInScreen({
                   );
                 }
               }}
-            />
+            ><Text style={styles.toggleText}>{label}</Text></TouchableOpacity>
           ))}
+          </View>
+          {!staging && (
+            <View style={styles.serverSection}>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityState={{
+                  expanded: showServerConfig,
+                  disabled: isSubmitting,
+                }}
+                style={styles.serverToggleBtn}
+                onPress={() => setShowServerConfig((prev) => !prev)}
+                disabled={isSubmitting}
+              >
+                <Text style={styles.serverToggleText}>
+                  Connection settings
+                </Text>
+              </TouchableOpacity>
+
+              {showServerConfig ? (
+                <View style={styles.serverConfigBox}>
+                  <Text style={styles.label}>FieldTrack API Base URL</Text>
+                  <TextInput
+                    style={styles.input}
+                    accessibilityLabel="FieldTrack API base URL"
+                    autoComplete="off"
+                    value={baseUrl}
+                    onChangeText={setBaseUrl}
+                    placeholder="http://192.168.1.10:3000 or https://your-app.vercel.app"
+                    placeholderTextColor={theme.colors.textMuted}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    keyboardType="url"
+                    editable={!isSubmitting}
+                  />
+                  <Text style={styles.helperText}>
+                    Enter the server URL provided by your workspace administrator.
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+          )}
+
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -267,43 +257,15 @@ const useStyles = createThemedStyles((theme) =>
     },
     scrollContent: {
       flexGrow: 1,
-      justifyContent: "center",
-      paddingHorizontal: theme.space.lg,
+      paddingHorizontal: 20,
+      width: "100%", maxWidth: 540, alignSelf: "center",
       paddingTop: 24,
       paddingBottom: 32,
     },
-    brandHeader: {
-      flexDirection: "row",
-      gap: 10,
-      alignItems: "center",
-      marginBottom: 20,
-    },
-    brandBadge: {
-      width: 48,
-      height: 48,
-      borderRadius: 15,
-      backgroundColor: theme.colors.primary,
-      justifyContent: "center",
-      alignItems: "center",
-    },
-    brandBadgeLetter: {
-      color: theme.colors.onPrimary,
-      fontSize: 22,
-      fontWeight: "600",
-    },
-    title: {
-      fontSize: 22,
-      fontWeight: "600",
-      color: theme.colors.textPrimary,
-      marginBottom: 6,
-      textAlign: "center",
-    },
-    subtitle: {
-      fontSize: 13,
-      color: theme.colors.textSecondary,
-      textAlign: "center",
-      lineHeight: 19,
-    },
+    brandHeader: { minHeight: 54, paddingHorizontal: 16, justifyContent: "center", backgroundColor: theme.colors.obsidianHero },
+    title: { fontSize: 18, fontWeight: "700", color: "#FFFFFF" },
+    links: { flexDirection: "row", flexWrap: "wrap", columnGap: 20 },
+    link: { minHeight: 48, justifyContent: "center" },
     card: {
       backgroundColor: theme.colors.surfaceCard,
       borderRadius: theme.radii.card,
@@ -369,14 +331,14 @@ const useStyles = createThemedStyles((theme) =>
     },
     input: {
       minHeight: theme.control.target,
-      borderWidth: 1,
+      borderBottomWidth: 1,
       borderColor: theme.colors.borderStrong,
-      borderRadius: theme.radii.input,
+      borderTopLeftRadius: 4, borderTopRightRadius: 4,
       paddingHorizontal: 14,
       paddingVertical: 11,
       fontSize: 14,
       color: theme.colors.textPrimary,
-      backgroundColor: theme.colors.surfaceCard,
+      backgroundColor: theme.dark ? theme.colors.shellBg : "#F0F5F6",
     },
     serverSection: {
       marginBottom: 18,
@@ -414,6 +376,7 @@ const useStyles = createThemedStyles((theme) =>
     },
     submitBtn: {
       minHeight: theme.control.primary,
+      alignSelf: "flex-start", paddingHorizontal: 24,
       backgroundColor: theme.colors.primary,
       borderRadius: theme.radii.pill,
       paddingVertical: 13,

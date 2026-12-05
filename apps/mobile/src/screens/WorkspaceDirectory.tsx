@@ -22,6 +22,7 @@ import {
   MobileConnectionError,
   MobileRequestError,
   type MobileTeamMember,
+  type MobileStoreActivity,
   type RawStoreRecord,
 } from "../services/api";
 import { hasStoreCoordinates, openStoreDirections } from "../services/directions";
@@ -49,6 +50,7 @@ type Props = {
   session: MobileAuthSession;
   scope: DirectoryScope;
   canManage: boolean;
+  openTrip: (tripId: string) => void;
   navigationRef: NavigationContainerRefWithCurrent<DirectoryRoutes>;
 };
 export type DirectoryRoutes = {
@@ -78,8 +80,7 @@ export function WorkspaceDirectory(props: Props) {
           <Stack.Screen name="Detail">
             {({ navigation, route }) => {
               const item = route.params.item;
-              return <DirectoryDetail item={item} session={props.session} goBack={navigation.goBack} />;
-
+              return <DirectoryDetail item={item} session={props.session} scope={props.scope} openTrip={props.openTrip} goBack={navigation.goBack} />;
             }}
           </Stack.Screen>
         </Stack.Navigator>
@@ -87,60 +88,25 @@ export function WorkspaceDirectory(props: Props) {
     </NavigationIndependentTree>
   );
 }
-function DirectoryDetail({ item, session, goBack }: {
+function DirectoryDetail({ item, session, scope, openTrip, goBack }: {
   item: Row;
   session: MobileAuthSession;
+  scope: DirectoryScope;
+  openTrip: (tripId: string) => void;
   goBack: () => void;
 }) {
   const { styles, theme } = useStyles();
-  const [result, setResult] = useState<{
-    routes: MobileTripSummary[];
-    visits: { id: string; label: string; time?: string | null; visited: boolean }[];
-  } | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [retry, setRetry] = useState(0);
   const store = "city" in item ? item : null;
-  useEffect(() => {
-    let active = true;
-    const client = new FieldTrackMobileApiClient({
-      orgId: session.activeOrgId ?? "",
-      baseUrl: session.baseUrl,
-      authToken: session.accessToken,
-    });
-    setFailed(false);
-    async function load() {
-      const routes = await client.listTrips({
-        ownerUserId: "city" in item ? session.user.id : item.userId,
-        limit: 30,
-      });
-      if (!("city" in item)) {
-        if (active) setResult({ routes, visits: [] });
-        return;
-      }
-      const eligible = routes.filter(({ status }) =>
-        status === "approved" || status === "in_progress" || status === "completed"
-      );
-      // shortcut: show activity from the six most recent authorized routes until the API can filter by store.
-      const details = await Promise.all(eligible.slice(0, 6).map(({ id }) => client.getTripReview(encodeURIComponent(id))));
-      if (!active) return;
-      setResult({
-        routes: [],
-        visits: details.flatMap(({ trip, stops }) =>
-          stops.filter(({ storeId, status }) => storeId === item.id && status !== "skipped")
-            .map((stop) => ({ id: stop.id, label: trip.title, time: stop.plannedAt, visited: stop.status === "visited" }))
-        ),
-      });
-    }
-    void load().catch(() => {
-      if (active) setFailed(true);
-    });
-    return () => { active = false; };
-  }, [item, retry, session.accessToken, session.activeOrgId, session.baseUrl, session.user.id]);
+  const client = useMemo(() => new FieldTrackMobileApiClient({
+    orgId: session.activeOrgId ?? "",
+    baseUrl: session.baseUrl,
+    authToken: session.accessToken,
+  }), [session.activeOrgId, session.baseUrl, session.accessToken]);
 
   return (
     <ScrollView style={{ backgroundColor: theme.colors.canvasBg }} contentContainerStyle={styles.page}>
       <WorkspaceHeader
-        title={store?.name ?? ("role" in item && item.userId === session.user.id ? "Your profile" : "Team member")}
+        title={store?.name ?? ("role" in item && item.userId === session.user.id ? "Your profile" : "fullName" in item && item.fullName ? item.fullName : "Team member")}
         context={store ? "Store directory" : "Team directory"}
         onBack={goBack}
         backLabel={store ? "Back to Stores" : "Back to Team"}
@@ -156,41 +122,116 @@ function DirectoryDetail({ item, session, goBack }: {
       ) : "role" in item && (
         <Text style={styles.body}>{memberRoles[item.role]} · {item.status}</Text>
       )}
-      {failed ? <VisitAction title="Retry loading activity" onPress={() => setRetry((value) => value + 1)} /> :
-        !result ? <View accessible accessibilityLabel="Loading activity" accessibilityState={{busy:true}}>
-          {[0, 1].map((key) => <View key={key} style={styles.skeleton} />)}
-        </View> : store ? (
-          [false, true].map((visited) => {
-            const rows = result.visits.filter((entry) => entry.visited === visited);
-            return <View key={String(visited)}>
-              <Text accessibilityRole="header" style={styles.title}>{visited ? "Visit history" : "Scheduled visits"}</Text>
-              {!rows.length && <Text style={styles.support}>{visited ? "No completed stops in recent routes." : "No scheduled stops in recent routes."}</Text>}
-              {rows.map((row) => <View key={row.id} style={styles.row}>
-                <NativeIcon name={visited ? "history" : "visits"} color={theme.colors.link} />
-                <View style={styles.description}>
-                  <Text style={styles.title}>{row.label}</Text>
-                  <Text style={styles.support}>{visited ? "Visited" : row.time ? formatTimestamp(row.time) : "Time to be confirmed"}</Text>
-                </View>
-              </View>)}
-            </View>;
-          })
-        ) : (
-          <>
-            <Text accessibilityRole="header" style={styles.title}>Assigned routes</Text>
-            {!result.routes.length && <Text style={styles.support}>No assigned routes.</Text>}
-            {result.routes.map((route) => (
-              <View key={route.id} style={styles.row}>
-                <NativeIcon name="trips" color={theme.colors.link} />
-                <View style={styles.description}>
-                  <Text style={styles.title}>{route.title}</Text>
-                  <Text style={styles.support}>{route.startDate} · {route.status.replaceAll("_", " ")}</Text>
-                </View>
-              </View>
-            ))}
-          </>
-        )}
+      {store ? (
+        <>
+          <DirectoryActivity client={client} scope={scope} openTrip={openTrip} storeId={store.id} kind="scheduled" />
+          <DirectoryActivity client={client} scope={scope} openTrip={openTrip} storeId={store.id} kind="history" />
+        </>
+      ) : "role" in item && (
+        <DirectoryActivity client={client} scope={scope} openTrip={openTrip} ownerId={item.userId} kind="routes" />
+      )}
     </ScrollView>
   );
+}
+
+type ActivityProps = { client: FieldTrackMobileApiClient; scope: DirectoryScope; openTrip: (tripId: string) => void } & (
+  { kind: "scheduled" | "history"; storeId: string } |
+  { kind: "routes"; ownerId: string }
+);
+
+function DirectoryActivity(props: ActivityProps) {
+  const { client, scope, kind, openTrip } = props;
+  const ownerId = "ownerId" in props ? props.ownerId : undefined;
+  const storeId = "storeId" in props ? props.storeId : undefined;
+  const key = `activity:${kind}:${ownerId ?? storeId}`;
+  const title = kind === "routes" ? "Assigned routes" : kind === "history" ? "Visit history" : "Scheduled visits";
+  const { styles, theme } = useStyles();
+  const [page, setPage] = useState<{ items: (MobileStoreActivity | MobileTripSummary)[]; nextCursor: string | null } | null>(null);
+  const [refresh, setRefresh] = useState(0);
+  const [cursor, setCursor] = useState<string>();
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let connected: boolean | null = null;
+    const appState = AppState.addEventListener("change", (state) => {
+      if (state === "active") { setCursor(undefined); setRefresh((value) => value + 1); }
+    });
+    const network = NetInfo.addEventListener((state) => {
+      if (connected === false && state.isConnected) {
+        setCursor(undefined);
+        setRefresh((value) => value + 1);
+      }
+      connected = state.isConnected;
+    });
+    return () => { appState.remove(); network(); };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError(null);
+    async function load() {
+      if (!cursor) {
+        const cached = await readWorkspaceSnapshot<NonNullable<typeof page>>(scope, key).catch(() => null);
+        if (!active) return;
+        if (cached) setPage(cached);
+      }
+      let next;
+      if (kind === "routes") {
+        next = await client.listTripsPage({ ownerUserId: ownerId, limit: 30, cursor });
+      } else {
+        if (!storeId) return;
+        const result = await client.getStoreActivity(storeId, kind, Number(cursor ?? 0));
+        next = { items: result.items, nextCursor: result.nextOffset?.toString() ?? null };
+      }
+      if (!active) return;
+      setPage((previous) => cursor && previous ? { ...next, items: [...previous.items, ...next.items] } : next);
+      if (!cursor) void saveWorkspaceSnapshot(scope, key, next).catch(() => {});
+    }
+    void load().catch((cause: unknown) => {
+      if (!active) return;
+      if (cause instanceof MobileRequestError && [401, 403, 404].includes(cause.status)) {
+        setPage(null);
+        void saveWorkspaceSnapshot(scope, key, null).catch(() => {});
+      }
+      setError(cause instanceof MobileConnectionError ? "You’re offline. Reconnect to refresh." : "Could not load activity.");
+    }).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [client, scope, key, kind, ownerId, storeId, cursor, refresh]);
+
+  return <View>
+    <Text accessibilityRole="header" style={styles.title}>{title}</Text>
+    {loading && !page && <View accessible accessibilityLabel={`Loading ${title.toLowerCase()}`} accessibilityState={{ busy: true }}>
+      {[0, 1].map((row) => <View key={row} style={styles.skeleton} />)}
+    </View>}
+    {page?.items.map((row) => {
+      const time = "tripId" in row ? row.checkedOutAt ?? row.checkedInAt ?? row.plannedAt : null;
+      return <Pressable key={row.id} style={styles.row} accessibilityRole="button"
+        android_ripple={{ color: theme.colors.primarySoft }}
+        onPress={() => openTrip("tripId" in row ? row.tripId : row.id)}>
+        <NativeIcon name={kind === "history" ? "history" : kind === "routes" ? "trips" : "visits"} color={theme.colors.link} />
+        <View style={styles.description}>
+          <Text style={styles.title}>{row.title}</Text>
+          <Text style={styles.support}>{time ? formatTimestamp(time) : row.startDate}
+            {"status" in row ? ` · ${row.status.replaceAll("_", " ")}` : ""}
+          </Text>
+        </View>
+        <NativeIcon name="next" color={theme.colors.textSecondary} size={18} />
+      </Pressable>;
+    })}
+    {!error && !loading && page?.items.length === 0 && <Text style={styles.support}>
+      {kind === "history" ? "No completed visits." : kind === "scheduled" ? "No scheduled visits." : "No assigned routes."}
+    </Text>}
+    {error && <>
+      <Text accessibilityLiveRegion="polite" style={styles.support}>{error}</Text>
+      <VisitAction title="Retry" onPress={() => setRefresh((value) => value + 1)} />
+    </>}
+    {page?.nextCursor != null && !loading && !error && <VisitAction
+      title="Load more"
+      onPress={() => setCursor(page.nextCursor ?? undefined)}
+    />}
+  </View>;
 }
 
 function DirectoryList({
@@ -403,7 +444,7 @@ function DirectoryList({
             <NativeIcon name="profile" color={theme.colors.link} size={20} />
             <View style={styles.description}>
               <Text style={styles.title}>
-                {item.userId === session.user.id ? "You" : memberRoles[item.role]}
+                {item.userId === session.user.id ? "You" : item.fullName || memberRoles[item.role]}
               </Text>
               <Text style={styles.support}>
                 {item.status === "active"
@@ -411,7 +452,7 @@ function DirectoryList({
                   : item.status === "invited"
                     ? "Invited"
                     : "Deactivated"}{" "}
-                · {item.userId.slice(0, 8)}
+                · {item.fullName ? memberRoles[item.role] : item.userId.slice(0, 8)}
               </Text>
             </View>
           </Pressable>

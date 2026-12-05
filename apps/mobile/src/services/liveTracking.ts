@@ -55,7 +55,7 @@ TaskManager.defineTask(FIELDTRACK_LIVE_TRACKING_TASK, async ({ data, error }) =>
   if (!locations || locations.length === 0) return;
 
   const latest = locations[locations.length - 1];
-  if (!latest?.coords) return;
+  if (!latest?.coords || latest.mocked) return;
 
   const { latitude, longitude, accuracy, speed, heading } = latest.coords;
   const recordedAt = new Date(latest.timestamp).toISOString();
@@ -185,7 +185,7 @@ export class LiveTrackingManager {
       const current = await Location.getCurrentPositionAsync({
         accuracy: Location.Accuracy.High,
       });
-      if (current?.coords && currentLiveState.activeTripId === tripId) {
+      if (current?.coords && !current.mocked && currentLiveState.activeTripId === tripId) {
         currentLiveState.lastLatitude = current.coords.latitude;
         currentLiveState.lastLongitude = current.coords.longitude;
         currentLiveState.accuracyMeters = current.coords.accuracy;

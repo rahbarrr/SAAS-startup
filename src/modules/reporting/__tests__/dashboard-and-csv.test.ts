@@ -581,6 +581,12 @@ describe("Manager Dashboard aggregates, server-side filters, planned-vs-actual v
       completedAllStopsCheckedOut: 1,
     });
     expect(dashboard.metrics.completedVisits).toBe(2);
+    expect(dashboard.metrics.dailyCompletions).toHaveLength(7);
+    expect(dashboard.metrics.dailyCompletions?.slice(-3)).toEqual([
+      { date: "2026-10-20", count: 1 },
+      { date: "2026-10-21", count: 0 },
+      { date: "2026-10-22", count: 1 },
+    ]);
     expect(dashboard.metrics.pendingVisits).toBe(1);
     expect(dashboard.metrics.exceptionsRequiringAttention).toBe(2);
     expect(dashboard.metrics.tripsByStatus).toEqual({

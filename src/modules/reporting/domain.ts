@@ -89,6 +89,10 @@ export interface DashboardMetricsSummary {
   definitions: typeof DASHBOARD_METRIC_DEFINITIONS;
   timezoneBoundaryNote: string;
   referenceDateUtc: string;
+  dailyCompletions?: { date: string; count: number }[];
+  activeTravelers?: number;
+  exceptionPreview?: { tripId: string; storeName: string; reason: string };
+  fieldStaffCount?: number;
 }
 
 export interface PlannedVsActualStopRow {

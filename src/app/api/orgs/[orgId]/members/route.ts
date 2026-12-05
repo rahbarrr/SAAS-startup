@@ -40,7 +40,13 @@ export async function GET(
       scopeToAssignedTeam: true,
     });
 
-    return jsonSuccess(result.items, 200, {
+    const items = searchParams.get("names") === "1"
+      ? await (async () => {
+          const profiles = await repository.getProfilesByUserIds(result.items.map((member) => member.userId));
+          return result.items.map((member) => ({ ...member, fullName: profiles[member.userId]?.fullName || null }));
+        })()
+      : result.items;
+    return jsonSuccess(items, 200, {
       pagination: result.pagination,
     });
   } catch (error) {
