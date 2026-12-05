@@ -8,6 +8,7 @@ import {
 } from "../services/storeDirectoryCache";
 import { MobileRequestError } from "../services/api";
 import { formatTimestamp } from "../services/formatting";
+import { PersonalVisitReport } from "../components/PersonalVisitReport";
 import { OperationsReport } from "../components/OperationsReport";
 
 import { VisitAction } from "../components/VisitAction";
@@ -482,7 +483,7 @@ export function WorkspaceOverview({
                 ? "Visits"
                 : tab === "Profile"
                   ? "Settings and profile"
-                  : tab
+                  : tab === "Reports" && !canManage ? "My reports" : tab
         }
         context={
           tab === "Home" && !canManage
@@ -742,7 +743,9 @@ export function WorkspaceOverview({
       {tab === "Notifications" ? (
         inbox
       ) : tab === "Reports" ? (
-        <OperationsReport cacheScope={cacheScope} client={client} revision={revision} admin={isAdmin} />
+        canManage
+          ? <OperationsReport cacheScope={cacheScope} client={client} revision={revision} admin={isAdmin} />
+          : <PersonalVisitReport cacheScope={cacheScope} client={client} revision={revision} />
       ) : tab === "Profile" ? (
         <>
           <View style={styles.section}>

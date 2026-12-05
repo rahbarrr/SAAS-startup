@@ -369,6 +369,15 @@ assert.deepEqual(
 const history = await request(storeActivity + "?kind=history&offset=0", 200, employeeToken);
 assert.ok(history.items.some((item) => item.id === checkin.visit.id && item.checkedOutAt));
 console.log("Store activity showed the assigned visit before check-in and in history after checkout.");
+const personalReport = workspace + "/reports?scope=personal";
+const personal = await request(personalReport + "&employeeUserId=" + admin.id, 200, employeeToken);
+assert.equal(personal.days.length, 7);
+assert.equal(personal.days.find((day) => day.date === checkedOut.visit.checkedOutAt.slice(0, 10))?.count, 1);
+const adminPersonal = await request(personalReport, 200, adminToken);
+assert.ok(adminPersonal.days.every((day) => day.count === 0));
+await request(personalReport, 403, outsideToken);
+await request(workspace + "/reports", 403, employeeToken);
+console.log("Personal reports counted only the authenticated person's completed visits.");
 const outsideOrg = await request("/api/orgs", 201, outsideToken, {
   name: "Separate retail workspace",
   slug: "outside-" + randomUUID(),

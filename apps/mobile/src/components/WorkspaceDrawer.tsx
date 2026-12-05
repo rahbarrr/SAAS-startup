@@ -49,7 +49,7 @@ export function WorkspaceDrawer({
         entries: [
           ["Approvals", "Approvals", "check"],
           ["Team", "Team", "profile"],
-          ["Reports", "Reports", "overview"],
+          ["Reports", role === "field_employee" ? "My reports" : "Reports", "overview"],
           ["Audit", "Audit log", "history"],
           ["Notifications", "Notifications", "bell"],
           ["Sync", "Synchronization", "history"],

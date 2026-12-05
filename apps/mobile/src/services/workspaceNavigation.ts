@@ -26,7 +26,7 @@ export function canOpenWorkspaceTab(
   tab: WorkspaceTab
 ) {
   if (tab === "Audit" || tab === "Workspace settings") return role === "admin";
-  if (tab === "Approvals" || tab === "Team" || tab === "Reports") {
+  if (tab === "Approvals" || tab === "Team") {
     return role === "admin" || role === "manager";
   }
   return Boolean(role);

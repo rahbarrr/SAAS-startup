@@ -358,6 +358,10 @@ export class FieldTrackMobileApiClient {
     return result.metrics;
   }
 
+  getPersonalVisitReport() {
+    return this.request<{ days: { date: string; count: number }[] }>("reports?scope=personal");
+  }
+
   getOperationsReport(range: "7d" | "30d" | "quarter") {
     return this.request<MobileOperationsReport>(`reports?range=${range}`);
   }

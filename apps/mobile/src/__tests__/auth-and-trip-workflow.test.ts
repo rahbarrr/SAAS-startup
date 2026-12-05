@@ -113,6 +113,20 @@ describe("FieldTrack Mobile Auth & Trip Loading Workflow", () => {
     );
   });
 
+  it("requests personal visit totals without an employee identifier", async () => {
+    const data = { days: [{ date: "2026-12-05", count: 2 }] };
+    const fetchReport = vi.fn().mockResolvedValue(Response.json({ data }));
+    vi.stubGlobal("fetch", fetchReport);
+    const client = new FieldTrackMobileApiClient({
+      baseUrl: "https://fieldtrack.example", orgId: "org-1", authToken: "test",
+    });
+    await expect(client.getPersonalVisitReport()).resolves.toEqual(data);
+    expect(fetchReport).toHaveBeenCalledWith(
+      "https://fieldtrack.example/api/orgs/org-1/reports?scope=personal",
+      expect.objectContaining({ method: "GET" }),
+    );
+  });
+
   it("refreshes the new account independently of an older pending request", async () => {
     const session = {
       baseUrl: "https://fieldtrack.example",
