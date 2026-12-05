@@ -41,7 +41,7 @@ import {
   clearStoreDirectory,
   createDirectoryScope,
 } from "./services/storeDirectoryCache";
-import { WorkspaceTabs, workspaceDestinations, type WorkspaceTab } from "./components/WorkspaceTabs";
+import { WorkspaceTabs, type WorkspaceTab } from "./components/WorkspaceTabs";
 import { WorkspaceOverview } from "./screens/WorkspaceOverview";
 import { LiveTrackingManager } from "./services/liveTracking";
 import {
@@ -677,29 +677,11 @@ function WorkspaceApp({
             </SafeAreaView>
           </Modal>
         )}
-        {session && role && showNavigation ? (
-          <WorkspacePages key={workspaceScope + role} screen={screen} role={role} render={renderScreen} />
-        ) : renderScreen(screen)}
+        {renderScreen(screen)}
       </View>
       {!rail && navigation}
     </View>
   );
-}
-
-function WorkspacePages({ screen, role, render }: {
-  screen: WorkspaceTab;
-  role: keyof typeof workspaceDestinations;
-  render: (screen: WorkspaceTab) => React.ReactElement;
-}) {
-  const [opened, setOpened] = useState<WorkspaceTab[]>([]);
-  const primary = workspaceDestinations[role].some((item) => item.screen === screen);
-  if (primary && !opened.includes(screen)) setOpened([...opened, screen]);
-  const pages = opened.includes(screen) ? opened : [...opened, screen];
-  return pages.map((page) => (
-    <React.Activity key={page} mode={page === screen ? "visible" : "hidden"}>
-      {render(page)}
-    </React.Activity>
-  ));
 }
 
 export function App(props: FieldTrackMobileAppProps) {

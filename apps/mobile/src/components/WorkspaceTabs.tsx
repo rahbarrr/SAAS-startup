@@ -22,7 +22,7 @@ const trips: Destination = { screen: "Trips", label: "Trips", icon: "trips" };
 const visits: Destination = { screen: "Check In", label: "Visits", icon: "visits" };
 const team: Destination = { screen: "Team", label: "Team", icon: "profile" };
 const overview: Destination = { screen: "Home", label: "Overview", icon: "overview" };
-export const workspaceDestinations: Record<MobileOrganizationMembership["role"], readonly Destination[]> = {
+const workspaceDestinations: Record<MobileOrganizationMembership["role"], readonly Destination[]> = {
   field_employee: [
             { screen: "Home", label: "Today", icon: "home" },
             trips,
