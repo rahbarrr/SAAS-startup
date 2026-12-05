@@ -29,8 +29,11 @@ export async function GET(
 
       const dayMs = 86_400_000;
       const today = Math.floor(Date.now() / dayMs) * dayMs;
+      const firstDay = today - 6 * dayMs;
+      const startAt = new Date(firstDay).toISOString();
+      const endAt = new Date(today + dayMs).toISOString();
       const days = Array.from({ length: 7 }, (_, index) => ({
-        date: new Date(today - (6 - index) * dayMs).toISOString().slice(0, 10),
+        date: new Date(firstDay + index * dayMs).toISOString().slice(0, 10),
         count: 0,
       }));
       const counts = new Map(days.map((day) => [day.date, day]));
@@ -41,8 +44,8 @@ export async function GET(
           .eq("organization_id", context.orgId)
           .eq("employee_user_id", context.user.id)
           .in("status", ["submitted", "reviewed"])
-          .gte("checked_out_at", days[0]!.date + "T00:00:00Z")
-          .lt("checked_out_at", new Date(today + dayMs).toISOString())
+          .gte("checked_out_at", startAt)
+          .lt("checked_out_at", endAt)
           .order("id").limit(pageSize);
         if (cursor) query = query.gt("id", cursor);
         const { data, error } = await query.returns<{ id: string; checked_out_at: string }[]>();
@@ -51,8 +54,8 @@ export async function GET(
           const day = counts.get(new Date(visit.checked_out_at).toISOString().slice(0, 10));
           if (day) day.count++;
         }
-        if (data.length < pageSize) break;
-        cursor = data.at(-1)!.id;
+        cursor = data.at(-1)?.id;
+        if (data.length < pageSize || !cursor) break;
       }
       return jsonSuccess({ days });
     }
