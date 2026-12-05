@@ -83,7 +83,7 @@ function WorkspaceApp({
     tripId: string;
   } | null>(null);
   const directoryNavigation = useNavigationContainerRef<DirectoryRoutes>();
-  const inspectedInitialLink = React.useRef(false);
+  const [pendingWorkspaceLink, setPendingWorkspaceLink] = useState<WorkspaceTab>();
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
   const [switchingWorkspace, setSwitchingWorkspace] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -420,28 +420,34 @@ function WorkspaceApp({
   const showNavigation = Boolean(activeMembership) && !isRestoringSession;
 
   useEffect(() => {
-    if (!activeMembership || isRestoringSession) return;
     let alive = true;
-    const receive = (url: string) => {
-      if (!alive) return;
+    let receivedRuntimeLink = false;
+    const subscription = Linking.addEventListener("url", ({ url }) => {
       const next = workspaceLink(url);
-      if (next && canOpenWorkspaceTab(role, next)) selectWorkspaceTab(next);
-    };
-    if (!inspectedInitialLink.current) {
-      void Linking.getInitialURL()
-        .then((url) => {
-          if (!alive) return;
-          inspectedInitialLink.current = true;
-          if (url) receive(url);
-        })
-        .catch(() => {});
-    }
-    const subscription = Linking.addEventListener("url", ({ url }) => receive(url));
+      if (!next) return;
+      receivedRuntimeLink = true;
+      setPendingWorkspaceLink(next);
+    });
+    void Linking.getInitialURL()
+      .then((url) => {
+        if (!alive || receivedRuntimeLink || !url) return;
+        const next = workspaceLink(url);
+        if (next) setPendingWorkspaceLink(next);
+      })
+      .catch(() => {});
     return () => {
       alive = false;
       subscription.remove();
     };
-  }, [activeMembership, isRestoringSession, role, selectWorkspaceTab]);
+  }, []);
+
+  useEffect(() => {
+    if (!pendingWorkspaceLink || !role || isRestoringSession) return;
+    setPendingWorkspaceLink(undefined);
+    if (canOpenWorkspaceTab(role, pendingWorkspaceLink)) {
+      selectWorkspaceTab(pendingWorkspaceLink);
+    }
+  }, [isRestoringSession, pendingWorkspaceLink, role, selectWorkspaceTab]);
 
   useEffect(() => {
     if (!session || screen === "Home" || screen === "Trips" || screen === "Approvals")
@@ -502,6 +508,7 @@ function WorkspaceApp({
     setSelectedTrip(null);
     setSelectedApiClient(null);
     setDrawerOpen(false);
+    setPendingWorkspaceLink(undefined);
     setSession(null);
   };
 
