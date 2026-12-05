@@ -363,7 +363,7 @@ describe("FieldTrack Mobile Auth & Trip Loading Workflow", () => {
     });
     await expect(client.getTripReview("trip-1")).rejects.toMatchObject({ status: 403 });
     expect(fetchTrip).toHaveBeenCalledWith(
-      "https://fieldtrack.example/api/orgs/org-1/trips/trip-1",
+      "https://fieldtrack.example/api/orgs/org-1/trips/trip-1?include=execution",
       expect.objectContaining({
         headers: expect.objectContaining({ Authorization: "Bearer mobile-token" }),
       })

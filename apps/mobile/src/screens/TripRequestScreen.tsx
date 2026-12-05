@@ -1,3 +1,4 @@
+import { NativeIcon } from "../components/NativeIcon";
 import { WorkspaceHeader } from "../components/WorkspaceHeader";
 import { formatTripDates } from "../services/formatting";
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -6,6 +7,7 @@ import {
   KeyboardAvoidingView,
   Linking,
   Platform,
+  Pressable,
   FlatList,
   StyleSheet,
   Text,
@@ -21,6 +23,13 @@ import {
 } from "../services/visitDrafts";
 import { validateTripFields } from "../services/tripForm";
 import { createThemedStyles } from "../theme";
+
+const decisions = {
+  approved: { action: "Approve trip", confirm: "Approve" },
+  changes_requested: { action: "Return for changes", confirm: "Request changes" },
+  rejected: { action: "Reject trip", confirm: "Reject" },
+} as const;
+type Decision = keyof typeof decisions;
 
 type Store = Awaited<
   ReturnType<FieldTrackMobileApiClient["listStoresPage"]>
@@ -66,6 +75,8 @@ export function TripRequestScreen({
   const [stops, setStops] = useState<string[]>([]);
   const [detail, setDetail] = useState<RawTripDetailResponse | null>(null);
   const [editing, setEditing] = useState(false);
+  const [decision, setDecision] = useState<Decision | null>(null);
+  const [showAudit, setShowAudit] = useState(false);
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(true);
@@ -178,6 +189,14 @@ export function TripRequestScreen({
   const canEdit =
     trip?.ownerUserId === userId &&
     (trip.status === "draft" || trip.status === "changes_requested");
+  const reviewing = canReview && trip?.ownerUserId !== userId && trip?.status === "submitted";
+  const plannerPath = trip ? "/trips/" + encodeURIComponent(trip.id) : "/trips/new";
+
+  function openPlanner() {
+    void Linking.openURL(new URL(plannerPath, client.getBaseUrl()).toString())
+      .catch(() => setError("Could not open the trip planner in your browser."));
+  }
+
   function editTrip(current: RawTripDetailResponse) {
     const { title, purpose, startDate, endDate } = current.trip;
     setFields({ title, purpose, startDate, endDate });
@@ -186,6 +205,9 @@ export function TripRequestScreen({
         .sort((a, b) => a.sequenceNumber - b.sequenceNumber)
         .map((stop) => stop.storeId)
     );
+    setSelectedStoreNames(Object.fromEntries(
+      (current.executionStores ?? []).map((store) => [store.id, store.name])
+    ));
     setEditing(true);
   }
   useEffect(() => {
@@ -275,22 +297,11 @@ export function TripRequestScreen({
           </View>
         ) : (
           <View style={styles.group}>
-            <VisitAction title="Back to trips" onPress={goBack} disabled={backDisabled} />
-            <VisitAction
-              title="Open map and schedule planner"
-              onPress={() => {
-                const path = tripId
-                  ? "/trips/" + encodeURIComponent(tripId)
-                  : "/trips/new";
-                void Linking.openURL(new URL(path, client.getBaseUrl()).toString()).catch(
-                  () => setError("Could not open the trip planner in your browser.")
-                );
-              }}
+            <WorkspaceHeader
+              title={trip?.title ?? (tripId ? "Trip details" : "New trip request")}
+              onBack={backDisabled ? undefined : goBack}
+              backLabel={reviewing ? "Back to approvals" : "Back to trips"}
             />
-
-            <Text accessibilityRole="header" style={styles.heading}>
-              {trip?.title ?? (tripId ? "Trip details" : "New trip request")}
-            </Text>
             {error && (
               <Text accessibilityRole="alert" style={styles.error}>
                 {error}
@@ -303,26 +314,61 @@ export function TripRequestScreen({
                 onPress={() => setDetailAttempt((value) => value + 1)}
               />
             )}
-            {busy && <Text>Loading…</Text>}
+            {busy && tripId && !detail ? (
+              <View accessible accessibilityLabel="Loading trip" style={styles.tripSummary}>
+                <View style={styles.skeletonStatus} />
+                <View style={styles.skeletonDetails} />
+                {[1, 2].map((index) => (
+                  <View key={index} style={styles.stopRow}>
+                    <View style={styles.stopIcon} />
+                    <View style={styles.skeletonStop} />
+                  </View>
+                ))}
+              </View>
+            ) : busy ? (
+              <Text accessibilityLiveRegion="polite" style={styles.meta}>Working…</Text>
+            ) : null}
             {trip && detail && !editing ? (
               <>
-                <Text style={styles.label}>{trip.status.replaceAll("_", " ")}</Text>
-                <Text>{formatTripDates(trip.startDate, trip.endDate)}</Text>
-                <Text>{trip.purpose}</Text>
-                {trip.decisionNote ? <Text>{trip.decisionNote}</Text> : null}
-                {detail.stops.map((stop) => (
-                  <Text key={stop.id}>
-                    {stop.sequenceNumber}.{" "}
-                    {stores.find((store) => store.id === stop.storeId)?.name ?? "Store"} ·{" "}
-                    {stop.status}
+                <View style={styles.tripSummary}>
+                  <View style={styles.inline}>
+                    <NativeIcon name="history" color={theme.colors.primary} size={16} />
+                    <Text style={styles.status}>
+                      {trip.status === "submitted" ? "Pending review" : trip.status.replaceAll("_", " ")}
+                    </Text>
+                  </View>
+                  <Text style={styles.meta}>
+                    {[formatTripDates(trip.startDate, trip.endDate), trip.destinationCity]
+                      .filter(Boolean).join(" · ")}
                   </Text>
-                ))}
-                {detail.auditEvents?.map((event) => (
-                  <Text key={event.id}>
-                    {event.eventType.replaceAll("_", " ")} ·{" "}
-                    {new Date(event.createdAt).toLocaleDateString()} {event.note}
+                  <Text style={styles.body}>{trip.purpose}</Text>
+                  {trip.decisionNote ? <Text style={styles.body}>{trip.decisionNote}</Text> : null}
+                </View>
+                <View>
+                  <Text accessibilityRole="header" style={styles.sectionTitle}>
+                    {reviewing ? "Requested stops" : "Itinerary"}
                   </Text>
-                ))}
+                  {detail.stops.map((stop) => {
+                    const store = detail.executionStores?.find((item) => item.id === stop.storeId);
+                    const location = [store?.addressLine1, store?.city].filter(Boolean).join(" · ");
+                    return (
+                      <View key={stop.id} style={styles.stopRow}>
+                        <View style={styles.stopIcon}>
+                          <NativeIcon name="store" color={theme.colors.primary} size={18} />
+                        </View>
+                        <View style={styles.stopInfo}>
+                          <Text style={styles.bodyStrong}>
+                            {store?.name ?? selectedStoreNames[stop.storeId] ?? `Stop ${stop.sequenceNumber}`}
+                          </Text>
+                          <Text style={styles.meta}>
+                            {[location, reviewing ? null : stop.status].filter(Boolean).join(" · ") ||
+                              "Location unavailable"}
+                          </Text>
+                        </View>
+                      </View>
+                    );
+                  })}
+                </View>
                 {canEdit && (
                   <VisitAction
                     title="Edit itinerary"
@@ -339,56 +385,84 @@ export function TripRequestScreen({
                       onPress={() => void run(() => client.submitTrip(trip.id))}
                     />
                   )}
-                {canReview &&
-                  trip.ownerUserId !== userId &&
-                  trip.status === "submitted" && (
-                    <>
+                {reviewing && (
+                  decision ? (
+                    <View style={styles.tripSummary}>
+                      <Text accessibilityRole="header" style={styles.sectionTitle}>
+                        {decisions[decision].action}
+                      </Text>
                       <TextInput
                         style={styles.input}
                         accessibilityLabel="Decision note"
-                        placeholder="Decision note"
+                        placeholder={decision === "approved" ? "Decision note (optional)" : "Decision reason (required)"}
+                        placeholderTextColor={theme.colors.textMuted}
                         value={note}
                         onChangeText={setNote}
+                        editable={!busy}
                         maxLength={1000}
                       />
-                      <VisitAction
-                        title="Approve"
-                        disabled={busy}
-                        onPress={() =>
-                          void run(() =>
-                            client.decideTrip(trip.id, "approved", note, trip.submittedAt)
-                          )
-                        }
-                      />
-                      <VisitAction
-                        title="Reject"
-                        disabled={busy || note.trim().length < 3}
-                        onPress={() =>
-                          void run(() =>
-                            client.decideTrip(trip.id, "rejected", note, trip.submittedAt)
-                          )
-                        }
-                      />
-                      <VisitAction
-                        title="Request changes"
-                        disabled={busy || note.trim().length < 3}
-                        onPress={() =>
-                          void run(() =>
-                            client.decideTrip(
-                              trip.id,
-                              "changes_requested",
-                              note,
-                              trip.submittedAt
-                            )
-                          )
-                        }
-                      />
-                    </>
+                      <View style={styles.actions}>
+                        <VisitAction
+                          title={decisions[decision].confirm}
+                          primary
+                          disabled={busy || (decision !== "approved" && note.trim().length < 3)}
+                          onPress={() => void run(() =>
+                            client.decideTrip(trip.id, decision, note, trip.submittedAt)
+                          )}
+                        />
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityState={{ disabled: busy }}
+                          disabled={busy}
+                          style={styles.textAction}
+                          onPress={() => { setDecision(null); setNote(""); }}
+                        >
+                          <Text style={styles.actionText}>Cancel decision</Text>
+                        </Pressable>
+                      </View>
+                    </View>
+                  ) : (
+                    <View style={styles.tripSummary}>
+                      <View style={styles.actions}>
+                        <VisitAction primary title={decisions.approved.action} disabled={busy}
+                          onPress={() => setDecision("approved")} />
+                      </View>
+                      <View style={styles.actions}>
+                        {(["changes_requested", "rejected"] as const).map((choice) => (
+                          <Pressable key={choice} accessibilityRole="button"
+                            accessibilityState={{ disabled: busy }} disabled={busy}
+                            style={styles.textAction} onPress={() => setDecision(choice)}>
+                            <Text style={styles.actionText}>{decisions[choice].action}</Text>
+                          </Pressable>
+                        ))}
+                      </View>
+                    </View>
+                  )
+                )}
+                <View style={styles.actions}>
+                  <Pressable accessibilityRole="button" style={styles.textAction}
+                    onPress={openPlanner}>
+                    <Text style={styles.actionText}>Open map and schedule planner</Text>
+                  </Pressable>
+                  {!!detail.auditEvents?.length && (
+                    <Pressable accessibilityRole="button" accessibilityState={{ expanded: showAudit }}
+                      style={styles.textAction} onPress={() => setShowAudit((value) => !value)}>
+                      <Text style={styles.actionText}>{showAudit ? "Hide trip activity" : "Trip activity"}</Text>
+                    </Pressable>
                   )}
+                </View>
+                {showAudit && detail.auditEvents?.map((event) => (
+                  <Text key={event.id} style={styles.meta}>
+                    {event.eventType.replaceAll("_", " ")} · {new Date(event.createdAt).toLocaleDateString()} {event.note}
+                  </Text>
+                ))}
               </>
             ) : (
               (!tripId || editing) && (
                 <>
+                  <Pressable accessibilityRole="button" style={styles.textAction} onPress={openPlanner}>
+                    <Text style={styles.actionText}>Open map and schedule planner</Text>
+                  </Pressable>
                   {(
                     [
                       ["title", "Trip title"],
@@ -543,7 +617,31 @@ const useStyles = createThemedStyles((theme) =>
       alignSelf: "center",
     },
     group: { gap: 12 },
-    heading: { fontSize: 26, fontWeight: "600", color: theme.colors.textPrimary },
+    tripSummary: { gap: theme.space.sm },
+    inline: { flexDirection: "row", alignItems: "center", gap: theme.space.sm },
+    status: { color: theme.colors.primary, fontWeight: "600", flexShrink: 1 },
+    body: { color: theme.colors.textPrimary, fontSize: theme.type.body },
+    bodyStrong: { color: theme.colors.textPrimary, fontSize: theme.type.body, fontWeight: "600" },
+    meta: { color: theme.colors.textSecondary, fontSize: theme.type.supporting },
+    sectionTitle: {
+      color: theme.colors.textPrimary, fontSize: theme.type.section, fontWeight: "700",
+    },
+    stopRow: {
+      flexDirection: "row", alignItems: "center", minHeight: 52, gap: theme.space.md,
+      paddingVertical: theme.space.sm, borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: theme.colors.borderSubtle,
+    },
+    stopIcon: {
+      width: 36, height: 36, alignItems: "center", justifyContent: "center",
+      borderRadius: theme.radii.input, backgroundColor: theme.colors.primarySoft,
+    },
+    stopInfo: { flex: 1, gap: 2 },
+    skeletonStatus: { height: 16, width: 96, backgroundColor: theme.colors.primarySoft },
+    skeletonDetails: { height: 36, width: "65%", backgroundColor: theme.colors.primarySoft },
+    skeletonStop: { height: 32, width: "65%", backgroundColor: theme.colors.primarySoft },
+    actions: { flexDirection: "row", flexWrap: "wrap", gap: theme.space.sm },
+    textAction: { minHeight: theme.control.target, justifyContent: "center", padding: theme.space.sm },
+    actionText: { color: theme.colors.link, fontSize: theme.type.supporting, fontWeight: "600" },
     label: { fontWeight: "600", color: theme.colors.textPrimary },
     input: {
       minHeight: 48,

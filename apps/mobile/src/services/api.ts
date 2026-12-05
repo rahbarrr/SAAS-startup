@@ -595,7 +595,9 @@ export class FieldTrackMobileApiClient {
   }
 
   getTripReview(tripId: string) {
-    return this.request<RawTripDetailResponse>(`trips/${tripId}`);
+    return this.request<RawTripDetailResponse>(
+      `trips/${encodeURIComponent(tripId)}?include=execution`
+    );
   }
 
   submitTrip(tripId: string) {
