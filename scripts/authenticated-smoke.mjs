@@ -215,15 +215,22 @@ const storeActivity = workspace + "/stores/" + store.id + "/activity";
 const scheduled = await request(storeActivity + "?kind=scheduled&offset=0", 200, employeeToken);
 assert.ok(scheduled.items.some((item) => item.id === approved.stops[0].id));
 await request(storeActivity + "?kind=scheduled&offset=0", 403, outsideToken);
+const geofencesPath = workspace + "/stores/geofences";
+const geofence = {
+  storeId: store.id, latitude: 28.6, longitude: 77.2, radiusM: 100, enabled: true,
+};
+await request(geofencesPath, 403, employeeToken, geofence);
+await request(geofencesPath, 200, adminToken, geofence);
+const latitudeAtDistance = (metres) => geofence.latitude + metres / 6371000 * 180 / Math.PI;
 const checkInRequest = {
   tripStopId: approved.stops[0].id,
   eventSource: "manual",
   idempotencyKey: randomUUID(),
   deviceRecordedAt: new Date().toISOString(),
   location: {
-    latitude: 28.6,
-    longitude: 77.2,
-    accuracyMeters: 12,
+    latitude: latitudeAtDistance(99),
+    longitude: geofence.longitude,
+    accuracyMeters: 50,
     status: "captured_unverified",
   },
 };
@@ -231,10 +238,28 @@ const visitsPath = workspace + "/visits";
 await request(visitsPath, 400, employeeToken, {
   ...checkInRequest,
   idempotencyKey: randomUUID(),
-  location: { ...checkInRequest.location, latitude: 28.61 },
+  location: { ...checkInRequest.location, latitude: latitudeAtDistance(101) },
 });
+await request(visitsPath, 400, employeeToken, {
+  ...checkInRequest,
+  idempotencyKey: randomUUID(),
+  location: { ...checkInRequest.location, accuracyMeters: 50.1 },
+});
+await request(visitsPath, 400, employeeToken, {
+  ...checkInRequest,
+  idempotencyKey: randomUUID(),
+  deviceRecordedAt: new Date(Date.now() - 70_000).toISOString(),
+});
+await request(geofencesPath, 200, adminToken, { ...geofence, enabled: false });
+await request(visitsPath, 400, employeeToken, {
+  ...checkInRequest,
+  idempotencyKey: randomUUID(),
+});
+await request(geofencesPath, 200, adminToken, geofence);
 const checkin = await request(visitsPath, 201, employeeToken, checkInRequest);
 assert.equal(checkin.visit.verificationStatus, "verified");
+assert.equal(checkin.visit.geofenceRadiusMeters, geofence.radiusM);
+console.log("Manual check-in respected the configured radius, accuracy limit, timestamp and disabled geofence.");
 const itinerary = await request(tripPath, 200, employeeToken);
 const arrival = itinerary.journeyMilestones.find((row) => row.kind === "arrival");
 assert.equal(arrival.source, "verified_store_check_in");
