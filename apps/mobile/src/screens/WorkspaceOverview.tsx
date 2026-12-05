@@ -1086,7 +1086,7 @@ export function WorkspaceOverview({
                   {metrics.exceptionPreview && <Text style={styles.focusLabel}>{metrics.exceptionPreview.reason}</Text>}
                   <Action text="Review assignments" onPress={metrics.exceptionPreview
                     ? () => onNotificationTrip(metrics.exceptionPreview!.tripId)
-                    : onTrips} light />
+                    : onTrips} />
                 </View>
               )}
               {isAdmin && metrics?.dailyCompletions && <DailyVisitChart days={metrics.dailyCompletions} />}
