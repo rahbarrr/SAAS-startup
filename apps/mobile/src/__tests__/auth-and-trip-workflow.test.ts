@@ -33,6 +33,28 @@ describe("FieldTrack Mobile Auth & Trip Loading Workflow", () => {
     vi.restoreAllMocks();
   });
 
+  it("creates and edits a store through the scoped API and surfaces authorization errors", async () => {
+    const input = {
+      name: "Market Store", addressLine1: "2 Market Road", city: "Delhi",
+      region: "North", countryCode: "IN", latitude: 0, longitude: 77.21,
+    };
+    const saved = { id: "test-store", ...input };
+    const fetchStore = vi.fn()
+      .mockResolvedValueOnce(Response.json({ data: saved }, { status: 201 }))
+      .mockResolvedValueOnce(Response.json({ error: { message: "Store access denied" } }, { status: 403 }));
+    vi.stubGlobal("fetch", fetchStore);
+    const client = new FieldTrackMobileApiClient({
+      baseUrl: "https://fieldtrack.example", orgId: "org-1", authToken: "test",
+    });
+
+    await expect(client.saveStore(input)).resolves.toEqual(saved);
+    expect(fetchStore).toHaveBeenNthCalledWith(1, "https://fieldtrack.example/api/orgs/org-1/stores",
+      expect.objectContaining({ method: "POST", body: JSON.stringify(input) }));
+    await expect(client.saveStore(input, saved.id)).rejects.toMatchObject({ status: 403 });
+    expect(fetchStore).toHaveBeenNthCalledWith(2, "https://fieldtrack.example/api/orgs/org-1/stores/test-store",
+      expect.objectContaining({ method: "PATCH" }));
+  });
+
   it("refreshes the new account independently of an older pending request", async () => {
     const session = {
       baseUrl: "https://fieldtrack.example",

@@ -41,7 +41,7 @@ export function refreshStoreDirectory(
     .then(async (page) => {
       try {
         const db = await getDatabase();
-        if (!inactiveScopes.has(scope))
+        if (!inactiveScopes.has(scope) && inFlight.get(scope) === request)
           await db.runAsync(
             "INSERT OR REPLACE INTO store_directory_cache (scope, payload, updated_at) VALUES (?, ?, ?)",
             scope.key,
@@ -70,6 +70,7 @@ export async function clearStoreDirectory(scope: DirectoryScope) {
 }
 
 export async function evictStoreDirectory(scope: DirectoryScope) {
+  inFlight.delete(scope);
   await (
     await getDatabase()
   ).runAsync("DELETE FROM store_directory_cache WHERE scope = ?", scope.key);

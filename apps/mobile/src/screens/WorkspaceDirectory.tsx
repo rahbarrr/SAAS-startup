@@ -14,6 +14,7 @@ import {
 import NetInfo from "@react-native-community/netinfo";
 import { NavigationContainer, NavigationIndependentTree, type NavigationContainerRefWithCurrent } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
+import { StoreEditor } from "./StoreEditor";
 import { VisitAction } from "../components/VisitAction";
 import { WorkspaceHeader } from "../components/WorkspaceHeader";
 import { NativeIcon } from "../components/NativeIcon";
@@ -56,10 +57,12 @@ type Props = {
 export type DirectoryRoutes = {
   Directory: undefined;
   Detail: { item: Row };
+  EditStore: { store?: RawStoreRecord };
 };
 const Stack = createNativeStackNavigator<DirectoryRoutes>();
 export function WorkspaceDirectory(props: Props) {
-  const { theme, styles } = useStyles();
+  const { theme } = useStyles();
+  const [storeRevision, setStoreRevision] = useState(0);
   return (
     <NavigationIndependentTree>
       <NavigationContainer ref={props.navigationRef}>
@@ -74,26 +77,46 @@ export function WorkspaceDirectory(props: Props) {
               <DirectoryList
                 {...props}
                 open={(item) => navigation.push("Detail", { item })}
+                newStore={props.canManage ? () => navigation.push("EditStore", {}) : undefined}
+                storeRevision={storeRevision}
               />
             )}
           </Stack.Screen>
           <Stack.Screen name="Detail">
             {({ navigation, route }) => {
               const item = route.params.item;
-              return <DirectoryDetail item={item} session={props.session} scope={props.scope} openTrip={props.openTrip} goBack={navigation.goBack} />;
+              return <DirectoryDetail item={item} session={props.session} scope={props.scope} openTrip={props.openTrip} goBack={navigation.goBack}
+                editStore={props.canManage && "city" in item ? () => navigation.push("EditStore", { store: item }) : undefined} />;
             }}
           </Stack.Screen>
+          {props.canManage && props.screen === "Stores" && (
+            <Stack.Screen name="EditStore">
+              {({ navigation, route }) => <StoreEditor
+                store={route.params.store}
+                session={props.session}
+                onBack={navigation.goBack}
+                onSave={async (store) => {
+                  await evictStoreDirectory(props.scope).catch(() => {});
+                  setStoreRevision((value) => value + 1);
+                  if (!navigation.isFocused()) return;
+                  if (route.params.store) navigation.popTo("Detail", { item: store });
+                  else navigation.replace("Detail", { item: store });
+                }}
+              />}
+            </Stack.Screen>
+          )}
         </Stack.Navigator>
       </NavigationContainer>
     </NavigationIndependentTree>
   );
 }
-function DirectoryDetail({ item, session, scope, openTrip, goBack }: {
+function DirectoryDetail({ item, session, scope, openTrip, goBack, editStore }: {
   item: Row;
   session: MobileAuthSession;
   scope: DirectoryScope;
   openTrip: (tripId: string) => void;
   goBack: () => void;
+  editStore?: () => void;
 }) {
   const { styles, theme } = useStyles();
   const store = "city" in item ? item : null;
@@ -113,6 +136,7 @@ function DirectoryDetail({ item, session, scope, openTrip, goBack }: {
       />
       {store ? (
         <>
+          {editStore && <VisitAction title="Edit store" onPress={editStore} />}
           <Text style={styles.title}>Location</Text>
           <Text style={styles.body}>{[store.addressLine1, store.city, store.region].filter(Boolean).join(", ")}</Text>
           {hasStoreCoordinates(store) && <VisitAction title="Directions" onPress={() =>
@@ -239,7 +263,9 @@ function DirectoryList({
   session,
   scope,
   open,
-}: Props & { open: (item: Row) => void }) {
+  newStore,
+  storeRevision,
+}: Props & { open: (item: Row) => void; newStore?: () => void; storeRevision: number }) {
   const { styles, theme } = useStyles();
   const [rows, setRows] = useState<Row[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -336,7 +362,7 @@ function DirectoryList({
       page.current?.abort();
       page.current = null;
     };
-  }, [client, query, revision, scope, screen]);
+  }, [client, query, revision, scope, screen, storeRevision]);
 
   async function loadMore() {
     if (loading || !cursor || page.current) return;
@@ -382,6 +408,7 @@ function DirectoryList({
       ListHeaderComponent={
         <View style={styles.header}>
           <WorkspaceHeader title={screen} />
+          {screen === "Stores" && newStore && <VisitAction title="Add store" onPress={newStore} />}
           {screen === "Stores" ? (
             <TextInput
               accessibilityLabel="Search store directory"

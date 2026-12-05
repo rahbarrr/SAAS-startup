@@ -60,6 +60,7 @@ export interface RawStoreRecord {
   addressLine1: string;
   city: string;
   region?: string;
+  countryCode?: string;
   active?: boolean;
   latitude: number | null;
   longitude: number | null;
@@ -477,6 +478,18 @@ export class FieldTrackMobileApiClient {
       items: result.data,
       nextCursor: result.meta?.pagination?.nextCursor ?? null,
     };
+  }
+
+  saveStore(input: Pick<RawStoreRecord, "name" | "addressLine1" | "city" | "region" | "countryCode" | "latitude" | "longitude">, id?: string) {
+    const path = id ? `stores/${encodeURIComponent(id)}` : "stores";
+    return this.request<RawStoreRecord>(path, input, id ? "PATCH" : "POST");
+  }
+
+  async findStoreAddresses(address: string, city: string, countryCode: string, signal: AbortSignal) {
+    return (await this.requestEnvelope<(Pick<RawStoreRecord, "id" | "city" | "latitude" | "longitude"> & {
+      formatted: string;
+      address: string;
+    })[]>("stores/location", { action: "address", address, city, countryCode }, "POST", signal)).data;
   }
 
   getStoreActivity(storeId: string, kind: "scheduled" | "history", offset = 0) {
