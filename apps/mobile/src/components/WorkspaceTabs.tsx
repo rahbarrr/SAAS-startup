@@ -15,6 +15,7 @@ export type WorkspaceTab =
   | "Stores"
   | "Team"
   | "Audit"
+  | "Workspace settings"
   | "Reports"
   | "Notifications";
 

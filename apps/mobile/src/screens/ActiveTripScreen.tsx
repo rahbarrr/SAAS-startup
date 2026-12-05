@@ -5,6 +5,7 @@ import { showArrivalNotification } from "../services/arrivalNotifications";
 import { hasStoreCoordinates, openStoreDirections } from "../services/directions";
 import { TripMap } from "../components/TripMap";
 import * as Location from "expo-location";
+import { captureCheckoutLocation } from "../services/checkoutLocation";
 import { VisitDuration } from "../components/VisitDuration";
 import { VisitAction } from "../components/VisitAction";
 import NetInfo from "@react-native-community/netinfo";
@@ -737,15 +738,15 @@ export function ActiveTripScreen({
       return;
     setIsProcessingManual(true);
     try {
-      const coords = await getCurrentDeviceCoords();
+      const location = await captureCheckoutLocation();
       const params = {
         visitId: activeVisitId,
         notes: visitNotes.trim(),
         idempotencyKey: `checkout:${activeVisitId}`,
-        latitude: coords.latitude,
-        longitude: coords.longitude,
-        accuracyMeters: coords.accuracyMeters,
-        deviceRecordedAt: new Date().toISOString(),
+        latitude: location?.coords.latitude ?? null,
+        longitude: location?.coords.longitude ?? null,
+        accuracyMeters: location?.coords.accuracy ?? null,
+        deviceRecordedAt: new Date(location?.timestamp ?? Date.now()).toISOString(),
       };
       if (scope) {
         await queueVisitOperation(scope, params.idempotencyKey, trip.id, {

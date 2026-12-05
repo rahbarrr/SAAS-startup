@@ -507,6 +507,23 @@ export class FieldTrackMobileApiClient {
     );
   }
 
+  async getWorkspaceBilling(signal?: AbortSignal) {
+    const { data: { subscription, usage, access } } = await this.requestEnvelope<{
+      subscription: { planTier: string; status: string; seatCount: number };
+      usage: { activeAndInvitedMembers: number; activeStores: number; monthlyVisits: number };
+      access: { message: string };
+    }>("billing", undefined, "GET", signal);
+    return {
+      plan: subscription.planTier,
+      status: subscription.status,
+      seats: subscription.seatCount,
+      members: usage.activeAndInvitedMembers,
+      stores: usage.activeStores,
+      visits: usage.monthlyVisits,
+      access: access.message,
+    };
+  }
+
   async listAuditPage(cursor?: string, signal?: AbortSignal) {
     const query = new URLSearchParams({ limit: "25" });
     if (cursor) query.set("cursor", cursor);

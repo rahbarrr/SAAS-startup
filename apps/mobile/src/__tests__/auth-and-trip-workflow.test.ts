@@ -93,6 +93,26 @@ describe("FieldTrack Mobile Auth & Trip Loading Workflow", () => {
       expect.objectContaining({ method: "POST", body: JSON.stringify({ email: "qa@example.test", role: "manager", expiresInHours: 72 }) }));
   });
 
+  it("projects the subscription summary without retaining payment identifiers", async () => {
+    const fetchBilling = vi.fn().mockResolvedValue(Response.json({
+      data: {
+        subscription: { planTier: "pilot", status: "trialing", seatCount: 10, providerCustomerId: "private" },
+        usage: { activeAndInvitedMembers: 3, activeStores: 5, monthlyVisits: 9 },
+        access: { message: "Trial active" },
+      },
+    }));
+    vi.stubGlobal("fetch", fetchBilling);
+    const client = new FieldTrackMobileApiClient({
+      baseUrl: "https://fieldtrack.example", orgId: "org-1", authToken: "test",
+    });
+    await expect(client.getWorkspaceBilling()).resolves.toEqual({
+      plan: "pilot", status: "trialing", seats: 10, members: 3, stores: 5, visits: 9, access: "Trial active",
+    });
+    expect(fetchBilling).toHaveBeenCalledWith(
+      "https://fieldtrack.example/api/orgs/org-1/billing", expect.objectContaining({ method: "GET" }),
+    );
+  });
+
   it("refreshes the new account independently of an older pending request", async () => {
     const session = {
       baseUrl: "https://fieldtrack.example",

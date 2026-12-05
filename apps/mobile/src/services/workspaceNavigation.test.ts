@@ -18,6 +18,13 @@ describe("Android workspace navigation", () => {
     expect(canOpenWorkspaceTab("admin", "Audit")).toBe(true);
   });
 
+  it("restricts workspace configuration to administrators", () => {
+    expect(workspaceLink("fieldtrack://workspace/configuration")).toBe("Workspace settings");
+    expect(canOpenWorkspaceTab("admin", "Workspace settings")).toBe(true);
+    expect(canOpenWorkspaceTab("manager", "Workspace settings")).toBe(false);
+    expect(canOpenWorkspaceTab("field_employee", "Workspace settings")).toBe(false);
+  });
+
   it("routes known links without accepting unauthenticated or arbitrary destinations", () => {
     expect(workspaceLink("fieldtrack://workspace/stores")).toBe("Stores");
     expect(workspaceLink("fieldtrack://workspace/settings")).toBe("Profile");

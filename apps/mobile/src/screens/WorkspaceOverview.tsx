@@ -63,9 +63,10 @@ export function WorkspaceOverview({
   onReports,
   onTeam,
   onAudit,
+  onWorkspaceSettings,
 }: {
   cacheScope: DirectoryScope | null;
-  tab: Exclude<WorkspaceTab, "Trips" | "Approvals" | "Stores" | "Team" | "Audit">;
+  tab: Exclude<WorkspaceTab, "Trips" | "Approvals" | "Stores" | "Team" | "Audit" | "Workspace settings">;
   session: MobileAuthSession;
   trip: MobileTrip | null;
   onSelectTrip: (
@@ -83,6 +84,7 @@ export function WorkspaceOverview({
   onReports: () => void;
   onTeam: () => void;
   onAudit: () => void;
+  onWorkspaceSettings: () => void;
 }) {
   const { styles, theme } = useStyles();
   const { width, fontScale } = useWindowDimensions();
@@ -801,8 +803,8 @@ export function WorkspaceOverview({
                   full
                 />
                 <Action
-                  text="Workspace settings on the web"
-                  onPress={() => openWeb("/settings")}
+                  text="Workspace settings"
+                  onPress={onWorkspaceSettings}
                   light
                   full
                 />

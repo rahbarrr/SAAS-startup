@@ -58,6 +58,7 @@ import {
 import { clearPendingEvidence } from "./services/pendingEvidence";
 import { EventQueueManager } from "./services/eventQueue";
 import { ActiveTripScreen, type ActiveTripScreenProps } from "./screens/ActiveTripScreen";
+import { WorkspaceSettingsScreen } from "./screens/WorkspaceSettingsScreen";
 import { AuditScreen } from "./screens/AuditScreen";
 import { SignInScreen } from "./screens/SignInScreen";
 import { TripSelectorScreen } from "./screens/TripSelectorScreen";
@@ -463,7 +464,7 @@ function WorkspaceApp({
         return true;
       }
       setTab(
-        screen === "Activity" || screen === "Audit"
+        screen === "Activity" || screen === "Audit" || screen === "Workspace settings"
           ? "Profile"
           : screen === "Check In" && selectedTrip
             ? "Trips"
@@ -568,7 +569,14 @@ function WorkspaceApp({
           />
         ) : session && directoryScope && role === "admin" && screen === "Audit" ? (
           <AuditScreen key={workspaceScope} session={session} scope={directoryScope} onBack={() => setTab("Profile")} />
+        ) : session && directoryScope && role === "admin" && screen === "Workspace settings" && activeMembership ? (
+          <WorkspaceSettingsScreen key={workspaceScope} session={session} scope={directoryScope}
+            organization={activeMembership.organization}
+            onBack={() => setTab("Profile")}
+            onStores={() => selectWorkspaceTab("Stores")}
+            onAudit={() => selectWorkspaceTab("Audit")} />
         ) : session &&
+          screen !== "Workspace settings" &&
           screen !== "Audit" &&
           screen !== "Trips" &&
           screen !== "Approvals" &&
@@ -602,6 +610,7 @@ function WorkspaceApp({
             onReports={() => selectWorkspaceTab("Reports")}
             onTeam={() => selectWorkspaceTab("Team")}
             onAudit={() => selectWorkspaceTab("Audit")}
+            onWorkspaceSettings={() => selectWorkspaceTab("Workspace settings")}
           />
         ) : (
           <SignInScreen onSignedIn={handleSignedIn} />
