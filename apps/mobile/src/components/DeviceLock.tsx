@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   AppState,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -9,6 +10,7 @@ import {
 } from "react-native";
 import * as LocalAuth from "expo-local-authentication";
 import * as SecureStore from "expo-secure-store";
+import { allowScreenCaptureAsync, preventScreenCaptureAsync } from "expo-screen-capture";
 
 import { VisitAction } from "./VisitAction";
 import { createThemedStyles } from "../theme";
@@ -28,6 +30,7 @@ export function DeviceLock({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const load = async () => {
       const active = (await SecureStore.getItemAsync(key)) === "1";
+      if (active && Platform.OS === "android") await preventScreenCaptureAsync(key);
       setEnabled(active);
       setLocked(active);
       setStarted(!active);
@@ -59,9 +62,17 @@ export function DeviceLock({ children }: { children: React.ReactNode }) {
     if (!enabled && !(await LocalAuth.isEnrolledAsync()))
       throw new Error("Set up biometrics in your device settings first.");
     await authenticate();
-    await SecureStore.setItemAsync(key, enabled ? "0" : "1");
+    if (!enabled && Platform.OS === "android") await preventScreenCaptureAsync(key);
+    try {
+      await SecureStore.setItemAsync(key, enabled ? "0" : "1");
+    } catch (cause) {
+      if (!enabled && Platform.OS === "android")
+        await allowScreenCaptureAsync(key).catch(() => {});
+      throw cause;
+    }
     setEnabled(!enabled);
     setLocked(false);
+    if (enabled && Platform.OS === "android") await allowScreenCaptureAsync(key);
   }
   return (
     <LockContext.Provider value={{ enabled, toggle }}>
@@ -96,6 +107,7 @@ export function DeviceLock({ children }: { children: React.ReactNode }) {
                 setBusy(true);
                 try {
                   await authenticate();
+                  if (Platform.OS === "android") await preventScreenCaptureAsync(key);
                   setStarted(true);
                   setLocked(false);
                   setError("");

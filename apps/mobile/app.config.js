@@ -29,6 +29,10 @@ module.exports = ({ config }) => {
     ...(staging && { name: "FieldTrack Staging", scheme: "fieldtrack-staging" }),
     android: {
       ...config.android,
+      blockedPermissions: [
+        ...(config.android?.blockedPermissions ?? []),
+        "android.permission.READ_MEDIA_IMAGES",
+      ],
       ...(staging && { package: "com.fieldtrack.mobile.staging" }),
       ...(process.env.GOOGLE_SERVICES_JSON && {
         googleServicesFile: process.env.GOOGLE_SERVICES_JSON,
