@@ -3,9 +3,13 @@ import { AppState } from "react-native";
 
 function isUsable(position: Location.LocationObject) {
   const accuracy = position.coords.accuracy;
-  return !position.mocked &&
-    accuracy != null && accuracy > 0 && accuracy <= 50 &&
-    Math.abs(Date.now() - position.timestamp) <= 5_000;
+  return (
+    !position.mocked &&
+    accuracy != null &&
+    accuracy > 0 &&
+    accuracy <= 50 &&
+    Math.abs(Date.now() - position.timestamp) <= 5_000
+  );
 }
 
 export async function captureCheckoutLocation(): Promise<Location.LocationObject | null> {
@@ -35,13 +39,21 @@ export async function captureCheckoutLocation(): Promise<Location.LocationObject
     const timeout = setTimeout(() => finish(null), 4_000);
 
     void Location.watchPositionAsync(
-      { accuracy: Location.Accuracy.High, distanceInterval: 0, timeInterval: 500, mayShowUserSettingsDialog: false },
+      {
+        accuracy: Location.Accuracy.High,
+        distanceInterval: 0,
+        timeInterval: 500,
+        mayShowUserSettingsDialog: false,
+      },
       (position) => {
         if (isUsable(position)) finish(position);
       }
-    ).then((activeSubscription) => {
-      if (finished) activeSubscription.remove();
-      else subscription = activeSubscription;
-    }, () => finish(null));
+    ).then(
+      (activeSubscription) => {
+        if (finished) activeSubscription.remove();
+        else subscription = activeSubscription;
+      },
+      () => finish(null)
+    );
   });
 }

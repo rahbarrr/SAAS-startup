@@ -25,7 +25,9 @@ describe("Android workspace navigation", () => {
   });
 
   it("restricts workspace configuration to administrators", () => {
-    expect(workspaceLink("fieldtrack://workspace/configuration")).toBe("Workspace settings");
+    expect(workspaceLink("fieldtrack://workspace/configuration")).toBe(
+      "Workspace settings"
+    );
     expect(canOpenWorkspaceTab("admin", "Workspace settings")).toBe(true);
     expect(canOpenWorkspaceTab("manager", "Workspace settings")).toBe(false);
     expect(canOpenWorkspaceTab("field_employee", "Workspace settings")).toBe(false);

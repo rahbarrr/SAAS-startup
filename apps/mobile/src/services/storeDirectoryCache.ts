@@ -103,20 +103,30 @@ export async function saveHistory(scope: DirectoryScope, page: HistoryPage | nul
 
 export async function readWorkspaceSnapshot<T>(scope: DirectoryScope, resource: string) {
   if (inactiveScopes.has(scope)) return null;
-  const row = await (await getDatabase()).getFirstAsync<{ payload: string }>(
+  const row = await (
+    await getDatabase()
+  ).getFirstAsync<{ payload: string }>(
     "SELECT payload FROM workspace_read_cache WHERE scope = ? AND resource = ? AND updated_at > ?",
     scope.key,
     resource,
     Date.now() - offlineRetentionMs
   );
-  return row && !inactiveScopes.has(scope) ? JSON.parse(row.payload) as T : null;
+  return row && !inactiveScopes.has(scope) ? (JSON.parse(row.payload) as T) : null;
 }
 
-export async function saveWorkspaceSnapshot<T>(scope: DirectoryScope, resource: string, data: T | null) {
+export async function saveWorkspaceSnapshot<T>(
+  scope: DirectoryScope,
+  resource: string,
+  data: T | null
+) {
   const db = await getDatabase();
   if (inactiveScopes.has(scope)) return;
   if (data === null) {
-    await db.runAsync("DELETE FROM workspace_read_cache WHERE scope = ? AND resource = ?", scope.key, resource);
+    await db.runAsync(
+      "DELETE FROM workspace_read_cache WHERE scope = ? AND resource = ?",
+      scope.key,
+      resource
+    );
     return;
   }
   await db.runAsync(

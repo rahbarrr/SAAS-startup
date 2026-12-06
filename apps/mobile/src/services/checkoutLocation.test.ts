@@ -25,7 +25,10 @@ afterEach(() => {
 describe("foreground checkout location", () => {
   it("accepts a fresh, accurate fix and releases the listener", async () => {
     const remove = vi.fn();
-    const position = { timestamp: Date.now(), coords: { accuracy: 15, latitude: 28.58, longitude: 77.2 } };
+    const position = {
+      timestamp: Date.now(),
+      coords: { accuracy: 15, latitude: 28.58, longitude: 77.2 },
+    };
     mocks.checkPermission.mockResolvedValue({ granted: true });
     mocks.listen.mockReturnValue({ remove: mocks.removeListener });
     mocks.watch.mockImplementation(async (_, update) => {

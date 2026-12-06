@@ -13,7 +13,11 @@ import {
 } from "react-native";
 import NetInfo from "@react-native-community/netinfo";
 import MapView, { Marker } from "react-native-maps";
-import { NavigationContainer, NavigationIndependentTree, type NavigationContainerRefWithCurrent } from "@react-navigation/native";
+import {
+  NavigationContainer,
+  NavigationIndependentTree,
+  type NavigationContainerRefWithCurrent,
+} from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { TeamAdminScreen, teamRoleLabels as memberRoles } from "./TeamAdminScreen";
 import { StoreEditor } from "./StoreEditor";
@@ -75,49 +79,79 @@ export function WorkspaceDirectory(props: Props) {
               <DirectoryList
                 {...props}
                 open={(item) => navigation.push("Detail", { item })}
-                newStore={props.canManage ? () => navigation.push("EditStore", {}) : undefined}
+                newStore={
+                  props.canManage ? () => navigation.push("EditStore", {}) : undefined
+                }
                 directoryRevision={directoryRevision}
-                inviteMember={props.canManageMembers ? () => navigation.push("TeamAdmin", {}) : undefined}
+                inviteMember={
+                  props.canManageMembers
+                    ? () => navigation.push("TeamAdmin", {})
+                    : undefined
+                }
               />
             )}
           </Stack.Screen>
           <Stack.Screen name="Detail">
             {({ navigation, route }) => {
               const item = route.params.item;
-              return <DirectoryDetail item={item} session={props.session} scope={props.scope} openTrip={props.openTrip} goBack={navigation.goBack}
-                editStore={props.canManage && "city" in item ? () => navigation.push("EditStore", { store: item }) : undefined}
-                editMember={props.canManageMembers && "role" in item && item.userId !== props.session.user.id
-                  ? () => navigation.push("TeamAdmin", { member: item }) : undefined} />;
+              return (
+                <DirectoryDetail
+                  item={item}
+                  session={props.session}
+                  scope={props.scope}
+                  openTrip={props.openTrip}
+                  goBack={navigation.goBack}
+                  editStore={
+                    props.canManage && "city" in item
+                      ? () => navigation.push("EditStore", { store: item })
+                      : undefined
+                  }
+                  editMember={
+                    props.canManageMembers &&
+                    "role" in item &&
+                    item.userId !== props.session.user.id
+                      ? () => navigation.push("TeamAdmin", { member: item })
+                      : undefined
+                  }
+                />
+              );
             }}
           </Stack.Screen>
           {props.canManage && props.screen === "Stores" && (
             <Stack.Screen name="EditStore">
-              {({ navigation, route }) => <StoreEditor
-                store={route.params.store}
-                session={props.session}
-                onBack={navigation.goBack}
-                onSave={async (store) => {
-                  await evictStoreDirectory(props.scope).catch(() => {});
-                  setDirectoryRevision((value) => value + 1);
-                  if (!navigation.isFocused()) return;
-                  if (route.params.store) navigation.popTo("Detail", { item: store });
-                  else navigation.replace("Detail", { item: store });
-                }}
-              />}
+              {({ navigation, route }) => (
+                <StoreEditor
+                  store={route.params.store}
+                  session={props.session}
+                  onBack={navigation.goBack}
+                  onSave={async (store) => {
+                    await evictStoreDirectory(props.scope).catch(() => {});
+                    setDirectoryRevision((value) => value + 1);
+                    if (!navigation.isFocused()) return;
+                    if (route.params.store) navigation.popTo("Detail", { item: store });
+                    else navigation.replace("Detail", { item: store });
+                  }}
+                />
+              )}
             </Stack.Screen>
           )}
           {props.canManageMembers && props.screen === "Team" && (
             <Stack.Screen name="TeamAdmin">
-              {({ navigation, route }) => <TeamAdminScreen
-                session={props.session}
-                member={route.params.member}
-                onBack={navigation.goBack}
-                onSaved={async (member) => {
-                  await saveWorkspaceSnapshot(props.scope, "team", null).catch(() => {});
-                  setDirectoryRevision((value) => value + 1);
-                  if (navigation.isFocused()) navigation.popTo("Detail", { item: member });
-                }}
-              />}
+              {({ navigation, route }) => (
+                <TeamAdminScreen
+                  session={props.session}
+                  member={route.params.member}
+                  onBack={navigation.goBack}
+                  onSaved={async (member) => {
+                    await saveWorkspaceSnapshot(props.scope, "team", null).catch(
+                      () => {}
+                    );
+                    setDirectoryRevision((value) => value + 1);
+                    if (navigation.isFocused())
+                      navigation.popTo("Detail", { item: member });
+                  }}
+                />
+              )}
             </Stack.Screen>
           )}
         </Stack.Navigator>
@@ -125,7 +159,15 @@ export function WorkspaceDirectory(props: Props) {
     </NavigationIndependentTree>
   );
 }
-function DirectoryDetail({ item, session, scope, openTrip, goBack, editStore, editMember }: {
+function DirectoryDetail({
+  item,
+  session,
+  scope,
+  openTrip,
+  goBack,
+  editStore,
+  editMember,
+}: {
   item: Row;
   session: MobileAuthSession;
   scope: DirectoryScope;
@@ -136,16 +178,30 @@ function DirectoryDetail({ item, session, scope, openTrip, goBack, editStore, ed
 }) {
   const { styles, theme } = useStyles();
   const store = "city" in item ? item : null;
-  const client = useMemo(() => new FieldTrackMobileApiClient({
-    orgId: session.activeOrgId ?? "",
-    baseUrl: session.baseUrl,
-    authToken: session.accessToken,
-  }), [session.activeOrgId, session.baseUrl, session.accessToken]);
+  const client = useMemo(
+    () =>
+      new FieldTrackMobileApiClient({
+        orgId: session.activeOrgId ?? "",
+        baseUrl: session.baseUrl,
+        authToken: session.accessToken,
+      }),
+    [session.activeOrgId, session.baseUrl, session.accessToken]
+  );
 
   return (
-    <ScrollView style={{ backgroundColor: theme.colors.canvasBg }} contentContainerStyle={styles.page}>
+    <ScrollView
+      style={{ backgroundColor: theme.colors.canvasBg }}
+      contentContainerStyle={styles.page}
+    >
       <WorkspaceHeader
-        title={store?.name ?? ("role" in item && item.userId === session.user.id ? "Your profile" : "fullName" in item && item.fullName ? item.fullName : "Team member")}
+        title={
+          store?.name ??
+          ("role" in item && item.userId === session.user.id
+            ? "Your profile"
+            : "fullName" in item && item.fullName
+              ? item.fullName
+              : "Team member")
+        }
         context={store ? "Store directory" : "Team directory"}
         onBack={goBack}
         backLabel={store ? "Back to Stores" : "Back to Team"}
@@ -153,66 +209,116 @@ function DirectoryDetail({ item, session, scope, openTrip, goBack, editStore, ed
       {store ? (
         <>
           {editStore && <VisitAction title="Edit store" onPress={editStore} />}
-          {hasStoreCoordinates(store) && (Platform.OS !== "android" || process.env.EXPO_PUBLIC_GOOGLE_MAPS_ANDROID_KEY) && (
-            <MapView
-              key={`${store.latitude}:${store.longitude}`}
-              accessibilityLabel={`Location of ${store.name}`}
-              style={styles.locationMap}
-              initialRegion={{
-                latitude: store.latitude, longitude: store.longitude,
-                latitudeDelta: 0.006, longitudeDelta: 0.006,
-              }}
-              scrollEnabled={false}
-              zoomEnabled={false}
-              pitchEnabled={false}
-              rotateEnabled={false}
-              userInterfaceStyle={theme.dark ? "dark" : "light"}
-            >
-              <Marker coordinate={{ latitude: store.latitude, longitude: store.longitude }} title={store.name} />
-            </MapView>
-          )}
+          {hasStoreCoordinates(store) &&
+            (Platform.OS !== "android" ||
+              process.env.EXPO_PUBLIC_GOOGLE_MAPS_ANDROID_KEY) && (
+              <MapView
+                key={`${store.latitude}:${store.longitude}`}
+                accessibilityLabel={`Location of ${store.name}`}
+                style={styles.locationMap}
+                initialRegion={{
+                  latitude: store.latitude,
+                  longitude: store.longitude,
+                  latitudeDelta: 0.006,
+                  longitudeDelta: 0.006,
+                }}
+                scrollEnabled={false}
+                zoomEnabled={false}
+                pitchEnabled={false}
+                rotateEnabled={false}
+                userInterfaceStyle={theme.dark ? "dark" : "light"}
+              >
+                <Marker
+                  coordinate={{ latitude: store.latitude, longitude: store.longitude }}
+                  title={store.name}
+                />
+              </MapView>
+            )}
           {hasStoreCoordinates(store) ? (
             <Pressable
               style={styles.row}
               accessibilityRole="button"
               android_ripple={{ color: theme.colors.primarySoft }}
-              onPress={() => void openStoreDirections(store).catch(() => Alert.alert("Could not open directions"))}
+              onPress={() =>
+                void openStoreDirections(store).catch(() =>
+                  Alert.alert("Could not open directions")
+                )
+              }
             >
               <NativeIcon name="visits" color={theme.colors.link} />
               <View style={styles.description}>
                 <Text style={styles.title}>Directions</Text>
-                <Text style={styles.support}>{[store.addressLine1, store.city, store.region].filter(Boolean).join(", ")}</Text>
+                <Text style={styles.support}>
+                  {[store.addressLine1, store.city, store.region]
+                    .filter(Boolean)
+                    .join(", ")}
+                </Text>
               </View>
               <NativeIcon name="next" color={theme.colors.textSecondary} size={18} />
             </Pressable>
           ) : (
             <View style={styles.field}>
-              <Text accessibilityRole="header" style={styles.title}>Location</Text>
-              <Text style={styles.body}>{[store.addressLine1, store.city, store.region].filter(Boolean).join(", ")}</Text>
+              <Text accessibilityRole="header" style={styles.title}>
+                Location
+              </Text>
+              <Text style={styles.body}>
+                {[store.addressLine1, store.city, store.region]
+                  .filter(Boolean)
+                  .join(", ")}
+              </Text>
             </View>
           )}
         </>
-      ) : "role" in item && (
-        <View style={styles.field}>
-          <Text style={styles.body}>{memberRoles[item.role]} · {item.status}</Text>
-          {editMember && <VisitAction title="Edit member access" onPress={editMember} />}
-        </View>
+      ) : (
+        "role" in item && (
+          <View style={styles.field}>
+            <Text style={styles.body}>
+              {memberRoles[item.role]} · {item.status}
+            </Text>
+            {editMember && (
+              <VisitAction title="Edit member access" onPress={editMember} />
+            )}
+          </View>
+        )
       )}
       {store ? (
         <>
-          <DirectoryActivity client={client} scope={scope} openTrip={openTrip} storeId={store.id} kind="scheduled" />
-          <DirectoryActivity client={client} scope={scope} openTrip={openTrip} storeId={store.id} kind="history" />
+          <DirectoryActivity
+            client={client}
+            scope={scope}
+            openTrip={openTrip}
+            storeId={store.id}
+            kind="scheduled"
+          />
+          <DirectoryActivity
+            client={client}
+            scope={scope}
+            openTrip={openTrip}
+            storeId={store.id}
+            kind="history"
+          />
         </>
-      ) : "role" in item && (
-        <DirectoryActivity client={client} scope={scope} openTrip={openTrip} ownerId={item.userId} kind="routes" />
+      ) : (
+        "role" in item && (
+          <DirectoryActivity
+            client={client}
+            scope={scope}
+            openTrip={openTrip}
+            ownerId={item.userId}
+            kind="routes"
+          />
+        )
       )}
     </ScrollView>
   );
 }
 
-type ActivityProps = { client: FieldTrackMobileApiClient; scope: DirectoryScope; openTrip: (tripId: string) => void } & (
-  { kind: "scheduled" | "history"; storeId: string } |
-  { kind: "routes"; ownerId: string }
+type ActivityProps = {
+  client: FieldTrackMobileApiClient;
+  scope: DirectoryScope;
+  openTrip: (tripId: string) => void;
+} & (
+  { kind: "scheduled" | "history"; storeId: string } | { kind: "routes"; ownerId: string }
 );
 
 function DirectoryActivity(props: ActivityProps) {
@@ -220,9 +326,17 @@ function DirectoryActivity(props: ActivityProps) {
   const ownerId = "ownerId" in props ? props.ownerId : undefined;
   const storeId = "storeId" in props ? props.storeId : undefined;
   const key = `activity:${kind}:${ownerId ?? storeId}`;
-  const title = kind === "routes" ? "Assigned routes" : kind === "history" ? "Visit history" : "Scheduled visits";
+  const title =
+    kind === "routes"
+      ? "Assigned routes"
+      : kind === "history"
+        ? "Visit history"
+        : "Scheduled visits";
   const { styles, theme } = useStyles();
-  const [page, setPage] = useState<{ items: (MobileStoreActivity | MobileTripSummary)[]; nextCursor: string | null } | null>(null);
+  const [page, setPage] = useState<{
+    items: (MobileStoreActivity | MobileTripSummary)[];
+    nextCursor: string | null;
+  } | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [cursor, setCursor] = useState<string>();
   const [loading, setLoading] = useState(true);
@@ -231,7 +345,10 @@ function DirectoryActivity(props: ActivityProps) {
   useEffect(() => {
     let connected: boolean | null = null;
     const appState = AppState.addEventListener("change", (state) => {
-      if (state === "active") { setCursor(undefined); setRefresh((value) => value + 1); }
+      if (state === "active") {
+        setCursor(undefined);
+        setRefresh((value) => value + 1);
+      }
     });
     const network = NetInfo.addEventListener((state) => {
       if (connected === false && state.isConnected) {
@@ -240,7 +357,10 @@ function DirectoryActivity(props: ActivityProps) {
       }
       connected = state.isConnected;
     });
-    return () => { appState.remove(); network(); };
+    return () => {
+      appState.remove();
+      network();
+    };
   }, []);
 
   useEffect(() => {
@@ -249,7 +369,10 @@ function DirectoryActivity(props: ActivityProps) {
     setError(null);
     async function load() {
       if (!cursor) {
-        const cached = await readWorkspaceSnapshot<NonNullable<typeof page>>(scope, key).catch(() => null);
+        const cached = await readWorkspaceSnapshot<NonNullable<typeof page>>(
+          scope,
+          key
+        ).catch(() => null);
         if (!active) return;
         if (cached) setPage(cached);
       }
@@ -262,57 +385,117 @@ function DirectoryActivity(props: ActivityProps) {
         next = { items: result.items, nextCursor: result.nextOffset?.toString() ?? null };
       }
       if (!active) return;
-      setPage((previous) => cursor && previous ? { ...next, items: [...previous.items, ...next.items] } : next);
+      setPage((previous) =>
+        cursor && previous ? { ...next, items: [...previous.items, ...next.items] } : next
+      );
       if (!cursor) void saveWorkspaceSnapshot(scope, key, next).catch(() => {});
     }
-    void load().catch((cause: unknown) => {
-      if (!active) return;
-      if (cause instanceof MobileRequestError && [401, 403, 404].includes(cause.status)) {
-        setPage(null);
-        void saveWorkspaceSnapshot(scope, key, null).catch(() => {});
-      }
-      setError(cause instanceof MobileConnectionError ? "You’re offline. Reconnect to refresh." : "Could not load activity.");
-    }).finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
+    void load()
+      .catch((cause: unknown) => {
+        if (!active) return;
+        if (
+          cause instanceof MobileRequestError &&
+          [401, 403, 404].includes(cause.status)
+        ) {
+          setPage(null);
+          void saveWorkspaceSnapshot(scope, key, null).catch(() => {});
+        }
+        setError(
+          cause instanceof MobileConnectionError
+            ? "You’re offline. Reconnect to refresh."
+            : "Could not load activity."
+        );
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [client, scope, key, kind, ownerId, storeId, cursor, refresh]);
 
-  return <View style={styles.activitySection}>
-    <Text accessibilityRole="header" style={styles.title}>{title}</Text>
-    {loading && !page && <View accessible accessibilityLabel={`Loading ${title.toLowerCase()}`} accessibilityState={{ busy: true }}>
-      {[0, 1].map((row) => <View key={row} style={styles.skeleton} />)}
-    </View>}
-    {page?.items.map((row) => {
-      const visit = "tripId" in row ? row : null;
-      const time = visit ? visit.checkedOutAt ?? visit.checkedInAt ?? visit.plannedAt : null;
-      const minutes = visit?.checkedInAt && visit.checkedOutAt
-        ? Math.max(0, Math.round((Date.parse(visit.checkedOutAt) - Date.parse(visit.checkedInAt)) / 60_000))
-        : null;
-      return <Pressable key={row.id} style={styles.row} accessibilityRole="button"
-        android_ripple={{ color: theme.colors.primarySoft }}
-        onPress={() => openTrip("tripId" in row ? row.tripId : row.id)}>
-        <NativeIcon name={kind === "history" ? "history" : kind === "routes" ? "trips" : "visits"} color={theme.colors.link} />
-        <View style={styles.description}>
-          <Text style={styles.title}>{row.title}</Text>
-          <Text style={styles.support}>{time ? formatTimestamp(time) : row.startDate}
-            {"status" in row ? ` · ${row.status.replaceAll("_", " ")}` : ""}
-            {minutes !== null && Number.isFinite(minutes) ? ` · ${minutes} min` : ""}
-          </Text>
+  return (
+    <View style={styles.activitySection}>
+      <Text accessibilityRole="header" style={styles.title}>
+        {title}
+      </Text>
+      {loading && !page && (
+        <View
+          accessible
+          accessibilityLabel={`Loading ${title.toLowerCase()}`}
+          accessibilityState={{ busy: true }}
+        >
+          {[0, 1].map((row) => (
+            <View key={row} style={styles.skeleton} />
+          ))}
         </View>
-        <NativeIcon name="next" color={theme.colors.textSecondary} size={18} />
-      </Pressable>;
-    })}
-    {!error && !loading && page?.items.length === 0 && <Text style={styles.support}>
-      {kind === "history" ? "No completed visits." : kind === "scheduled" ? "No scheduled visits." : "No assigned routes."}
-    </Text>}
-    {error && <>
-      <Text accessibilityLiveRegion="polite" style={styles.support}>{error}</Text>
-      <VisitAction title="Retry" onPress={() => setRefresh((value) => value + 1)} />
-    </>}
-    {page?.nextCursor != null && !loading && !error && <VisitAction
-      title="Load more"
-      onPress={() => setCursor(page.nextCursor ?? undefined)}
-    />}
-  </View>;
+      )}
+      {page?.items.map((row) => {
+        const visit = "tripId" in row ? row : null;
+        const time = visit
+          ? (visit.checkedOutAt ?? visit.checkedInAt ?? visit.plannedAt)
+          : null;
+        const minutes =
+          visit?.checkedInAt && visit.checkedOutAt
+            ? Math.max(
+                0,
+                Math.round(
+                  (Date.parse(visit.checkedOutAt) - Date.parse(visit.checkedInAt)) /
+                    60_000
+                )
+              )
+            : null;
+        return (
+          <Pressable
+            key={row.id}
+            style={styles.row}
+            accessibilityRole="button"
+            android_ripple={{ color: theme.colors.primarySoft }}
+            onPress={() => openTrip("tripId" in row ? row.tripId : row.id)}
+          >
+            <NativeIcon
+              name={
+                kind === "history" ? "history" : kind === "routes" ? "trips" : "visits"
+              }
+              color={theme.colors.link}
+            />
+            <View style={styles.description}>
+              <Text style={styles.title}>{row.title}</Text>
+              <Text style={styles.support}>
+                {time ? formatTimestamp(time) : row.startDate}
+                {"status" in row ? ` · ${row.status.replaceAll("_", " ")}` : ""}
+                {minutes !== null && Number.isFinite(minutes) ? ` · ${minutes} min` : ""}
+              </Text>
+            </View>
+            <NativeIcon name="next" color={theme.colors.textSecondary} size={18} />
+          </Pressable>
+        );
+      })}
+      {!error && !loading && page?.items.length === 0 && (
+        <Text style={styles.support}>
+          {kind === "history"
+            ? "No completed visits."
+            : kind === "scheduled"
+              ? "No scheduled visits."
+              : "No assigned routes."}
+        </Text>
+      )}
+      {error && (
+        <>
+          <Text accessibilityLiveRegion="polite" style={styles.support}>
+            {error}
+          </Text>
+          <VisitAction title="Retry" onPress={() => setRefresh((value) => value + 1)} />
+        </>
+      )}
+      {page?.nextCursor != null && !loading && !error && (
+        <VisitAction
+          title="Load more"
+          onPress={() => setCursor(page.nextCursor ?? undefined)}
+        />
+      )}
+    </View>
+  );
 }
 
 function DirectoryList({
@@ -323,7 +506,12 @@ function DirectoryList({
   newStore,
   inviteMember,
   directoryRevision,
-}: Props & { open: (item: Row) => void; newStore?: () => void; inviteMember?: () => void; directoryRevision: number }) {
+}: Props & {
+  open: (item: Row) => void;
+  newStore?: () => void;
+  inviteMember?: () => void;
+  directoryRevision: number;
+}) {
   const { styles, theme } = useStyles();
   const [rows, setRows] = useState<Row[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -370,9 +558,10 @@ function DirectoryList({
     setStale(false);
     const load = async () => {
       if (cacheable) {
-        const snapshot = await (screen === "Stores"
-          ? readStoreDirectory(scope)
-          : readWorkspaceSnapshot<{ items: MobileTeamMember[] }>(scope, "team")
+        const snapshot = await (
+          screen === "Stores"
+            ? readStoreDirectory(scope)
+            : readWorkspaceSnapshot<{ items: MobileTeamMember[] }>(scope, "team")
         ).catch(() => null);
         if (request.signal.aborted) return;
         if (snapshot) {
@@ -402,7 +591,11 @@ function DirectoryList({
           setRows([]);
           setStale(false);
           if (cacheable)
-            void (screen === "Stores" ? evictStoreDirectory(scope) : saveWorkspaceSnapshot(scope, "team", null)).catch(() => {});
+            void (
+              screen === "Stores"
+                ? evictStoreDirectory(scope)
+                : saveWorkspaceSnapshot(scope, "team", null)
+            ).catch(() => {});
         }
         setError(
           cause instanceof MobileConnectionError
@@ -461,11 +654,21 @@ function DirectoryList({
       ListHeaderComponent={
         <View style={styles.header}>
           <WorkspaceHeader title={screen} />
-          {screen === "Stores" && newStore && <VisitAction title="Add store" onPress={newStore} />}
-          {screen === "Team" && inviteMember && <VisitAction title="Invite team member" onPress={inviteMember} />}
+          {screen === "Stores" && newStore && (
+            <VisitAction title="Add store" onPress={newStore} />
+          )}
+          {screen === "Team" && inviteMember && (
+            <VisitAction title="Invite team member" onPress={inviteMember} />
+          )}
           <TextInput
-            accessibilityLabel={screen === "Stores" ? "Search store directory" : "Search team directory"}
-            placeholder={screen === "Stores" ? "Search by name, city or region" : "Search team members"}
+            accessibilityLabel={
+              screen === "Stores" ? "Search store directory" : "Search team directory"
+            }
+            placeholder={
+              screen === "Stores"
+                ? "Search by name, city or region"
+                : "Search team members"
+            }
             placeholderTextColor={theme.colors.textMuted}
             value={search}
             onChangeText={setSearch}
@@ -476,7 +679,9 @@ function DirectoryList({
           />
           {stale && (
             <Text style={styles.support} accessibilityLiveRegion="polite">
-              {screen === "Stores" ? "Showing last saved stores" : "Showing last saved team members"}
+              {screen === "Stores"
+                ? "Showing last saved stores"
+                : "Showing last saved team members"}
             </Text>
           )}
           {error && (
@@ -518,7 +723,9 @@ function DirectoryList({
             <NativeIcon name="profile" color={theme.colors.link} size={20} />
             <View style={styles.description}>
               <Text style={styles.title}>
-                {item.userId === session.user.id ? "You" : item.fullName || memberRoles[item.role]}
+                {item.userId === session.user.id
+                  ? "You"
+                  : item.fullName || memberRoles[item.role]}
               </Text>
               <Text style={styles.support}>
                 {item.status === "active"
