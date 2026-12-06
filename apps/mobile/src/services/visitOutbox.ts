@@ -2,6 +2,7 @@ import NetInfo from "@react-native-community/netinfo";
 import { fetch as expoFetch } from "expo/fetch";
 import { getPendingEvidence, removePendingEvidence } from "./pendingEvidence";
 import {
+  MobileConnectionError,
   MobileRequestError,
   type FieldTrackMobileApiClient,
   type MobileChecklistItem,
@@ -187,14 +188,14 @@ export async function pauseVisitSync(scope: string) {
 }
 
 export function visitRetryDelay(error: unknown, attempts: number): number | null {
-  if (attempts >= 5) return null;
+  if (attempts >= 5 && !(error instanceof MobileConnectionError)) return null;
   if (
     error instanceof MobileRequestError &&
     error.status < 500 &&
     ![401, 408, 429].includes(error.status)
   )
     return null;
-  return Math.min(2_000 * 2 ** (attempts - 1), 60_000);
+  return Math.min(2_000 * 2 ** Math.min(attempts - 1, 5), 60_000);
 }
 
 export function syncVisitOperations(
@@ -226,8 +227,11 @@ async function drainVisitOperations(scope: string, client: FieldTrackMobileApiCl
   if (connection.isConnected === false || connection.isInternetReachable === false)
     return;
   const db = await getDatabase();
+  const connectionFailure = new MobileConnectionError().message;
   for (const row of await listVisitOperations(scope)) {
-    if (paused.has(scope) || row.failure || row.next_attempt > Date.now()) return;
+    // Older builds stored a terminal failure after five failed connections.
+    const blocked = row.failure && row.failure !== connectionFailure;
+    if (paused.has(scope) || blocked || row.next_attempt > Date.now()) return;
     const operation = JSON.parse(row.payload) as VisitOperation;
     try {
       switch (operation.kind) {
@@ -297,6 +301,8 @@ async function drainVisitOperations(scope: string, client: FieldTrackMobileApiCl
               method: "PUT",
               headers: { "Content-Type": fileType },
               body: file,
+            }).catch(() => {
+              throw new MobileConnectionError();
             });
             if (!response.ok)
               throw new MobileRequestError(

@@ -783,6 +783,8 @@ export class FieldTrackMobileApiClient {
               : "unavailable",
         },
       }),
+    }).catch(() => {
+      throw new MobileConnectionError();
     });
 
     const body = await response.json();
@@ -832,6 +834,8 @@ export class FieldTrackMobileApiClient {
               : "unavailable",
         },
       }),
+    }).catch(() => {
+      throw new MobileConnectionError();
     });
 
     if (!response.ok) {

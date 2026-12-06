@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { FieldTrackMobileApiClient, MobileRequestError } from "../services/api";
+import {
+  FieldTrackMobileApiClient,
+  MobileConnectionError,
+  MobileRequestError,
+} from "../services/api";
 import { syncVisitOperations, visitRetryDelay } from "../services/visitOutbox";
 
 const { db, clearVisitNoteDraft } = vi.hoisted(() => ({
@@ -23,7 +27,56 @@ describe("visit outbox", () => {
     expect(visitRetryDelay(new TypeError("offline"), 1)).toBe(2_000);
     expect(visitRetryDelay(new MobileRequestError("rate limited", 429), 4)).toBe(16_000);
     expect(visitRetryDelay(new TypeError("offline"), 5)).toBeNull();
+    expect(visitRetryDelay(new MobileConnectionError(), 5)).toBe(32_000);
+    expect(visitRetryDelay(new MobileConnectionError(), 60)).toBe(60_000);
     expect(visitRetryDelay(new MobileRequestError("required answer", 400), 1)).toBeNull();
+  });
+
+  it("automatically retries a stored connection failure from an older build", async () => {
+    const client = new FieldTrackMobileApiClient({
+      baseUrl: "https://fieldtrack.example",
+      authToken: "test-token",
+      orgId: "org",
+    });
+    const transportFailure = new MobileConnectionError();
+    const fetchVisit = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError("offline"))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchVisit);
+    try {
+      const row = {
+        id: "out",
+        trip_id: "trip",
+        payload: JSON.stringify({
+          kind: "check-out",
+          params: { visitId: "visit", idempotencyKey: "checkout:visit" },
+        }),
+        attempts: 5,
+        next_attempt: 0,
+        failure: transportFailure.message,
+      };
+      db.getAllAsync.mockResolvedValueOnce([row]);
+      await syncVisitOperations("upgrade-test", client);
+      expect(db.runAsync).toHaveBeenCalledWith(
+        expect.stringContaining("UPDATE visit_outbox"),
+        6,
+        expect.any(Number),
+        null,
+        "upgrade-test",
+        "out"
+      );
+      db.getAllAsync.mockResolvedValueOnce([{ ...row, failure: null }]);
+      await syncVisitOperations("upgrade-test", client);
+      expect(fetchVisit).toHaveBeenCalledTimes(2);
+      expect(db.runAsync).toHaveBeenCalledWith(
+        expect.stringContaining("DELETE FROM visit_outbox"),
+        "upgrade-test",
+        "out"
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("replays a queued self-reported departure through the authenticated journey endpoint", async () => {
