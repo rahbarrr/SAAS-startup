@@ -1,5 +1,9 @@
 import * as Location from "expo-location";
 import * as TaskManager from "expo-task-manager";
+import * as SecureStore from "expo-secure-store";
+import * as Notifications from "expo-notifications";
+import { MobileAuthService } from "./auth";
+import { loadTripSnapshot, saveTripSnapshot } from "./visitDrafts";
 import type { GeofenceRegion, MobileTrip, MobileTripStop } from "../types";
 import { ConsentManager } from "./consent";
 
@@ -9,6 +13,7 @@ export const MIN_GEOFENCE_RADIUS_METERS = 50;
 export const MAX_GEOFENCE_RADIUS_METERS = 500;
 export const MAX_CONCURRENT_REGIONS = 20;
 
+const GEOFENCE_SCOPE_KEY = "fieldtrack_geofence_scope_v1";
 let activeMonitoredTrip: MobileTrip | null = null;
 const promptedStops = new Set<string>();
 let arrivalListener: ((stop: MobileTripStop) => void) | undefined;
@@ -69,7 +74,17 @@ export async function handleGeofenceTaskEvent({
 }: GeofenceTaskPayload): Promise<void> {
   if (error || !data?.region?.identifier) return;
   const parsed = parseRegionIdentifier(data.region.identifier);
-  const trip = activeMonitoredTrip;
+  let trip = activeMonitoredTrip;
+  if (!trip) {
+    const session = await MobileAuthService.getSavedSession();
+    const raw = await SecureStore.getItemAsync(GEOFENCE_SCOPE_KEY).catch(() => null);
+    if (!raw || !session?.activeOrgId || !session.activeTripId) return;
+    const scope = JSON.stringify([session.baseUrl, session.activeOrgId, session.user.id]);
+    if (raw !== JSON.stringify([scope, session.activeTripId])) return;
+    trip = await loadTripSnapshot(scope, session.activeTripId).catch(() => null);
+    if (!trip || trip.ownerUserId !== session.user.id || !["approved", "in_progress"].includes(trip.status)) return;
+    activeMonitoredTrip = trip;
+  }
   if (!parsed || !trip || parsed.tripId !== trip.id) return;
   const stop = trip.stops.find(
     (item) =>
@@ -86,8 +101,7 @@ export async function handleGeofenceTaskEvent({
   }
   if (
     data.eventType !== Location.GeofencingEventType.Enter ||
-    promptedStops.has(stop.id) ||
-    !arrivalListener
+    promptedStops.has(stop.id)
   )
     return;
   if (!(await ConsentManager.isGeofencingAuthorized())) {
@@ -121,9 +135,18 @@ export async function handleGeofenceTaskEvent({
     promptedStops.has(stop.id)
   )
     return;
+  promptedStops.add(stop.id);
   if (arrivalListener) {
-    promptedStops.add(stop.id);
     arrivalListener(stop);
+  } else {
+    try {
+      const permission = await Notifications.getPermissionsAsync();
+      if (!permission.granted) { promptedStops.delete(stop.id); return; }
+      await Notifications.scheduleNotificationAsync({
+        content: { title: "FieldTrack", body: "A planned stop is nearby. Open FieldTrack to confirm your arrival." },
+        trigger: null,
+      });
+    } catch { promptedStops.delete(stop.id); }
   }
 }
 
@@ -212,7 +235,21 @@ export class GeofenceManager {
     }));
 
     // Register with native OS geofencing provider via Expo Location
-    await Location.startGeofencingAsync(FIELDTRACK_GEOFENCE_TASK, regions);
+    const session = await MobileAuthService.getSavedSession();
+    if (session) {
+      if (session.user.id !== trip.ownerUserId || session.activeOrgId !== trip.orgId || session.activeTripId !== trip.id) {
+        throw new Error("Geofence registration requires the selected authenticated trip.");
+      }
+      const scope = JSON.stringify([session.baseUrl, session.activeOrgId, session.user.id]);
+      await saveTripSnapshot(scope, trip);
+      await SecureStore.setItemAsync(GEOFENCE_SCOPE_KEY, JSON.stringify([scope, trip.id]));
+    }
+    try {
+      await Location.startGeofencingAsync(FIELDTRACK_GEOFENCE_TASK, regions);
+    } catch (error) {
+      await SecureStore.deleteItemAsync(GEOFENCE_SCOPE_KEY).catch(() => {});
+      throw error;
+    }
     if (activeMonitoredTrip?.id !== trip.id) promptedStops.clear();
     activeMonitoredTrip = trip;
 
@@ -229,6 +266,8 @@ export class GeofenceManager {
    * Called on trip completion, trip cancellation, or consent revocation.
    */
   static async stopGeofencing(): Promise<void> {
+    activeMonitoredTrip = null;
+    await SecureStore.deleteItemAsync(GEOFENCE_SCOPE_KEY).catch(() => {});
     try {
       const isRunning = await Location.hasStartedGeofencingAsync(
         FIELDTRACK_GEOFENCE_TASK
