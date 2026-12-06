@@ -1,4 +1,7 @@
 import * as Location from "expo-location";
+import * as Notifications from "expo-notifications";
+import { MobileAuthService } from "../services/auth";
+import { loadTripSnapshot } from "../services/visitDrafts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ConsentManager } from "../services/consent";
 import { EventQueueManager } from "../services/eventQueue";
@@ -12,6 +15,14 @@ import {
   parseRegionIdentifier,
 } from "../services/geofencing";
 import type { MobileTrip, MobileTripStop } from "../types";
+
+vi.mock("expo-notifications", () => ({
+  getPermissionsAsync: vi.fn().mockResolvedValue({ granted: true }),
+  scheduleNotificationAsync: vi.fn().mockResolvedValue("local-notice"),
+}));
+vi.mock("../services/visitDrafts", () => ({
+  loadTripSnapshot: vi.fn(), saveTripSnapshot: vi.fn().mockResolvedValue(undefined),
+}));
 
 // Mock expo-location
 vi.mock("expo-location", () => ({
@@ -63,6 +74,7 @@ describe("FieldTrack Mobile Geofencing Manager", () => {
         backgroundGranted: true,
       }),
     };
+    MobileAuthService.resetMemoryCache();
     ConsentManager.resetMemoryCache();
     EventQueueManager.resetMemoryCache();
     await EventQueueManager.clearQueue();
@@ -393,4 +405,27 @@ describe("FieldTrack Mobile Geofencing Manager", () => {
     expect(Location.stopGeofencingAsync).toHaveBeenCalledWith(FIELDTRACK_GEOFENCE_TASK);
     expect(GeofenceManager.getActiveTrip()).toBeNull();
   });
+  it("recovers a scoped trip after a headless start and issues a generic reminder without auto-check-in", async () => {
+    const trip: MobileTrip = {
+      id: "trip-headless", orgId: "org-1", title: "Active trip", status: "in_progress",
+      ownerUserId: "emp-1", stops: [{
+        id: "stop-1", storeId: "store-1", storeName: "Store 1", sequenceNumber: 1,
+        latitude: 40.7128, longitude: -74.006, addressLine1: "Main", city: "New York", status: "planned",
+      }],
+    };
+    const scope = JSON.stringify(["https://example.test", "org-1", "emp-1"]);
+    store.fieldtrack_mobile_auth_session_v1 = JSON.stringify({
+      baseUrl: "https://example.test", accessToken: "test", user: { id: "emp-1" },
+      activeOrgId: "org-1", activeTripId: trip.id,
+    });
+    store.fieldtrack_geofence_scope_v1 = JSON.stringify([scope, trip.id]);
+    vi.mocked(loadTripSnapshot).mockResolvedValue(trip);
+    const region = { identifier: buildRegionIdentifier(trip.id, "stop-1"),
+      latitude: 40.7128, longitude: -74.006, radius: 150 };
+    await handleGeofenceTaskEvent({ data: { eventType: Location.GeofencingEventType.Enter, region } });
+    expect(loadTripSnapshot).toHaveBeenCalledWith(scope, trip.id);
+    expect(Notifications.scheduleNotificationAsync).toHaveBeenCalledTimes(1);
+    expect(await EventQueueManager.getQueue()).toEqual([]);
+  });
+
 });
