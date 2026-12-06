@@ -11,6 +11,7 @@ export interface GoogleRoutesProviderOptions {
   apiKey?: string;
   timeoutMs?: number;
   cacheTtlMs?: number;
+  trafficAware?: boolean;
   fetchFn?: typeof fetch;
 }
 
@@ -38,6 +39,7 @@ export class GoogleRoutesDistanceProvider implements RouteDistanceProvider {
   private readonly apiKey: string;
   private readonly timeoutMs: number;
   private readonly cacheTtlMs: number;
+  private readonly trafficAware: boolean;
   private readonly fetchFn: typeof fetch;
   private readonly cache = new Map<
     string,
@@ -53,7 +55,8 @@ export class GoogleRoutesDistanceProvider implements RouteDistanceProvider {
 
     this.apiKey = rawKey?.trim() ?? "";
     this.timeoutMs = options?.timeoutMs ?? 5000;
-    this.cacheTtlMs = options?.cacheTtlMs ?? 60 * 60 * 1000; // 1 hour
+    this.trafficAware = options?.trafficAware ?? process.env.GOOGLE_ROUTES_TRAFFIC_AWARE === "true";
+    this.cacheTtlMs = options?.cacheTtlMs ?? (this.trafficAware ? 5 * 60 * 1000 : 60 * 60 * 1000);
     this.fetchFn =
       options?.fetchFn ??
       (typeof fetch !== "undefined"
@@ -106,7 +109,7 @@ export class GoogleRoutesDistanceProvider implements RouteDistanceProvider {
             },
           },
           travelMode: "DRIVE",
-          routingPreference: "TRAFFIC_UNAWARE",
+          routingPreference: this.trafficAware ? "TRAFFIC_AWARE" : "TRAFFIC_UNAWARE",
         }),
       });
 
@@ -157,7 +160,7 @@ export class GoogleRoutesDistanceProvider implements RouteDistanceProvider {
         durationMinutes,
         distanceType: "road_network_driving" as DistanceMeasurementType,
         providerName: "google",
-        disclaimer: `${ROAD_NETWORK_DISCLAIMER} (Google Routes API: road-network driving)`,
+        disclaimer: `${ROAD_NETWORK_DISCLAIMER} (Google Routes API: ${this.trafficAware ? "traffic-aware" : "traffic-unaware"} road-network driving)`,
       };
 
       this.cache.set(cacheKey, { result, timestamp: Date.now() });
