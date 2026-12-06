@@ -7,6 +7,7 @@ import {
   type DirectoryScope,
 } from "../services/storeDirectoryCache";
 import { MobileRequestError } from "../services/api";
+import { loadTodayItinerary, type TodayPreview } from "../services/todayItineraryCache";
 import { formatTimestamp } from "../services/formatting";
 import { PersonalVisitReport } from "../components/PersonalVisitReport";
 import { OperationsReport } from "../components/OperationsReport";
@@ -145,6 +146,7 @@ export function WorkspaceOverview({
   const isAdmin = membership?.role === "admin";
   const canManage = membership?.role === "manager" || isAdmin;
   const [todayItinerary, setTodayItinerary] = useState<MobileTrip | null>(null);
+  const [todayPreview, setTodayPreview] = useState<TodayPreview | null>(null);
   const [loadingMetrics, setLoadingMetrics] = useState(tab === "Home" && canManage);
   const [cachedMetrics, setCachedMetrics] = useState(false);
   const [metrics, setMetrics] = useState<MobileDashboardMetrics | null>(null);
@@ -205,6 +207,7 @@ export function WorkspaceOverview({
       lastHistory.current = null;
     }
     let current = true;
+    const request = new AbortController();
     setLoading(true);
     setLoadingPage(false);
     setPageError(null);
@@ -236,20 +239,29 @@ export function WorkspaceOverview({
           const date = new Date(now.getTime() - now.getTimezoneOffset() * 60_000)
             .toISOString()
             .slice(0, 10);
-          const trips = await client.listTrips({ ownerUserId: session.user.id });
-          const scheduled =
-            trips.find((item) => item.status === "in_progress") ??
-            trips.find(
-              (item) =>
-                item.status === "approved" &&
-                item.startDate <= date &&
-                item.endDate >= date
-            ) ??
-            null;
-          if (current) setToday(scheduled);
-          if (tab === "Home" && scheduled) {
-            const itinerary = await client.getExecutableTrip(scheduled.id);
-            if (current) setTodayItinerary(itinerary);
+          async function listScheduledTrip() {
+            const trips = await client.listTrips({ ownerUserId: session.user.id });
+            return trips.find((item) => item.status === "in_progress") ??
+              trips.find(
+                (item) => item.status === "approved" && item.startDate <= date && item.endDate >= date
+              ) ?? null;
+          }
+          if (tab === "Home") {
+            const result = await loadTodayItinerary(
+              cacheScope,
+              date,
+              listScheduledTrip,
+              (id) => client.getExecutableTrip(id),
+              request.signal
+            );
+            if (current) {
+              setToday(result.scheduled);
+              setTodayItinerary(result.itinerary);
+              setTodayPreview(result.preview);
+            }
+          } else {
+            const scheduled = await listScheduledTrip();
+            if (current) setToday(scheduled);
           }
         }
       } catch (cause) {
@@ -263,8 +275,14 @@ export function WorkspaceOverview({
           setCachedHistory(false);
           if (cacheScope) void saveHistory(cacheScope, null).catch(() => {});
         }
-        if (current)
+        if (current) {
+          if (tab === "Home" && needsOwnTrips) {
+            setToday(null);
+            setTodayItinerary(null);
+            setTodayPreview(null);
+          }
           setError(cause instanceof Error ? cause.message : "Could not load workspace.");
+        }
       } finally {
         if (current) setLoading(false);
       }
@@ -299,6 +317,7 @@ export function WorkspaceOverview({
     void load();
     return () => {
       current = false;
+      request.abort();
       pageRequest.current = null;
     };
   }, [
@@ -456,15 +475,18 @@ export function WorkspaceOverview({
     trip && (trip.status === "approved" || trip.status === "in_progress") ? trip : null;
   const itinerary =
     currentTrip ?? (todayItinerary?.id === today?.id ? todayItinerary : null);
+  const preview = itinerary ? null : todayPreview;
+  const displayedRoute = itinerary ?? preview;
   const nextStop =
-    itinerary?.stops.find((stop) => stop.id === itinerary.progress?.nextStopId) ??
-    itinerary?.stops.find((stop) => stop.status === "planned");
-  const schedule = itinerary?.progress?.rows.find(
+    displayedRoute?.stops.find((stop) => stop.id === displayedRoute.progress?.nextStopId) ??
+    displayedRoute?.stops.find((stop) => stop.status === "planned");
+  const directionStop = itinerary?.stops.find((stop) => stop.id === nextStop?.id);
+  const schedule = displayedRoute?.progress?.rows.find(
     (row) => row.id === nextStop?.id
   )?.schedule;
-  const stopCount = itinerary?.stops.length ?? 0;
+  const stopCount = displayedRoute?.stops.length ?? 0;
   const visitedStopCount =
-    itinerary?.stops.filter((stop) => stop.status === "visited").length ?? 0;
+    displayedRoute?.stops.filter((stop) => stop.status === "visited").length ?? 0;
   const refresh = () => setRevision((value) => value + 1);
 
   const heading = (
@@ -495,6 +517,14 @@ export function WorkspaceOverview({
             : membership?.organization.name
         }
       />
+      {preview && (
+        <>
+          <Text accessibilityLiveRegion="polite" style={styles.text}>
+            Saved itinerary. Reconnect and refresh to start a visit.
+          </Text>
+          {!error && <Action text="Refresh" onPress={refresh} disabled={loading} />}
+        </>
+      )}
       {error && (
         <>
           <Text style={styles.error} accessibilityRole="alert">
@@ -909,7 +939,7 @@ export function WorkspaceOverview({
                       {[
                         [visitedStopCount + "/" + stopCount, "Stops visited"],
                         [
-                          itinerary?.stops.filter((s) => s.status === "planned").length,
+                          displayedRoute?.stops.filter((s) => s.status === "planned").length,
                           "Remaining",
                         ],
                         [queued?.count ?? "—", "Pending sync"],
@@ -942,7 +972,7 @@ export function WorkspaceOverview({
                   </>
                 ) : (
                   <Text style={styles.tripTitle}>
-                    {today?.title ??
+                    {today?.title ?? preview?.title ??
                       (loading
                         ? "Finding your trip…"
                         : error
@@ -950,7 +980,7 @@ export function WorkspaceOverview({
                           : "No trip scheduled")}
                   </Text>
                 )}
-                {!nextStop && (
+                {!nextStop && !preview && (
                   <Action
                     text={
                       currentTrip
@@ -977,45 +1007,48 @@ export function WorkspaceOverview({
                     {[nextStop.addressLine1, nextStop.city].filter(Boolean).join(", ")}
                   </Text>
                   {schedule && <Text style={styles.focusText}>{schedule}</Text>}
-                  <View style={styles.notificationActions}>
-                    {hasStoreCoordinates(nextStop) && (
+                  {!preview && (
+                    <View style={styles.notificationActions}>
+                      {directionStop && hasStoreCoordinates(directionStop) && (
+                        <Action
+                          text="Directions"
+                          onPress={() => {
+                            void openStoreDirections(directionStop).catch(() =>
+                              setError("Could not open directions.")
+                            );
+                          }}
+                        />
+                      )}
                       <Action
-                        text="Directions"
-                        onPress={() => {
-                          void openStoreDirections(nextStop).catch(() =>
-                            setError("Could not open directions.")
-                          );
-                        }}
+                        text={queued && queued.count > 0 ? "Open itinerary" : "Check in"}
+                        disabled={loading && !currentTrip}
+                        onPress={() =>
+                          void openTrip(
+                            queued && queued.count > 0 ? undefined : nextStop.id
+                          )
+                        }
                       />
-                    )}
-                    <Action
-                      text={queued && queued.count > 0 ? "Open itinerary" : "Check in"}
-                      disabled={loading && !currentTrip}
-                      onPress={() =>
-                        void openTrip(
-                          queued && queued.count > 0 ? undefined : nextStop.id
-                        )
-                      }
-                    />
-                  </View>
+                    </View>
+                  )}
                 </View>
               )}
               {tab === "Home" && queueNotice}
             </>
           )}
 
-          {tab === "Home" && !canManage && itinerary && itinerary.stops.length > 0 && (
+          {tab === "Home" && !canManage && displayedRoute && displayedRoute.stops.length > 0 && (
             <View style={styles.section}>
               <Text accessibilityRole="header" style={styles.title}>
                 Route sequence
               </Text>
               <View style={styles.storeList}>
-                {itinerary.stops.map((stop) => (
+                {displayedRoute.stops.map((stop) => (
                   <Pressable
                     key={stop.id}
-                    accessibilityRole="button"
-                    accessibilityLabel={`View itinerary for ${stop.storeName}`}
-                    onPress={() => void openTrip()}
+                    disabled={Boolean(preview)}
+                    accessibilityRole={preview ? undefined : "button"}
+                    accessibilityLabel={preview ? undefined : `View itinerary for ${stop.storeName}`}
+                    onPress={preview ? undefined : () => void openTrip()}
                     android_ripple={{ color: theme.colors.primarySoft }}
                     style={styles.itineraryRow}
                   >
@@ -1045,7 +1078,7 @@ export function WorkspaceOverview({
                             : "Upcoming"}
                       </Text>
                     </View>
-                    <NativeIcon name="next" size={18} color={theme.colors.textMuted} />
+                    {!preview && <NativeIcon name="next" size={18} color={theme.colors.textMuted} />}
                   </Pressable>
                 ))}
               </View>

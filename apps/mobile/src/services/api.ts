@@ -284,7 +284,9 @@ export class FieldTrackMobileApiClient {
     const response = await fetch(
       `${this.config.baseUrl}/api/orgs/${this.config.orgId}/trips?${query}`,
       { method: "GET", headers: this.getAuthHeaders() }
-    );
+    ).catch(() => {
+      throw new MobileConnectionError();
+    });
     const body = await response.json();
     if (!response.ok) {
       throw new MobileRequestError(
