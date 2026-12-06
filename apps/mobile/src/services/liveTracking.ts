@@ -144,6 +144,22 @@ export class LiveTrackingManager {
     return { ...currentLiveState };
   }
 
+  /** Recover only an already registered OS task; never silently start a new one. */
+  static async restoreTracking(): Promise<void> {
+    const scope = await loadTrackingScope().catch(() => null);
+    const saved = await MobileAuthService.getSavedSession();
+    if (!scope || !matchesSession(scope, saved) ||
+        !(await ConsentManager.isGeofencingAuthorized()) ||
+        !(await Location.hasStartedLocationUpdatesAsync(FIELDTRACK_LIVE_TRACKING_TASK).catch(() => false))) {
+      await this.stopTracking();
+      return;
+    }
+    trackingScope = scope;
+    currentLiveState = { ...currentLiveState, isTracking: true, activeTripId: scope.tripId,
+      sessionId: scope.sessionId, syncStatus: "pending" };
+    notifyListeners();
+  }
+
   /**
    * Starts live location tracking for an authorized work trip.
    */
