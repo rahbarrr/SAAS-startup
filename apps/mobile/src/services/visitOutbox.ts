@@ -188,12 +188,10 @@ export async function pauseVisitSync(scope: string) {
 }
 
 export function visitRetryDelay(error: unknown, attempts: number): number | null {
-  if (attempts >= 5 && !(error instanceof MobileConnectionError)) return null;
-  if (
-    error instanceof MobileRequestError &&
-    error.status < 500 &&
-    ![401, 408, 429].includes(error.status)
-  )
+  const status = error instanceof MobileRequestError ? error.status : undefined;
+  // Reconnection can race a session refresh after the transport retry budget is spent.
+  if (attempts >= 5 && status !== 401 && !(error instanceof MobileConnectionError)) return null;
+  if (status !== undefined && status < 500 && ![401, 408, 429].includes(status))
     return null;
   return Math.min(2_000 * 2 ** Math.min(attempts - 1, 5), 60_000);
 }

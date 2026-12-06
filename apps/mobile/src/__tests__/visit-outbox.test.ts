@@ -30,6 +30,41 @@ describe("visit outbox", () => {
     expect(visitRetryDelay(new MobileConnectionError(), 5)).toBe(32_000);
     expect(visitRetryDelay(new MobileConnectionError(), 60)).toBe(60_000);
     expect(visitRetryDelay(new MobileRequestError("required answer", 400), 1)).toBeNull();
+    expect(visitRetryDelay(new MobileRequestError("access removed", 403), 6)).toBeNull();
+  });
+
+  it("keeps checkout queued when the first request after a long outage has an expired token", async () => {
+    const config = { baseUrl: "https://fieldtrack.example", orgId: "org" };
+    const stale = new FieldTrackMobileApiClient({ ...config, authToken: "stale" });
+    const fresh = new FieldTrackMobileApiClient({ ...config, authToken: "fresh" });
+    vi.spyOn(stale, "manualCheckOut").mockRejectedValue(new MobileRequestError("expired", 401));
+    const checkout = vi.spyOn(fresh, "manualCheckOut").mockResolvedValue(undefined);
+    const row = {
+      id: "out",
+      trip_id: "trip",
+      payload: JSON.stringify({
+        kind: "check-out",
+        params: { visitId: "visit", idempotencyKey: "checkout:visit" },
+      }),
+      attempts: 5,
+      next_attempt: 0,
+      failure: null,
+    };
+    db.getAllAsync.mockResolvedValueOnce([row]);
+
+    await syncVisitOperations("refresh-test", stale);
+
+    expect(db.runAsync).toHaveBeenCalledWith(
+      expect.stringContaining("UPDATE visit_outbox"), 6, expect.any(Number), null, "refresh-test", "out"
+    );
+    db.getAllAsync.mockResolvedValueOnce([{ ...row, attempts: 6 }]);
+    await syncVisitOperations("refresh-test", fresh);
+    expect(checkout).toHaveBeenCalledExactlyOnceWith({
+      visitId: "visit", idempotencyKey: "checkout:visit",
+    });
+    expect(db.runAsync).toHaveBeenCalledWith(
+      expect.stringContaining("DELETE FROM visit_outbox"), "refresh-test", "out"
+    );
   });
 
   it("automatically retries a stored connection failure from an older build", async () => {
