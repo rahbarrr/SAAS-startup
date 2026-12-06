@@ -1,5 +1,6 @@
 import { registerRootComponent } from "expo";
 import "./src/services/geofencing";
+import "./src/services/liveTracking";
 import { App } from "./src/App";
 
 // Register the root application component for native Android/iOS builds.
