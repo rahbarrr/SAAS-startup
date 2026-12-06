@@ -45,6 +45,10 @@ export function getDatabase() {
         scope TEXT NOT NULL, visit_id TEXT NOT NULL, notes TEXT NOT NULL,
         PRIMARY KEY (scope, visit_id)
       );
+      CREATE TABLE IF NOT EXISTS location_outbox (
+        scope TEXT NOT NULL, id TEXT NOT NULL, captured_at INTEGER NOT NULL,
+        payload TEXT NOT NULL, PRIMARY KEY (scope, id)
+      );
       CREATE TABLE IF NOT EXISTS trip_snapshots (
         scope TEXT NOT NULL, trip_id TEXT NOT NULL, trip TEXT NOT NULL,
         PRIMARY KEY (scope, trip_id)
@@ -113,7 +117,7 @@ export async function clearVisitDrafts() {
   await (
     await getDatabase()
   ).execAsync(
-    "DELETE FROM workspace_read_cache; DELETE FROM visit_history_cache; DELETE FROM store_directory_cache; DELETE FROM trip_form_drafts; DELETE FROM visit_ids; DELETE FROM checklist_drafts; DELETE FROM visit_note_drafts; DELETE FROM active_visit_snapshots; DELETE FROM visit_checklist_snapshots; DELETE FROM trip_snapshots; DELETE FROM visit_outbox;"
+    "DELETE FROM workspace_read_cache; DELETE FROM visit_history_cache; DELETE FROM store_directory_cache; DELETE FROM trip_form_drafts; DELETE FROM visit_ids; DELETE FROM checklist_drafts; DELETE FROM visit_note_drafts; DELETE FROM active_visit_snapshots; DELETE FROM visit_checklist_snapshots; DELETE FROM trip_snapshots; DELETE FROM visit_outbox; DELETE FROM location_outbox;"
   );
 }
 
