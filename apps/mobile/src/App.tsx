@@ -111,7 +111,7 @@ function WorkspaceApp({
     async function restore() {
       try {
         const [, , stored] = await Promise.all([
-          LiveTrackingManager.stopTracking().catch(() => {}),
+          LiveTrackingManager.restoreTracking().catch(() => {}),
           GeofenceManager.stopGeofencing().catch(() => {}),
           MobileAuthService.getSavedSession(),
         ]);
