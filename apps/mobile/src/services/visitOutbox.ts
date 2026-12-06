@@ -99,6 +99,12 @@ export async function loadQueuedChecklistAnswers(scope: string, tripId: string) 
   });
 }
 
+export function requiredChecklistComplete(
+  items: readonly Pick<MobileChecklistItem, "required" | "completedAt">[] | null
+) {
+  return items !== null && items.every((item) => !item.required || Boolean(item.completedAt));
+}
+
 export function restoreQueuedChecklistAnswers(
   items: MobileChecklistItem[],
   queued: Awaited<ReturnType<typeof loadQueuedChecklistAnswers>>,

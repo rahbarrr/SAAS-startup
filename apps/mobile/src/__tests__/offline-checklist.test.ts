@@ -176,3 +176,15 @@ it("recovers an already-confirmed visit and its server checklist after an offlin
     rmSync(folder, { recursive: true });
   }
 });
+
+it("requires a loaded checklist and saved answers for every required question", async () => {
+  const { requiredChecklistComplete } = await import("../services/visitOutbox");
+  const required = { required: true, completedAt: null };
+  const optional = { required: false, completedAt: null };
+  const answered = { ...required, completedAt: "2026-12-06T09:00:00Z" };
+
+  expect(requiredChecklistComplete(null)).toBe(false);
+  expect(requiredChecklistComplete([answered, required, optional])).toBe(false);
+  expect(requiredChecklistComplete([answered, optional])).toBe(true);
+  expect(requiredChecklistComplete([])).toBe(true);
+});

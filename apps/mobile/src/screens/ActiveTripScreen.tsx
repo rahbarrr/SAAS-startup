@@ -227,6 +227,11 @@ export function ActiveTripScreen({
   const checkoutQueued = pending.some(
     (row) => row.trip_id === trip.id && row.id.startsWith("checkout:")
   );
+  const [readyChecklistVisitId, setReadyChecklistVisitId] = useState<string | null>(null);
+  const updateCheckoutReadiness = useCallback((visitId: string, ready: boolean) => {
+    setReadyChecklistVisitId(ready ? visitId : null);
+  }, []);
+  const checklistReady = activeVisitId !== null && readyChecklistVisitId === activeVisitId;
   const notesReady = !scope || readyNotesVisitId === activeVisitId;
 
   useEffect(() => {
@@ -727,15 +732,11 @@ export function ActiveTripScreen({
   });
   useEffect(() => GeofenceManager.subscribeToArrival((stop) => handleArrival(stop)), []);
 
+  const canEditNotes = notesReady && !savingNotes && !isProcessingManual && !checkoutQueued;
+  const canCheckout = canEditNotes && checklistReady && !failedOperation;
+
   const handleManualCheckOut = async () => {
-    if (
-      !activeVisitId ||
-      !notesReady ||
-      savingNotes ||
-      checkoutQueued ||
-      isProcessingManual
-    )
-      return;
+    if (!activeVisitId || !canCheckout) return;
     setIsProcessingManual(true);
     try {
       const location = await captureCheckoutLocation();
@@ -792,8 +793,6 @@ export function ActiveTripScreen({
     confirmed &&
     acceptedVisit?.verificationStatus === "verified" &&
     acceptedVisit.checkInDeviceTimestamp;
-  const canCheckout =
-    notesReady && !savingNotes && !isProcessingManual && !checkoutQueued;
 
   return (
     <KeyboardAvoidingView
@@ -988,6 +987,11 @@ export function ActiveTripScreen({
                   {confirmed && acceptedVisit?.checkedInAt && !checkoutQueued && (
                     <VisitDuration checkedInAt={acceptedVisit.checkedInAt} />
                   )}
+                  {!checkoutQueued && !checklistReady && (
+                    <Text style={styles.tripMeta} accessibilityLiveRegion="polite">
+                      Complete the required checklist answers before checking out.
+                    </Text>
+                  )}
                   <TouchableOpacity
                     accessibilityRole="button"
                     accessibilityState={{ disabled: !canCheckout }}
@@ -1025,6 +1029,7 @@ export function ActiveTripScreen({
                   visitId={activeVisitId}
                   tripId={trip.id}
                   userId={currentUserId}
+                  onCheckoutReady={updateCheckoutReadiness}
                 />
                 <View style={styles.notesPanel}>
                   <TextInput
@@ -1032,7 +1037,7 @@ export function ActiveTripScreen({
                     placeholder="Visit notes"
                     placeholderTextColor={theme.colors.textMuted}
                     value={notesReady ? visitNotes : ""}
-                    editable={canCheckout}
+                    editable={canEditNotes}
                     onChangeText={(value) => {
                       setVisitNotes(value);
                       setNoteSaveStatus("");
@@ -1045,7 +1050,7 @@ export function ActiveTripScreen({
                     <VisitAction
                       title={savingNotes ? "Saving notes…" : "Save notes on device"}
                       onPress={() => void saveNotes()}
-                      disabled={!canCheckout}
+                      disabled={!canEditNotes}
                     />
                   )}
                   {noteSaveStatus ? (

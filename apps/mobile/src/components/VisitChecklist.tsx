@@ -3,7 +3,7 @@ import {
   loadVisitChecklistSnapshot,
   saveVisitChecklistSnapshot,
 } from "../services/visitDrafts";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ActivityIndicator, StyleSheet, Text, TextInput, View } from "react-native";
 import type {
   FieldTrackMobileApiClient,
@@ -20,6 +20,7 @@ import { VisitEvidence } from "./VisitEvidence";
 import {
   loadQueuedChecklistAnswers,
   restoreQueuedChecklistAnswers,
+  requiredChecklistComplete,
   outboxScope,
   queueVisitOperation,
   syncVisitOperations,
@@ -33,12 +34,14 @@ export function VisitChecklist({
   userId,
   tripId,
   usingCachedTrip = false,
+  onCheckoutReady,
 }: {
   client: FieldTrackMobileApiClient;
   visitId: string;
   userId?: string;
   tripId: string;
   usingCachedTrip?: boolean;
+  onCheckoutReady?: (visitId: string, ready: boolean) => void;
 }) {
   const { styles, theme } = useStyles();
   const [detail, setDetail] = useState<Pick<MobileVisitDetail, "checklistItems"> | null>(
@@ -147,6 +150,11 @@ export function VisitChecklist({
       }),
     [tripId]
   );
+
+  const checkoutReady = !saving && requiredChecklistComplete(detail?.checklistItems ?? null);
+  useLayoutEffect(() => {
+    onCheckoutReady?.(visitId, checkoutReady);
+  }, [checkoutReady, onCheckoutReady, visitId]);
 
   const items = detail?.checklistItems ?? [];
   const item = items[index];
