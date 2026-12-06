@@ -71,9 +71,12 @@ TaskManager.defineTask(FIELDTRACK_LIVE_TRACKING_TASK, async ({ data, error }) =>
   if (!locations || locations.length === 0) return;
 
   const latest = locations[locations.length - 1];
-  if (!latest?.coords || latest.mocked) return;
+  if (!latest?.coords || latest.mocked || !Number.isFinite(latest.timestamp)) return;
 
   const { latitude, longitude, accuracy, speed, heading } = latest.coords;
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude) ||
+      Math.abs(latitude) > 90 || Math.abs(longitude) > 180 ||
+      accuracy === null || !Number.isFinite(accuracy) || accuracy < 0 || accuracy > 200) return;
   const recordedAt = new Date(latest.timestamp).toISOString();
 
   currentLiveState = {
@@ -90,6 +93,9 @@ TaskManager.defineTask(FIELDTRACK_LIVE_TRACKING_TASK, async ({ data, error }) =>
   if (!tripId) return;
 
   try {
+    if ((await loadTrackingScope().catch(() => null))?.sessionId !== scope.sessionId ||
+        !matchesSession(scope, await MobileAuthService.getSavedSession()) ||
+        !(await ConsentManager.isGeofencingAuthorized())) return;
     await enqueueLocationSample(scope, {
       tripId, latitude, longitude, accuracyM: accuracy,
       speedMps: speed !== null && speed >= 0 ? speed : null,
@@ -110,13 +116,16 @@ TaskManager.defineTask(FIELDTRACK_LIVE_TRACKING_TASK, async ({ data, error }) =>
         matchesSession(scope, await MobileAuthService.getSavedSession()) &&
         await ConsentManager.isGeofencingAuthorized();
     });
+    if ((await loadTrackingScope().catch(() => null))?.sessionId !== scope.sessionId) return;
     currentLiveState.syncStatus = pending ? "pending" : "synced";
     notifyListeners();
   } catch (cause) {
     if (cause instanceof MobileRequestError && [403, 404, 409].includes(cause.status)) {
-      await LiveTrackingManager.stopTracking();
+      if ((await loadTrackingScope().catch(() => null))?.sessionId === scope.sessionId)
+        await LiveTrackingManager.stopTracking();
       return;
     }
+    if ((await loadTrackingScope().catch(() => null))?.sessionId !== scope.sessionId) return;
     currentLiveState.syncStatus = "offline";
     notifyListeners();
   }
@@ -153,6 +162,11 @@ export class LiveTrackingManager {
     if (!saved?.activeOrgId || saved.activeTripId !== tripId ||
         saved.baseUrl !== client.getBaseUrl() || saved.activeOrgId !== client.getOrgId()) {
       throw new Error("Tracking requires the currently selected authenticated trip.");
+    }
+
+    const trip = await client.getExecutableTrip(tripId);
+    if (trip.status !== "in_progress" || trip.ownerUserId !== saved.user.id) {
+      throw new Error("GPS tracking is limited to your in-progress trip.");
     }
 
     // Register tracking session on backend
@@ -210,7 +224,7 @@ export class LiveTrackingManager {
         currentLiveState.lastLatitude = current.coords.latitude;
         currentLiveState.lastLongitude = current.coords.longitude;
         currentLiveState.accuracyMeters = current.coords.accuracy;
-        await client.sendLocationEvent({
+        await enqueueLocationSample(scope, {
           tripId,
           latitude: current.coords.latitude,
           longitude: current.coords.longitude,
@@ -220,9 +234,16 @@ export class LiveTrackingManager {
           recordedAt: new Date(current.timestamp).toISOString(),
           source: "mobile_foreground",
         });
+        const pending = await drainLocationSamples(scope, client, async () =>
+          (await loadTrackingScope().catch(() => null))?.sessionId === scope.sessionId &&
+          matchesSession(scope, await MobileAuthService.getSavedSession()) &&
+          await ConsentManager.isGeofencingAuthorized());
+        if ((await loadTrackingScope().catch(() => null))?.sessionId === scope.sessionId)
+          currentLiveState.syncStatus = pending ? "pending" : "synced";
       }
     } catch {
-      // Non-blocking initial fix
+      if ((await loadTrackingScope().catch(() => null))?.sessionId === scope.sessionId)
+        currentLiveState.syncStatus = "offline";
     }
 
     notifyListeners();
