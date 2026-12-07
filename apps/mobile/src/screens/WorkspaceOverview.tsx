@@ -595,7 +595,7 @@ export function WorkspaceOverview({
         maxToRenderPerBatch={6}
         windowSize={7}
         data={visits}
-        refreshing={loading}
+        refreshing={loading && visits.length > 0}
         onRefresh={refresh}
         keyExtractor={(item) => item.id}
         ListHeaderComponent={
@@ -632,7 +632,19 @@ export function WorkspaceOverview({
           ) : undefined
         }
         ListEmptyComponent={
-          !loading && !error ? (
+          loading ? (
+            <View style={styles.section}>
+              <Text accessibilityLiveRegion="polite" style={styles.text}>
+                Loading visit history…
+              </Text>
+              {[0, 1, 2].map((row) => (
+                <View key={row} style={styles.card} accessible={false}>
+                  <View style={styles.historyPlaceholderTitle} />
+                  <View style={styles.historyPlaceholderDetail} />
+                </View>
+              ))}
+            </View>
+          ) : !error ? (
             <Text style={styles.text}>No visits recorded yet.</Text>
           ) : undefined
         }
@@ -1292,6 +1304,12 @@ const useStyles = createThemedStyles((theme) =>
     },
     header: { gap: 4, paddingVertical: 8 },
     section: { gap: 8 },
+    historyPlaceholderTitle: {
+      width: "38%", height: 14, borderRadius: 4, backgroundColor: theme.colors.primarySoft,
+    },
+    historyPlaceholderDetail: {
+      width: "66%", height: 12, borderRadius: 4, backgroundColor: theme.colors.primarySoft,
+    },
     kpiPlaceholder: { flex: 1, minHeight: 45, borderRadius: 8, backgroundColor: theme.colors.primarySoft },
     dispatchFocus: { padding: 16, gap: 8, borderRadius: 12, backgroundColor: theme.colors.obsidianHero, alignItems: "flex-start" },
     dispatchRow: {
