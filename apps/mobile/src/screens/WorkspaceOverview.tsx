@@ -947,7 +947,7 @@ export function WorkspaceOverview({
               <View style={styles.section}>
                 {stopCount > 0 ? (
                   <>
-                    <View style={styles.metrics}>
+                    <View style={[styles.metrics, compactNumbers && styles.metricsList]}>
                       {[
                         [visitedStopCount + "/" + stopCount, "Stops visited"],
                         [
@@ -956,9 +956,9 @@ export function WorkspaceOverview({
                         ],
                         [queued?.count ?? "—", "Pending sync"],
                       ].map(([value, label]) => (
-                        <View style={styles.kpi} key={label}>
+                        <View style={[styles.kpi, compactNumbers && styles.metricRow]} key={label}>
                           <Text style={styles.metricValue}>{value}</Text>
-                          <Text style={styles.text}>{label}</Text>
+                          <Text style={[styles.text, compactNumbers && styles.metricLabel]}>{label}</Text>
                         </View>
                       ))}
                     </View>
