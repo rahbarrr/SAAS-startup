@@ -1,7 +1,6 @@
 import { formatTimestamp } from "../services/formatting";
 import { WorkspaceHeader } from "../components/WorkspaceHeader";
 import { NativeIcon } from "../components/NativeIcon";
-import { showArrivalNotification } from "../services/arrivalNotifications";
 import { hasStoreCoordinates, openStoreDirections } from "../services/directions";
 import { TripMap } from "../components/TripMap";
 import * as Location from "expo-location";
@@ -404,6 +403,7 @@ export function ActiveTripScreen({
         try {
           const res = await GeofenceManager.registerTripGeofences(trip, {
             currentUserId,
+            scope,
           });
           if (mounted) {
             setIsMonitoring(res.registeredCount > 0);
@@ -420,7 +420,7 @@ export function ActiveTripScreen({
     return () => {
       mounted = false;
     };
-  }, [trip, usingCachedTrip, currentUserId]);
+  }, [trip, usingCachedTrip, currentUserId, scope]);
 
   const applyVisit = useEffectEvent((visit: MobileVisitSummary | null) => {
     setAcceptedVisit(visit);
@@ -500,6 +500,7 @@ export function ActiveTripScreen({
       try {
         const res = await GeofenceManager.registerTripGeofences(trip, {
           currentUserId,
+          scope,
         });
         setIsMonitoring(res.registeredCount > 0);
         setMonitoredCount(res.registeredCount);
@@ -717,10 +718,6 @@ export function ActiveTripScreen({
 
   const handleArrival = useEffectEvent((stop: MobileTripStop) => {
     if (activeVisitId || selectedStopForCheckIn) return;
-    if (AppState.currentState !== "active") {
-      if (scope) void showArrivalNotification({ scope, tripId: trip.id }).catch(() => {});
-      return;
-    }
     Alert.alert(
       "Nearby store",
       `You are near ${stop.storeName}. Would you like to check in?`,

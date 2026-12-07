@@ -390,6 +390,7 @@ function WorkspaceApp({
     setSelectedTrip(null);
     setSelectedApiClient(null);
     setTab("Trips");
+    void GeofenceManager.stopGeofencing().catch(() => {});
     void MobileAuthService.updateActiveSelection({ activeTripId: null }).catch(() => {});
     Alert.alert(
       "Trip unavailable",

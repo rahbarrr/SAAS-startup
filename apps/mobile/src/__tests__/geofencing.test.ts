@@ -13,6 +13,15 @@ import {
 } from "../services/geofencing";
 import type { MobileTrip, MobileTripStop } from "../types";
 
+const native = vi.hoisted(() => ({
+  appState: { currentState: "active" },
+  schedule: vi.fn().mockResolvedValue(true),
+  activeVisit: vi.fn().mockResolvedValue(null),
+}));
+vi.mock("react-native", () => ({ AppState: native.appState }));
+vi.mock("../services/arrivalNotifications", () => ({ showArrivalNotification: native.schedule }));
+vi.mock("../services/visitDrafts", () => ({ loadActiveVisitSnapshot: native.activeVisit }));
+
 // Mock expo-location
 vi.mock("expo-location", () => ({
   startGeofencingAsync: vi.fn().mockResolvedValue(undefined),
@@ -54,6 +63,7 @@ vi.mock("expo-secure-store", () => ({
 describe("FieldTrack Mobile Geofencing Manager", () => {
   beforeEach(async () => {
     vi.clearAllMocks();
+    native.appState.currentState = "active";
     store = {
       fieldtrack_geofence_consent_v1: JSON.stringify({
         consented: true,
@@ -286,6 +296,77 @@ describe("FieldTrack Mobile Geofencing Manager", () => {
         currentUserId: "emp-other",
       })
     ).rejects.toThrow(/only the assigned trip owner can register geofences/);
+  });
+
+  it("delivers one notification from a fresh background task for the saved account and trip", async () => {
+    const trip: MobileTrip = {
+      id: "trip-1",
+      orgId: "org-1",
+      title: "Active trip",
+      status: "in_progress",
+      ownerUserId: "emp-1",
+      stops: [
+        {
+          id: "stop-1",
+          storeId: "store-1",
+          storeName: "Store 1",
+          sequenceNumber: 1,
+          latitude: 40.7128,
+          longitude: -74.006,
+          addressLine1: "123 Broadway",
+          city: "New York",
+          status: "planned",
+        },
+      ],
+    };
+    const scope = JSON.stringify(["https://example.test", trip.orgId, trip.ownerUserId]);
+    const session = {
+      baseUrl: "https://example.test",
+      accessToken: "token",
+      user: { id: trip.ownerUserId, email: "employee@example.test" },
+      activeOrgId: trip.orgId,
+      activeTripId: trip.id,
+      organizations: [{
+        organization: { id: trip.orgId, name: "FieldTrack", slug: "fieldtrack", status: "active" },
+        status: "active",
+        role: "field_employee",
+      }],
+      expiresAt: Math.floor(Date.now() / 1000) + 60,
+    } satisfies import("../types").MobileAuthSession;
+    const sessionKey = "fieldtrack_mobile_auth_session_v1";
+    store[sessionKey] = JSON.stringify(session);
+    const { regions: [region] } = await GeofenceManager.registerTripGeofences(trip, {
+      currentUserId: trip.ownerUserId, scope,
+    });
+    const enter = { data: { eventType: Location.GeofencingEventType.Enter, region } };
+    native.appState.currentState = "background";
+    vi.resetModules();
+    const headless = await import("../services/geofencing");
+    expect(headless.GeofenceManager.getActiveTrip()).toBeNull();
+    vi.mocked(Location.getLastKnownPositionAsync).mockResolvedValueOnce(null);
+    await headless.handleGeofenceTaskEvent(enter);
+    expect(native.schedule).not.toHaveBeenCalled();
+    native.activeVisit.mockResolvedValueOnce({ id: "in-progress-visit" });
+    await headless.handleGeofenceTaskEvent(enter);
+    expect(native.schedule).not.toHaveBeenCalled();
+    await Promise.all([headless.handleGeofenceTaskEvent(enter), headless.handleGeofenceTaskEvent(enter)]);
+    expect(native.schedule).toHaveBeenCalledTimes(1);
+    expect(native.schedule).toHaveBeenCalledWith(expect.objectContaining({ scope, tripId: trip.id }));
+    await headless.handleGeofenceTaskEvent({
+      data: { eventType: Location.GeofencingEventType.Exit, region },
+    });
+    const { MobileAuthService } = await import("../services/auth");
+    await MobileAuthService.saveSession({ ...session, activeOrgId: "other-org" });
+    await headless.handleGeofenceTaskEvent(enter);
+    expect(native.schedule).toHaveBeenCalledTimes(1);
+    await MobileAuthService.clearSession();
+    await headless.handleGeofenceTaskEvent(enter);
+    expect(native.schedule).toHaveBeenCalledTimes(1);
+    await MobileAuthService.saveSession(session);
+    await headless.GeofenceManager.stopGeofencing();
+    await headless.handleGeofenceTaskEvent(enter);
+    expect(native.schedule).toHaveBeenCalledTimes(1);
+    expect(await EventQueueManager.getQueue()).toEqual([]);
   });
 
   it("prompts once per arrival using a real fix and creates no automatic visit event", async () => {

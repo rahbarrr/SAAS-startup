@@ -35,13 +35,14 @@ export function matchesArrivalReminder(
 }
 
 export async function showArrivalNotification(target: ArrivalReminderTarget) {
-  if (!(await arrivalsEnabled())) return;
+  if (!(await arrivalsEnabled())) return false;
   await Notifications.scheduleNotificationAsync({
     content: {
       title: "FieldTrack",
       body: "A planned stop is nearby. Open your trip to check in.",
-      data: { kind: "fieldtrack-arrival", ...target },
+      data: { kind: "fieldtrack-arrival", scope: target.scope, tripId: target.tripId },
     },
     trigger: Platform.OS === "android" ? { channelId: "arrivals" } : null,
   });
+  return true;
 }
