@@ -489,16 +489,20 @@ export function WorkspaceOverview({
     displayedRoute?.stops.filter((stop) => stop.status === "visited").length ?? 0;
   const refresh = () => setRevision((value) => value + 1);
 
+  const managementDashboard = tab === "Home" && canManage;
   const heading = (
-    <View style={styles.header}>
-      <WorkspaceHeader
+    <View style={[styles.header, managementDashboard && styles.dashboardHeader]}>
+      {managementDashboard ? (
+        <>
+          <Text style={styles.dashboardContext}>{isAdmin ? "Organization" : "Assigned team"}</Text>
+          <Text accessibilityRole="header" style={styles.dashboardTitle}>
+            {isAdmin ? "Operations overview" : "Team dispatch"}
+          </Text>
+        </>
+      ) : <WorkspaceHeader
         title={
           tab === "Home"
-            ? isAdmin
-              ? "Operations overview"
-              : canManage
-                ? "Team dispatch"
-                : "Field schedule"
+            ? "Field schedule"
             : tab === "Activity"
               ? "Visit history"
               : tab === "Check In"
@@ -516,7 +520,7 @@ export function WorkspaceOverview({
               }).format(new Date())
             : membership?.organization.name
         }
-      />
+      />}
       {preview && (
         <>
           <Text accessibilityLiveRegion="polite" style={styles.text}>
@@ -1116,9 +1120,9 @@ export function WorkspaceOverview({
                         ["To review", metrics.tripsAwaitingApproval],
                       ]
                   ).map(([label, value]) => (
-                    <View key={label} style={styles.kpi}>
+                    <View key={label} style={[styles.kpi, compactNumbers && styles.metricRow]}>
                       <Text style={styles.metricValue}>{value}</Text>
-                      <Text style={styles.text}>{label}</Text>
+                      <Text style={[styles.dashboardSupporting, compactNumbers && styles.metricLabel]}>{label}</Text>
                     </View>
                   ))}
                 </View>
@@ -1135,26 +1139,36 @@ export function WorkspaceOverview({
                   <Text style={styles.focusTitle}>
                     {metrics.exceptionPreview?.storeName ?? (metrics.exceptionsRequiringAttention + (metrics.exceptionsRequiringAttention === 1 ? " visit exception" : " visit exceptions"))}
                   </Text>
-                  {metrics.exceptionPreview && <Text style={styles.focusLabel}>{metrics.exceptionPreview.reason}</Text>}
-                  <Action text="Review assignments" onPress={metrics.exceptionPreview
-                    ? () => onNotificationTrip(metrics.exceptionPreview!.tripId)
-                    : onTrips} />
+                  {metrics.exceptionPreview && <Text style={styles.focusText}>{metrics.exceptionPreview.reason}</Text>}
+                  <Pressable
+                    accessibilityRole="button"
+                    style={styles.dispatchAction}
+                    android_ripple={{ color: theme.colors.borderSubtle }}
+                    onPress={() => {
+                      if (metrics.exceptionPreview) onNotificationTrip(metrics.exceptionPreview.tripId);
+                      else onTrips();
+                    }}
+                  >
+                    <Text style={styles.dispatchActionLabel}>Review assignments</Text>
+                  </Pressable>
                 </View>
               )}
               {isAdmin && metrics?.dailyCompletions && <DailyVisitChart days={metrics.dailyCompletions} />}
-              <Text accessibilityRole="header" style={styles.title}>{isAdmin ? "Workspace activity" : "Decision queue"}</Text>
+              {!isAdmin && <Text accessibilityRole="header" style={styles.title}>Decision queue</Text>}
               {(isAdmin ? [
-                { icon: "overview", label: "Territory performance", detail: "Compare weekly visit totals", open: onReports },
-                { icon: "profile", label: "Team directory", detail: "Review organization coverage", open: onTeam },
+                { icon: "calendar", label: "Territory performance", detail: "Compare weekly visit totals", open: onReports },
+                { icon: "team", label: "Team directory", detail: "Review organization coverage", open: onTeam },
               ] as const : [
-                { icon: "visits", label: "Review approvals", detail: "Requests awaiting a decision", open: onApprovals },
-                { icon: "profile", label: "Team coverage", detail: "View team members and assignments", open: onTeam },
+                { icon: "approvals", label: "Review approvals", detail: "Requests awaiting a decision", open: onApprovals },
+                { icon: "team", label: "Team coverage", detail: "View team assignments", open: onTeam },
               ] as const).map((row) => (
                 <Pressable key={row.label} accessibilityRole="button" style={styles.dispatchRow} onPress={row.open}>
-                  <NativeIcon name={row.icon} color={theme.colors.link} />
+                  <View style={styles.stopMarker}>
+                    <NativeIcon name={row.icon} size={18} color={theme.colors.link} />
+                  </View>
                   <View style={styles.stopDescription}>
                     <Text style={styles.storeName}>{row.label}</Text>
-                    <Text style={styles.text}>{row.detail}</Text>
+                    <Text style={styles.dashboardSupporting}>{row.detail}</Text>
                   </View>
                   <NativeIcon name="next" color={theme.colors.link} />
                 </Pressable>
@@ -1303,6 +1317,10 @@ const useStyles = createThemedStyles((theme) =>
       alignSelf: "center",
     },
     header: { gap: 4, paddingVertical: 8 },
+    dashboardHeader: { paddingVertical: 0 },
+    dashboardContext: { color: theme.colors.link, fontWeight: "700", fontSize: 11 },
+    dashboardTitle: { color: theme.colors.textPrimary, fontWeight: "700", fontSize: theme.type.screen },
+    dashboardSupporting: { color: theme.colors.textSecondary, fontSize: theme.type.supporting },
     section: { gap: 8 },
     historyPlaceholderTitle: {
       width: "38%", height: 14, borderRadius: 4, backgroundColor: theme.colors.primarySoft,
@@ -1312,6 +1330,11 @@ const useStyles = createThemedStyles((theme) =>
     },
     kpiPlaceholder: { flex: 1, minHeight: 45, borderRadius: 8, backgroundColor: theme.colors.primarySoft },
     dispatchFocus: { padding: 16, gap: 8, borderRadius: 12, backgroundColor: theme.colors.obsidianHero, alignItems: "flex-start" },
+    dispatchAction: {
+      minHeight: theme.control.target, justifyContent: "center", paddingHorizontal: 16,
+      paddingVertical: 8, borderRadius: theme.radii.input, backgroundColor: "#D7EEF3", overflow: "hidden",
+    },
+    dispatchActionLabel: { color: "#042933", fontWeight: "700", fontSize: theme.type.supporting },
     dispatchRow: {
       minHeight: 54, flexDirection: "row", alignItems: "center", gap: 12,
       borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: theme.colors.borderSubtle,

@@ -22,8 +22,8 @@ export type WorkspaceTab =
 type Destination = { screen: WorkspaceTab; label: string; icon: NativeIconName };
 const trips: Destination = { screen: "Trips", label: "Trips", icon: "trips" };
 const visits: Destination = { screen: "Check In", label: "Visits", icon: "visits" };
-const team: Destination = { screen: "Team", label: "Team", icon: "profile" };
-const overview: Destination = { screen: "Home", label: "Overview", icon: "overview" };
+const team: Destination = { screen: "Team", label: "Team", icon: "team" };
+const overview: Destination = { screen: "Home", label: "Overview", icon: "calendar" };
 const workspaceDestinations: Record<MobileOrganizationMembership["role"], readonly Destination[]> = {
   field_employee: [
             { screen: "Home", label: "Today", icon: "home" },
@@ -33,13 +33,13 @@ const workspaceDestinations: Record<MobileOrganizationMembership["role"], readon
           ],
   manager: [
             overview,
-            { screen: "Approvals", label: "Approvals", icon: "check" },
+            { screen: "Approvals", label: "Approvals", icon: "approvals" },
             trips,
             team,
           ],
   admin: [
           overview,
-          { screen: "Reports", label: "Reports", icon: "overview" },
+          { screen: "Reports", label: "Reports", icon: "reports" },
           team,
           { screen: "Profile", label: "Settings", icon: "settings" },
         ],

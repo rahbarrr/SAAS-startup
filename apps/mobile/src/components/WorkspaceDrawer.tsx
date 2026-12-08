@@ -37,7 +37,7 @@ export function WorkspaceDrawer({
       {
         name: "Fieldwork",
         entries: [
-          ["Home", role === "field_employee" ? "Today" : "Overview", "overview"],
+          ["Home", role === "field_employee" ? "Today" : "Overview", role === "field_employee" ? "home" : "calendar"],
           ["Trips", "Trips", "trips"],
           ["Check In", "Visits", "visits"],
           ["Activity", "Visit history", "history"],
@@ -47,9 +47,9 @@ export function WorkspaceDrawer({
       {
         name: "Workspace",
         entries: [
-          ["Approvals", "Approvals", "check"],
-          ["Team", "Team", "profile"],
-          ["Reports", role === "field_employee" ? "My reports" : "Reports", "overview"],
+          ["Approvals", "Approvals", "approvals"],
+          ["Team", "Team", "team"],
+          ["Reports", role === "field_employee" ? "My reports" : "Reports", "reports"],
           ["Audit", "Audit log", "history"],
           ["Notifications", "Notifications", "bell"],
           ["Sync", "Synchronization", "history"],
