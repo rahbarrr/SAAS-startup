@@ -1,5 +1,5 @@
 import { memo } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { NativeIcon, type NativeIconName } from "./NativeIcon";
 import { createThemedStyles } from "../theme";
 import type { MobileOrganizationMembership } from "../types";
@@ -57,6 +57,8 @@ export const WorkspaceTabs = memo(function WorkspaceTabs({
   onSelect: (tab: WorkspaceTab) => void;
 }) {
   const { styles, theme } = useStyles();
+  const { width, fontScale } = useWindowDimensions();
+  const compactLabels = !rail && width / fontScale < 245;
 
   const destinations = workspaceDestinations[role ?? "field_employee"];
 
@@ -65,6 +67,9 @@ export const WorkspaceTabs = memo(function WorkspaceTabs({
       {destinations.map(({ screen, label, icon }) => {
         const active =
           screen === selected || (screen === "Activity" && selected === "Check In");
+        const visibleLabel = compactLabels && label === "Approvals"
+          ? "Review"
+          : compactLabels && label === "Overview" ? "Home" : label;
         return (
           <Pressable
             key={screen}
@@ -85,7 +90,7 @@ export const WorkspaceTabs = memo(function WorkspaceTabs({
                 size={20}
               />
             </View>
-            {<Text style={[styles.label, active && styles.selectedLabel]}>{label}</Text>}
+            <Text style={[styles.label, active && styles.selectedLabel]}>{visibleLabel}</Text>
           </Pressable>
         );
       })}

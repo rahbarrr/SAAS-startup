@@ -1120,7 +1120,7 @@ export function WorkspaceOverview({
                         ["To review", metrics.tripsAwaitingApproval],
                       ]
                   ).map(([label, value]) => (
-                    <View key={label} style={[styles.kpi, compactNumbers && styles.metricRow]}>
+                    <View key={label} style={[styles.kpi, compactNumbers && styles.dashboardMetricRow]}>
                       <Text style={styles.metricValue}>{value}</Text>
                       <Text style={[styles.dashboardSupporting, compactNumbers && styles.metricLabel]}>{label}</Text>
                     </View>
@@ -1406,7 +1406,14 @@ const useStyles = createThemedStyles((theme) =>
       fontWeight: "700",
     },
     metrics: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-    metricsList: { flexDirection: "column" },
+    metricsList: { flexDirection: "column", flexWrap: "nowrap" },
+    dashboardMetricRow: {
+      flexGrow: 0,
+      flexBasis: "auto",
+      flexDirection: "row",
+      alignItems: "center",
+      gap: theme.space.md,
+    },
     metricRow: {
       flexBasis: "auto",
       flexDirection: "row",
