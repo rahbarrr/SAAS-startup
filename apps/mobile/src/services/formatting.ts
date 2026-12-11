@@ -13,6 +13,11 @@ const timestamps = new Intl.DateTimeFormat(undefined, {
   timeZoneName: "short",
 });
 const statuses: Record<MobileTripLifecycleStatus, string> = {
+  assigned: "Assigned",
+  submitted_for_review: "Submitted for review",
+  corrections_requested: "Corrections requested",
+  cancelled: "Cancelled",
+  closed: "Closed",
   draft: "Draft",
   submitted: "Pending review",
   approved: "Approved",

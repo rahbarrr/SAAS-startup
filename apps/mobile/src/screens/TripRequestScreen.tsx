@@ -1,8 +1,12 @@
+import * as Location from "expo-location";
+import { LiveTrackingManager } from "../services/liveTracking";
+import type { MobileTripSummary } from "../types";
 import { NativeIcon } from "../components/NativeIcon";
 import { WorkspaceHeader } from "../components/WorkspaceHeader";
 import { formatTripDates } from "../services/formatting";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
+  AppState,
   BackHandler,
   KeyboardAvoidingView,
   Linking,
@@ -48,6 +52,8 @@ export function TripRequestScreen({
   tripId,
   userId,
   canReview,
+  manager = false,
+  onExecute,
 }: {
   cacheScope: DirectoryScope | null;
   client: FieldTrackMobileApiClient;
@@ -55,6 +61,8 @@ export function TripRequestScreen({
   tripId?: string;
   userId: string;
   canReview: boolean;
+  manager?: boolean;
+  onExecute?: (trip: MobileTripSummary) => void;
 }) {
   const { styles, theme } = useStyles();
   const saving = useRef(false);
@@ -188,10 +196,15 @@ export function TripRequestScreen({
     setError(null);
     try {
       await action();
-      if (tripId && cacheScope) await clearSavedTripReview(cacheScope, tripId).catch(() => {});
+      if (tripId && cacheScope)
+        await clearSavedTripReview(cacheScope, tripId).catch(() => {});
       if (close) onClose();
     } catch (cause) {
-      if (tripId && cause instanceof MobileRequestError && [401, 403, 404].includes(cause.status)) {
+      if (
+        tripId &&
+        cause instanceof MobileRequestError &&
+        [401, 403, 404].includes(cause.status)
+      ) {
         if (cacheScope) await clearSavedTripReview(cacheScope, tripId).catch(() => {});
         setDetail(null);
         setEditing(false);
@@ -205,17 +218,98 @@ export function TripRequestScreen({
     }
   }
 
+  const [employeeId, setEmployeeId] = useState("");
+  const [employees, setEmployees] = useState<
+    Array<{ userId: string; fullName?: string | null }>
+  >([]);
+  const [teamError, setTeamError] = useState<string | null>(null);
+  const [teamLoading, setTeamLoading] = useState(manager && !tripId);
+  const [teamAttempt, setTeamAttempt] = useState(0);
+  const [sharedPoint, setSharedPoint] = useState<string | null>(null);
+  useEffect(() => {
+    if (!manager || tripId) return;
+    const controller = new AbortController();
+    setTeamError(null);
+    setTeamLoading(true);
+    async function load() {
+      const members = [];
+      let cursor: string | undefined;
+      do {
+        const page = await client.listTeamPage(cursor, controller.signal, {
+          role: "field_employee",
+          status: "active",
+        });
+        members.push(...page.items.filter((item) => item.managerUserId === userId));
+        cursor = page.nextCursor ?? undefined;
+      } while (cursor && !controller.signal.aborted);
+      if (!controller.signal.aborted) setEmployees(members);
+    }
+    void load()
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted)
+          setTeamError(
+            error instanceof Error ? error.message : "Could not load the team."
+          );
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setTeamLoading(false);
+      });
+    return () => controller.abort();
+  }, [client, manager, tripId, userId, teamAttempt]);
+  useEffect(() => {
+    if (!sharedPoint) return;
+    const timer = setTimeout(() => setSharedPoint(null), 15000);
+    return () => clearTimeout(timer);
+  }, [sharedPoint]);
+
   const fieldErrors = validateTripFields(fields);
   const trip = detail?.trip;
+  const managed = Boolean(trip?.managerAssigned || trip?.status === "assigned");
+  const assignedEdit = Boolean(manager && trip?.status === "assigned");
+  useEffect(() => {
+    if (!managed || !trip || trip.status !== "in_progress" || trip.ownerUserId !== userId)
+      return;
+    const activeTripId = trip.id;
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state !== "active") return;
+      void Location.getForegroundPermissionsAsync()
+        .then(async (permission) => {
+          if (permission.granted) return;
+          await LiveTrackingManager.stopTracking(client, "Device permission withdrawn");
+          await client.stopTrackingSession({
+            tripId: activeTripId,
+            reason: "Device permission withdrawn",
+          });
+        })
+        .catch(() => undefined);
+    });
+    return () => subscription.remove();
+  }, [client, managed, trip, userId]);
   const canEdit =
-    trip?.ownerUserId === userId &&
-    (trip.status === "draft" || trip.status === "changes_requested");
-  const reviewing = canReview && trip?.ownerUserId !== userId && trip?.status === "submitted";
+    assignedEdit ||
+    (trip?.ownerUserId === userId &&
+      (trip.status === "draft" || trip.status === "changes_requested"));
+  const reviewing =
+    canReview && trip?.ownerUserId !== userId && trip?.status === "submitted";
   const plannerPath = trip ? "/trips/" + encodeURIComponent(trip.id) : "/trips/new";
 
   function openPlanner() {
-    void Linking.openURL(new URL(plannerPath, client.getBaseUrl()).toString())
-      .catch(() => setError("Could not open the trip planner in your browser."));
+    void Linking.openURL(new URL(plannerPath, client.getBaseUrl()).toString()).catch(() =>
+      setError("Could not open the trip planner in your browser.")
+    );
+  }
+
+  async function changeLifecycle(action: string) {
+    if (!trip?.updatedAt)
+      throw new Error("Refresh this trip while online before changing it.");
+    await client.runAssignedTripAction(trip.id, {
+      action,
+      expectedUpdatedAt: trip.updatedAt,
+      note: note.trim() || undefined,
+    });
+    if (action === "submit") await LiveTrackingManager.stopTracking(client);
+    setDetail(await client.getTripReview(trip.id));
+    setNote("");
   }
 
   function editTrip(current: RawTripDetailResponse) {
@@ -226,9 +320,11 @@ export function TripRequestScreen({
         .sort((a, b) => a.sequenceNumber - b.sequenceNumber)
         .map((stop) => stop.storeId)
     );
-    setSelectedStoreNames(Object.fromEntries(
-      (current.executionStores ?? []).map((store) => [store.id, store.name])
-    ));
+    setSelectedStoreNames(
+      Object.fromEntries(
+        (current.executionStores ?? []).map((store) => [store.id, store.name])
+      )
+    );
     setEditing(true);
   }
   useEffect(() => {
@@ -275,259 +371,536 @@ export function TripRequestScreen({
             }}
           />
         )}
-        ListHeaderComponent={pickingStops ? (
-          <View style={styles.group}>
-                  <WorkspaceHeader title="Select stops" context={stops.length + " selected"} onBack={() => setPickingStops(false)} backLabel="Back to trip form" />
-                  <TextInput
-                    accessibilityLabel="Search stores"
-                    placeholder="Store name, city or region"
-                    placeholderTextColor={theme.colors.textMuted}
-                    style={styles.input}
-                    value={storeSearch}
-                    onChangeText={setStoreSearch}
-                    maxLength={120}
-                    autoCorrect={false}
-                    returnKeyType="search"
-                  />
-                  {stops.map((id, index) => {
-                    const name =
-                      selectedStoreNames[id] ??
-                      stores.find((store) => store.id === id)?.name;
-                    return (
-                      <VisitAction
-                        key={id}
-                        title={`Remove stop ${index + 1}${name ? ` · ${name}` : ""}`}
-                        disabled={busy}
-                        onPress={() => {
-                          setStops((current) => current.filter((stop) => stop !== id));
-                          setSelectedStoreNames(
-                            ({ [id]: _removed, ...remaining }) => remaining
-                          );
-                        }}
-                      />
-                    );
-                  })}
-                  {storeSearch.trim() === search &&
-                    !loadingStores &&
-                    !storeError &&
-                    stores.length === 0 && (
-                      <Text style={styles.label}>
-                        {search ? "No matching stores." : "No stores available."}
-                      </Text>
-                    )}
-          </View>
-        ) : (
-          <View style={styles.group}>
-            <WorkspaceHeader
-              title={trip?.title ?? (tripId ? "Trip details" : "New trip request")}
-              onBack={backDisabled ? undefined : goBack}
-              backLabel={reviewing ? "Back to approvals" : "Back to trips"}
-            />
-            {error && (
-              <Text accessibilityRole="alert" style={styles.error}>
-                {error}
-              </Text>
-            )}
-            {savedReview && (
-              <Text accessibilityLiveRegion="polite" style={styles.meta}>
-                Showing the last saved trip. Reconnect to make changes.
-              </Text>
-            )}
-            {tripId && (savedReview || (error && !detail)) && (
-              <VisitAction
-                title="Retry loading trip"
-                disabled={busy}
-                onPress={() => setDetailAttempt((value) => value + 1)}
+        ListHeaderComponent={
+          pickingStops ? (
+            <View style={styles.group}>
+              <WorkspaceHeader
+                title="Select stops"
+                context={stops.length + " selected"}
+                onBack={() => setPickingStops(false)}
+                backLabel="Back to trip form"
               />
-            )}
-            {busy && tripId && !detail ? (
-              <View accessible accessibilityLabel="Loading trip" style={styles.tripSummary}>
-                <View style={styles.skeletonStatus} />
-                <View style={styles.skeletonDetails} />
-                {[1, 2].map((index) => (
-                  <View key={index} style={styles.stopRow}>
-                    <View style={styles.stopIcon} />
-                    <View style={styles.skeletonStop} />
-                  </View>
-                ))}
-              </View>
-            ) : busy ? (
-              <Text accessibilityLiveRegion="polite" style={styles.meta}>Working…</Text>
-            ) : null}
-            {trip && detail && !editing ? (
-              <>
-                <View style={styles.tripSummary}>
-                  <View style={styles.inline}>
-                    <NativeIcon name="history" color={theme.colors.primary} size={16} />
-                    <Text style={styles.status}>
-                      {trip.status === "submitted" ? "Pending review" : trip.status.replaceAll("_", " ")}
-                    </Text>
-                  </View>
-                  <Text style={styles.meta}>
-                    {[formatTripDates(trip.startDate, trip.endDate), trip.destinationCity]
-                      .filter(Boolean).join(" · ")}
-                  </Text>
-                  <Text style={styles.body}>{trip.purpose}</Text>
-                  {trip.decisionNote ? <Text style={styles.body}>{trip.decisionNote}</Text> : null}
-                </View>
-                <View>
-                  <Text accessibilityRole="header" style={styles.sectionTitle}>
-                    {reviewing ? "Requested stops" : "Itinerary"}
-                  </Text>
-                  {detail.stops.map((stop) => {
-                    const store = detail.executionStores?.find((item) => item.id === stop.storeId);
-                    const location = [store?.addressLine1, store?.city].filter(Boolean).join(" · ");
-                    return (
-                      <View key={stop.id} style={styles.stopRow}>
-                        <View style={styles.stopIcon}>
-                          <NativeIcon name="store" color={theme.colors.primary} size={18} />
-                        </View>
-                        <View style={styles.stopInfo}>
-                          <Text style={styles.bodyStrong}>
-                            {store?.name ?? selectedStoreNames[stop.storeId] ?? `Stop ${stop.sequenceNumber}`}
-                          </Text>
-                          <Text style={styles.meta}>
-                            {[location, reviewing ? null : stop.status].filter(Boolean).join(" · ") ||
-                              "Location unavailable"}
-                          </Text>
-                        </View>
-                      </View>
-                    );
-                  })}
-                </View>
-                {canEdit && (
+              <TextInput
+                accessibilityLabel="Search stores"
+                placeholder="Store name, city or region"
+                placeholderTextColor={theme.colors.textMuted}
+                style={styles.input}
+                value={storeSearch}
+                onChangeText={setStoreSearch}
+                maxLength={120}
+                autoCorrect={false}
+                returnKeyType="search"
+              />
+              {stops.map((id, index) => {
+                const name =
+                  selectedStoreNames[id] ?? stores.find((store) => store.id === id)?.name;
+                return (
                   <VisitAction
-                    title="Edit itinerary"
-                    disabled={busy || savedReview}
-                    onPress={() => editTrip(detail)}
+                    key={id}
+                    title={`Remove stop ${index + 1}${name ? ` · ${name}` : ""}`}
+                    disabled={busy}
+                    onPress={() => {
+                      setStops((current) => current.filter((stop) => stop !== id));
+                      setSelectedStoreNames(
+                        ({ [id]: _removed, ...remaining }) => remaining
+                      );
+                    }}
                   />
-                )}
-                {trip.ownerUserId === userId &&
-                  (trip.status === "draft" || trip.status === "changes_requested") && (
-                    <VisitAction
-                      disabled={busy || savedReview}
-                      primary
-                      title="Submit for approval"
-                      onPress={() => void run(() => client.submitTrip(trip.id))}
-                    />
-                  )}
-                {reviewing && !savedReview && (
-                  decision ? (
-                    <View style={styles.tripSummary}>
-                      <Text accessibilityRole="header" style={styles.sectionTitle}>
-                        {decisions[decision].action}
-                      </Text>
-                      <TextInput
-                        style={styles.input}
-                        accessibilityLabel="Decision note"
-                        placeholder={decision === "approved" ? "Decision note (optional)" : "Decision reason (required)"}
-                        placeholderTextColor={theme.colors.textMuted}
-                        value={note}
-                        onChangeText={setNote}
-                        editable={!busy}
-                        maxLength={1000}
-                      />
-                      <View style={styles.actions}>
-                        <VisitAction
-                          title={decisions[decision].confirm}
-                          primary
-                          disabled={busy || (decision !== "approved" && note.trim().length < 3)}
-                          onPress={() => void run(() =>
-                            client.decideTrip(trip.id, decision, note, trip.submittedAt)
-                          )}
-                        />
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityState={{ disabled: busy }}
-                          disabled={busy}
-                          style={styles.textAction}
-                          onPress={() => { setDecision(null); setNote(""); }}
-                        >
-                          <Text style={styles.actionText}>Cancel decision</Text>
-                        </Pressable>
-                      </View>
-                    </View>
-                  ) : (
-                    <View style={styles.tripSummary}>
-                      <View style={styles.actions}>
-                        <VisitAction primary title={decisions.approved.action} disabled={busy}
-                          onPress={() => setDecision("approved")} />
-                      </View>
-                      <View style={styles.actions}>
-                        {(["changes_requested", "rejected"] as const).map((choice) => (
-                          <Pressable key={choice} accessibilityRole="button"
-                            accessibilityState={{ disabled: busy }} disabled={busy}
-                            style={styles.textAction} onPress={() => setDecision(choice)}>
-                            <Text style={styles.actionText}>{decisions[choice].action}</Text>
-                          </Pressable>
-                        ))}
-                      </View>
-                    </View>
-                  )
-                )}
-                <View style={styles.actions}>
-                  <Pressable accessibilityRole="button" style={styles.textAction}
-                    onPress={openPlanner}>
-                    <Text style={styles.actionText}>Open map and schedule planner</Text>
-                  </Pressable>
-                  {!!detail.auditEvents?.length && (
-                    <Pressable accessibilityRole="button" accessibilityState={{ expanded: showAudit }}
-                      style={styles.textAction} onPress={() => setShowAudit((value) => !value)}>
-                      <Text style={styles.actionText}>{showAudit ? "Hide trip activity" : "Trip activity"}</Text>
-                    </Pressable>
-                  )}
-                </View>
-                {showAudit && detail.auditEvents?.map((event) => (
-                  <Text key={event.id} style={styles.meta}>
-                    {event.eventType.replaceAll("_", " ")} · {new Date(event.createdAt).toLocaleDateString()} {event.note}
+                );
+              })}
+              {storeSearch.trim() === search &&
+                !loadingStores &&
+                !storeError &&
+                stores.length === 0 && (
+                  <Text style={styles.label}>
+                    {search ? "No matching stores." : "No stores available."}
                   </Text>
-                ))}
-              </>
-            ) : (
-              (!tripId || editing) && (
-                <>
-                  <Pressable accessibilityRole="button" style={styles.textAction} onPress={openPlanner}>
-                    <Text style={styles.actionText}>Open map and schedule planner</Text>
-                  </Pressable>
-                  {(
-                    [
-                      ["title", "Trip title"],
-                      ["purpose", "Purpose"],
-                      ["startDate", "Start date (YYYY-MM-DD)"],
-                      ["endDate", "End date (YYYY-MM-DD)"],
-                    ] as const
-                  ).map(([key, label]) => (
-                    <View key={key}>
-                      <Text style={styles.label}>{label}</Text>
-                      <TextInput
-                        accessibilityLabel={label}
-                        editable={!busy}
-                        autoCapitalize={key.endsWith("Date") ? "none" : "sentences"}
-                        multiline={key === "purpose"}
-                        maxLength={key === "title" ? 160 : key === "purpose" ? 1000 : 10}
-                        value={fields[key]}
-                        style={styles.input}
-                        onChangeText={(value) =>
-                          setFields((current) => ({ ...current, [key]: value }))
-                        }
-                      />
-                      {showFieldErrors && fieldErrors[key] && (
-                        <Text accessibilityRole="alert" style={styles.error}>
-                          {fieldErrors[key]}
-                        </Text>
-                      )}
+                )}
+            </View>
+          ) : (
+            <View style={styles.group}>
+              <WorkspaceHeader
+                title={
+                  trip?.title ??
+                  (tripId ? "Trip details" : manager ? "Assign trip" : "New trip request")
+                }
+                onBack={backDisabled ? undefined : goBack}
+                backLabel={reviewing ? "Back to approvals" : "Back to trips"}
+              />
+              {error && (
+                <Text accessibilityRole="alert" style={styles.error}>
+                  {error}
+                </Text>
+              )}
+              {savedReview && (
+                <Text accessibilityLiveRegion="polite" style={styles.meta}>
+                  Showing the last saved trip. Reconnect to make changes.
+                </Text>
+              )}
+              {tripId && (savedReview || (error && !detail)) && (
+                <VisitAction
+                  title="Retry loading trip"
+                  disabled={busy}
+                  onPress={() => setDetailAttempt((value) => value + 1)}
+                />
+              )}
+              {busy && tripId && !detail ? (
+                <View
+                  accessible
+                  accessibilityLabel="Loading trip"
+                  style={styles.tripSummary}
+                >
+                  <View style={styles.skeletonStatus} />
+                  <View style={styles.skeletonDetails} />
+                  {[1, 2].map((index) => (
+                    <View key={index} style={styles.stopRow}>
+                      <View style={styles.stopIcon} />
+                      <View style={styles.skeletonStop} />
                     </View>
                   ))}
-                  <VisitAction
-                    title={stops.length ? "Select stops · " + stops.length + " selected" : "Select stops"}
-                    onPress={() => setPickingStops(true)}
-                    disabled={busy}
-                  />
+                </View>
+              ) : busy ? (
+                <Text accessibilityLiveRegion="polite" style={styles.meta}>
+                  Working…
+                </Text>
+              ) : null}
+              {trip && detail && !editing ? (
+                <>
+                  <View style={styles.tripSummary}>
+                    <View style={styles.inline}>
+                      <NativeIcon name="history" color={theme.colors.primary} size={16} />
+                      <Text style={styles.status}>
+                        {trip.status === "submitted"
+                          ? "Pending review"
+                          : trip.status.replaceAll("_", " ")}
+                      </Text>
+                    </View>
+                    <Text style={styles.meta}>
+                      {[
+                        formatTripDates(trip.startDate, trip.endDate),
+                        trip.destinationCity,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </Text>
+                    <Text style={styles.body}>{trip.purpose}</Text>
+                    {trip.decisionNote ? (
+                      <Text style={styles.body}>{trip.decisionNote}</Text>
+                    ) : null}
+                  </View>
+                  <View>
+                    <Text accessibilityRole="header" style={styles.sectionTitle}>
+                      {reviewing ? "Requested stops" : "Itinerary"}
+                    </Text>
+                    {detail.stops.map((stop) => {
+                      const store = detail.executionStores?.find(
+                        (item) => item.id === stop.storeId
+                      );
+                      const location = [store?.addressLine1, store?.city]
+                        .filter(Boolean)
+                        .join(" · ");
+                      return (
+                        <View key={stop.id} style={styles.stopRow}>
+                          <View style={styles.stopIcon}>
+                            <NativeIcon
+                              name="store"
+                              color={theme.colors.primary}
+                              size={18}
+                            />
+                          </View>
+                          <View style={styles.stopInfo}>
+                            <Text style={styles.bodyStrong}>
+                              {store?.name ??
+                                selectedStoreNames[stop.storeId] ??
+                                `Stop ${stop.sequenceNumber}`}
+                            </Text>
+                            <Text style={styles.meta}>
+                              {[location, reviewing ? null : stop.status]
+                                .filter(Boolean)
+                                .join(" · ") || "Location unavailable"}
+                            </Text>
+                          </View>
+                        </View>
+                      );
+                    })}
+                  </View>
+                  {managed && !savedReview && (
+                    <View style={styles.tripSummary}>
+                      {trip.ownerUserId === userId && trip.status === "assigned" && (
+                        <VisitAction
+                          title="Start trip"
+                          primary
+                          disabled={busy}
+                          onPress={() => void run(() => changeLifecycle("start"), false)}
+                        />
+                      )}
+                      {trip.ownerUserId === userId && trip.status === "in_progress" && (
+                        <>
+                          <Text style={styles.meta}>
+                            Complete every stop and sync its evidence before submitting.
+                            If submission is blocked, retry after syncing.
+                          </Text>
+                          <TextInput
+                            style={styles.input}
+                            accessibilityLabel="Unverified visit reason"
+                            placeholder="Reason for an unverified visit"
+                            placeholderTextColor={theme.colors.textMuted}
+                            value={note}
+                            onChangeText={setNote}
+                            maxLength={1000}
+                          />
+                          {detail.stops
+                            .filter((stop) => stop.status === "planned")
+                            .map((stop) => (
+                              <VisitAction
+                                key={stop.id}
+                                title={`Record stop ${stop.sequenceNumber} as unverified`}
+                                disabled={busy || note.trim().length < 3}
+                                onPress={() =>
+                                  void run(async () => {
+                                    await client.runAssignedTripAction(trip.id, {
+                                      action: "manual_visit",
+                                      stopId: stop.id,
+                                      note,
+                                    });
+                                    onExecute?.(trip);
+                                  }, false)
+                                }
+                              />
+                            ))}
+                          <VisitAction
+                            title="Open visits"
+                            primary
+                            disabled={busy || !onExecute}
+                            onPress={() => onExecute?.(trip)}
+                          />
+                          <VisitAction
+                            title="Submit completed trip"
+                            disabled={busy}
+                            onPress={() =>
+                              void run(() => changeLifecycle("submit"), false)
+                            }
+                          />
+                          <VisitAction
+                            title="Share current work location"
+                            disabled={busy}
+                            onPress={() =>
+                              void run(async () => {
+                                const permission =
+                                  await Location.requestForegroundPermissionsAsync();
+                                if (!permission.granted)
+                                  throw new Error(
+                                    "Allow device location before sharing a work point."
+                                  );
+                                const { coords } = await Location.getCurrentPositionAsync(
+                                  {}
+                                );
+                                await client.startTrackingSession({ tripId: trip.id });
+                                await client.runAssignedTripAction(trip.id, {
+                                  action: "share_location",
+                                  latitude: coords.latitude,
+                                  longitude: coords.longitude,
+                                });
+                                setSharedPoint("Current work location shared.");
+                              }, false)
+                            }
+                          />
+                          <VisitAction
+                            title="Stop location sharing"
+                            disabled={busy}
+                            onPress={() =>
+                              void run(async () => {
+                                await client.stopTrackingSession({
+                                  tripId: trip.id,
+                                  reason: "Employee stopped sharing",
+                                });
+                                await LiveTrackingManager.stopTracking(client);
+                                setSharedPoint(null);
+                              }, false)
+                            }
+                          />
+                        </>
+                      )}
+                      {manager && trip.status === "in_progress" && (
+                        <VisitAction
+                          title="Show last shared work location"
+                          disabled={busy}
+                          onPress={() =>
+                            void run(async () => {
+                              const point = await client.runAssignedTripAction<{
+                                latitude: number;
+                                longitude: number;
+                                sharedAt: string;
+                              } | null>(trip.id, { action: "read_shared_location" });
+                              setSharedPoint(
+                                point
+                                  ? `${point.latitude.toFixed(5)}, ${point.longitude.toFixed(5)} at ${new Date(point.sharedAt).toLocaleString()}`
+                                  : "No work location is currently shared."
+                              );
+                            }, false)
+                          }
+                        />
+                      )}
+                      {sharedPoint && <Text style={styles.meta}>{sharedPoint}</Text>}
+                      {((manager &&
+                        ["assigned", "in_progress", "submitted_for_review"].includes(
+                          trip.status
+                        )) ||
+                        (trip.ownerUserId === userId &&
+                          trip.status === "corrections_requested")) && (
+                        <TextInput
+                          style={styles.input}
+                          accessibilityLabel="Workflow note"
+                          placeholder="Note or reason"
+                          placeholderTextColor={theme.colors.textMuted}
+                          value={note}
+                          onChangeText={setNote}
+                          maxLength={1000}
+                        />
+                      )}
+                      {manager && ["assigned", "in_progress"].includes(trip.status) && (
+                        <VisitAction
+                          title="Cancel trip"
+                          disabled={busy || note.trim().length < 3}
+                          onPress={() => void run(() => changeLifecycle("cancel"), false)}
+                        />
+                      )}
+                      {manager && trip.status === "in_progress" && (
+                        <VisitAction
+                          title="Send trip update"
+                          disabled={busy || note.trim().length < 3}
+                          onPress={() =>
+                            void run(() => changeLifecycle("update_active"), false)
+                          }
+                        />
+                      )}
+                      {manager && trip.status === "submitted_for_review" && (
+                        <>
+                          <VisitAction
+                            title="Open evidence review in browser"
+                            disabled={busy}
+                            onPress={openPlanner}
+                          />
+                          <VisitAction
+                            title="Request corrections"
+                            disabled={busy || note.trim().length < 3}
+                            onPress={() =>
+                              void run(
+                                () => changeLifecycle("request_corrections"),
+                                false
+                              )
+                            }
+                          />
+                          <VisitAction
+                            title="Verify evidence and close"
+                            disabled={busy}
+                            onPress={() =>
+                              void run(() => changeLifecycle("close"), false)
+                            }
+                          />
+                        </>
+                      )}
+                      {trip.ownerUserId === userId &&
+                        trip.status === "corrections_requested" && (
+                          <>
+                            <VisitAction
+                              title="Open visit evidence in browser"
+                              disabled={busy}
+                              onPress={openPlanner}
+                            />
+                            <VisitAction
+                              title="Resubmit corrected trip"
+                              disabled={busy || note.trim().length < 3}
+                              onPress={() =>
+                                void run(() => changeLifecycle("resubmit"), false)
+                              }
+                            />
+                          </>
+                        )}
+                    </View>
+                  )}
+                  {canEdit && (
+                    <VisitAction
+                      title="Edit itinerary"
+                      disabled={busy || savedReview}
+                      onPress={() => editTrip(detail)}
+                    />
+                  )}
+                  {trip.ownerUserId === userId &&
+                    (trip.status === "draft" || trip.status === "changes_requested") && (
+                      <VisitAction
+                        disabled={busy || savedReview}
+                        primary
+                        title="Submit for approval"
+                        onPress={() => void run(() => client.submitTrip(trip.id))}
+                      />
+                    )}
+                  {reviewing &&
+                    !savedReview &&
+                    (decision ? (
+                      <View style={styles.tripSummary}>
+                        <Text accessibilityRole="header" style={styles.sectionTitle}>
+                          {decisions[decision].action}
+                        </Text>
+                        <TextInput
+                          style={styles.input}
+                          accessibilityLabel="Decision note"
+                          placeholder={
+                            decision === "approved"
+                              ? "Decision note (optional)"
+                              : "Decision reason (required)"
+                          }
+                          placeholderTextColor={theme.colors.textMuted}
+                          value={note}
+                          onChangeText={setNote}
+                          editable={!busy}
+                          maxLength={1000}
+                        />
+                        <View style={styles.actions}>
+                          <VisitAction
+                            title={decisions[decision].confirm}
+                            primary
+                            disabled={
+                              busy || (decision !== "approved" && note.trim().length < 3)
+                            }
+                            onPress={() =>
+                              void run(() =>
+                                client.decideTrip(
+                                  trip.id,
+                                  decision,
+                                  note,
+                                  trip.submittedAt
+                                )
+                              )
+                            }
+                          />
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityState={{ disabled: busy }}
+                            disabled={busy}
+                            style={styles.textAction}
+                            onPress={() => {
+                              setDecision(null);
+                              setNote("");
+                            }}
+                          >
+                            <Text style={styles.actionText}>Cancel decision</Text>
+                          </Pressable>
+                        </View>
+                      </View>
+                    ) : (
+                      <View style={styles.tripSummary}>
+                        <View style={styles.actions}>
+                          <VisitAction
+                            primary
+                            title={decisions.approved.action}
+                            disabled={busy}
+                            onPress={() => setDecision("approved")}
+                          />
+                        </View>
+                        <View style={styles.actions}>
+                          {(["changes_requested", "rejected"] as const).map((choice) => (
+                            <Pressable
+                              key={choice}
+                              accessibilityRole="button"
+                              accessibilityState={{ disabled: busy }}
+                              disabled={busy}
+                              style={styles.textAction}
+                              onPress={() => setDecision(choice)}
+                            >
+                              <Text style={styles.actionText}>
+                                {decisions[choice].action}
+                              </Text>
+                            </Pressable>
+                          ))}
+                        </View>
+                      </View>
+                    ))}
+                  <View style={styles.actions}>
+                    <Pressable
+                      accessibilityRole="button"
+                      style={styles.textAction}
+                      onPress={openPlanner}
+                    >
+                      <Text style={styles.actionText}>Open map and schedule planner</Text>
+                    </Pressable>
+                    {!!detail.auditEvents?.length && (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityState={{ expanded: showAudit }}
+                        style={styles.textAction}
+                        onPress={() => setShowAudit((value) => !value)}
+                      >
+                        <Text style={styles.actionText}>
+                          {showAudit ? "Hide trip activity" : "Trip activity"}
+                        </Text>
+                      </Pressable>
+                    )}
+                  </View>
+                  {showAudit &&
+                    detail.auditEvents?.map((event) => (
+                      <Text key={event.id} style={styles.meta}>
+                        {event.eventType.replaceAll("_", " ")} ·{" "}
+                        {new Date(event.createdAt).toLocaleDateString()} {event.note}
+                      </Text>
+                    ))}
                 </>
-              )
-            )}
-          </View>
-        )}
+              ) : (
+                (!tripId || editing) && (
+                  <>
+                    <Pressable
+                      accessibilityRole="button"
+                      style={styles.textAction}
+                      onPress={openPlanner}
+                    >
+                      <Text style={styles.actionText}>Open map and schedule planner</Text>
+                    </Pressable>
+                    {(
+                      [
+                        ["title", "Trip title"],
+                        ["purpose", "Purpose"],
+                        ["startDate", "Start date (YYYY-MM-DD)"],
+                        ["endDate", "End date (YYYY-MM-DD)"],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <View key={key}>
+                        <Text style={styles.label}>{label}</Text>
+                        <TextInput
+                          accessibilityLabel={label}
+                          editable={!busy}
+                          autoCapitalize={key.endsWith("Date") ? "none" : "sentences"}
+                          multiline={key === "purpose"}
+                          maxLength={
+                            key === "title" ? 160 : key === "purpose" ? 1000 : 10
+                          }
+                          value={fields[key]}
+                          style={styles.input}
+                          onChangeText={(value) =>
+                            setFields((current) => ({ ...current, [key]: value }))
+                          }
+                        />
+                        {showFieldErrors && fieldErrors[key] && (
+                          <Text accessibilityRole="alert" style={styles.error}>
+                            {fieldErrors[key]}
+                          </Text>
+                        )}
+                      </View>
+                    ))}
+                    <VisitAction
+                      title={
+                        stops.length
+                          ? "Select stops · " + stops.length + " selected"
+                          : "Select stops"
+                      }
+                      onPress={() => setPickingStops(true)}
+                      disabled={busy}
+                    />
+                  </>
+                )
+              )}
+            </View>
+          )
+        }
         ListFooterComponent={
           !tripId || editing ? (
             <View style={styles.group}>
@@ -536,10 +909,11 @@ export function TripRequestScreen({
                   {storeError}
                 </Text>
               )}
-              {pickingStops && (loadingStores ||
-              storeSearch.trim() !== search ||
-              storeError ||
-              storeCursor) ? (
+              {pickingStops &&
+              (loadingStores ||
+                storeSearch.trim() !== search ||
+                storeError ||
+                storeCursor) ? (
                 <VisitAction
                   title={
                     loadingStores || storeSearch.trim() !== search
@@ -559,8 +933,40 @@ export function TripRequestScreen({
                   }}
                 />
               ) : null}
-              {pickingStops && <VisitAction title="Done" primary onPress={() => setPickingStops(false)} />}
-              {!pickingStops && !tripId && !detail && (
+              {pickingStops && (
+                <VisitAction
+                  title="Done"
+                  primary
+                  onPress={() => setPickingStops(false)}
+                />
+              )}
+              {!pickingStops && manager && !tripId && !detail && (
+                <View style={styles.group}>
+                  <Text style={styles.label}>Assigned employee</Text>
+                  {teamLoading && <Text style={styles.meta}>Loading team…</Text>}
+                  {teamError && (
+                    <VisitAction
+                      title="Retry loading team"
+                      onPress={() => setTeamAttempt(teamAttempt + 1)}
+                    />
+                  )}
+                  {!teamLoading && !teamError && employees.length === 0 && (
+                    <Text style={styles.meta}>
+                      No active employees are assigned to your team.
+                    </Text>
+                  )}
+                  {employees.map((employee) => (
+                    <VisitAction
+                      key={employee.userId}
+                      title={employee.fullName || employee.userId}
+                      primary={employee.userId === employeeId}
+                      disabled={busy}
+                      onPress={() => setEmployeeId(employee.userId)}
+                    />
+                  ))}
+                </View>
+              )}
+              {!pickingStops && !manager && !tripId && !detail && (
                 <>
                   <VisitAction
                     title="Save unfinished draft on device"
@@ -581,16 +987,27 @@ export function TripRequestScreen({
                   )}
                 </>
               )}
-              {!pickingStops && <VisitAction
-                primary
-                title="Save trip draft"
-                disabled={busy || !fields.title.trim() || stops.length === 0}
-                onPress={() => {
-                  setShowFieldErrors(true);
-                  if (Object.keys(fieldErrors).length) return;
-                  void run(async () => {
-                    const saved = await client.saveTripDraft(
-                      {
+              {!pickingStops && (
+                <VisitAction
+                  primary
+                  title={
+                    manager && !tripId && !detail
+                      ? "Assign trip"
+                      : assignedEdit
+                        ? "Save assigned trip"
+                        : "Save trip draft"
+                  }
+                  disabled={
+                    busy ||
+                    !fields.title.trim() ||
+                    stops.length === 0 ||
+                    (manager && !tripId && !detail && !employeeId)
+                  }
+                  onPress={() => {
+                    setShowFieldErrors(true);
+                    if (Object.keys(fieldErrors).length) return;
+                    void run(async () => {
+                      const plan = {
                         ...fields,
                         ...(trip?.startLocation
                           ? { startLocation: trip.startLocation }
@@ -606,23 +1023,42 @@ export function TripRequestScreen({
                           serviceMinutes: detail?.stops.find((s) => s.storeId === storeId)
                             ?.serviceMinutes,
                         })),
-                      },
-                      trip?.id
-                    );
-                    setDetail(saved);
-                    setEditing(false);
-                    if (!tripId) {
-                      try {
-                        await clearTripFormDraft(draftScope);
-                      } catch {
-                        setError(
-                          "Trip saved to the server. The old device draft could not be cleared."
-                        );
+                        ...(assignedEdit
+                          ? {
+                              travelMode: trip?.travelMode ?? null,
+                              origin: trip?.origin ?? null,
+                            }
+                          : {}),
+                      };
+                      let saved: RawTripDetailResponse;
+                      if (manager && !tripId && !detail) {
+                        const assigned = await client.assignTrip(employeeId, plan);
+                        saved = await client.getTripReview(assigned.id);
+                      } else if (assignedEdit && trip?.updatedAt) {
+                        await client.runAssignedTripAction(trip.id, {
+                          action: "edit",
+                          expectedUpdatedAt: trip.updatedAt,
+                          plan,
+                        });
+                        saved = await client.getTripReview(trip.id);
+                      } else {
+                        saved = await client.saveTripDraft(plan, trip?.id);
                       }
-                    }
-                  }, false);
-                }}
-              />}
+                      setDetail(saved);
+                      setEditing(false);
+                      if (!tripId) {
+                        try {
+                          await clearTripFormDraft(draftScope);
+                        } catch {
+                          setError(
+                            "Trip saved to the server. The old device draft could not be cleared."
+                          );
+                        }
+                      }
+                    }, false);
+                  }}
+                />
+              )}
             </View>
           ) : undefined
         }
@@ -647,27 +1083,53 @@ const useStyles = createThemedStyles((theme) =>
     inline: { flexDirection: "row", alignItems: "center", gap: theme.space.sm },
     status: { color: theme.colors.primary, fontWeight: "600", flexShrink: 1 },
     body: { color: theme.colors.textPrimary, fontSize: theme.type.body },
-    bodyStrong: { color: theme.colors.textPrimary, fontSize: theme.type.body, fontWeight: "600" },
+    bodyStrong: {
+      color: theme.colors.textPrimary,
+      fontSize: theme.type.body,
+      fontWeight: "600",
+    },
     meta: { color: theme.colors.textSecondary, fontSize: theme.type.supporting },
     sectionTitle: {
-      color: theme.colors.textPrimary, fontSize: theme.type.section, fontWeight: "700",
+      color: theme.colors.textPrimary,
+      fontSize: theme.type.section,
+      fontWeight: "700",
     },
     stopRow: {
-      flexDirection: "row", alignItems: "center", minHeight: 52, gap: theme.space.md,
-      paddingVertical: theme.space.sm, borderBottomWidth: StyleSheet.hairlineWidth,
+      flexDirection: "row",
+      alignItems: "center",
+      minHeight: 52,
+      gap: theme.space.md,
+      paddingVertical: theme.space.sm,
+      borderBottomWidth: StyleSheet.hairlineWidth,
       borderBottomColor: theme.colors.borderSubtle,
     },
     stopIcon: {
-      width: 36, height: 36, alignItems: "center", justifyContent: "center",
-      borderRadius: theme.radii.input, backgroundColor: theme.colors.primarySoft,
+      width: 36,
+      height: 36,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: theme.radii.input,
+      backgroundColor: theme.colors.primarySoft,
     },
     stopInfo: { flex: 1, gap: 2 },
     skeletonStatus: { height: 16, width: 96, backgroundColor: theme.colors.primarySoft },
-    skeletonDetails: { height: 36, width: "65%", backgroundColor: theme.colors.primarySoft },
+    skeletonDetails: {
+      height: 36,
+      width: "65%",
+      backgroundColor: theme.colors.primarySoft,
+    },
     skeletonStop: { height: 32, width: "65%", backgroundColor: theme.colors.primarySoft },
     actions: { flexDirection: "row", flexWrap: "wrap", gap: theme.space.sm },
-    textAction: { minHeight: theme.control.target, justifyContent: "center", padding: theme.space.sm },
-    actionText: { color: theme.colors.link, fontSize: theme.type.supporting, fontWeight: "600" },
+    textAction: {
+      minHeight: theme.control.target,
+      justifyContent: "center",
+      padding: theme.space.sm,
+    },
+    actionText: {
+      color: theme.colors.link,
+      fontSize: theme.type.supporting,
+      fontWeight: "600",
+    },
     label: { fontWeight: "600", color: theme.colors.textPrimary },
     input: {
       minHeight: 48,

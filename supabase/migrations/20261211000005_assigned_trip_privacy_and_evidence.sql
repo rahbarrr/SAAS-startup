@@ -117,6 +117,10 @@ grant execute on function public.can_employee_attach_visit_evidence(uuid,uuid) t
 alter policy visit_evidence_insert_editable_visit on public.visit_evidence with check (
   public.can_employee_attach_visit_evidence(organization_id,visit_id) and uploaded_by=auth.uid()
 );
+do $$
+begin
+  if to_regclass('storage.objects') is not null then
+    execute $policy$
 alter policy visit_evidence_storage_insert on storage.objects with check (
   case when bucket_id='visit-evidence'
     and split_part(name,'/',1) ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
@@ -124,6 +128,11 @@ alter policy visit_evidence_storage_insert on storage.objects with check (
   then public.can_employee_attach_visit_evidence(split_part(name,'/',1)::uuid,split_part(name,'/',2)::uuid)
   else false end
 );
+    $policy$;
+  end if;
+end;
+$$;
+
 
 create function public.guard_assigned_trip_evidence()
 returns trigger language plpgsql security definer set search_path=pg_catalog,pg_temp as $$

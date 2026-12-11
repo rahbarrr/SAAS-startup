@@ -4,6 +4,9 @@ import { POST } from "@/app/api/orgs/[orgId]/trips/assign/route";
 import { buildEmployeeDecisionHistory, type Trip } from "../domain";
 
 const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }));
+vi.mock("@/modules/tenancy/authorization", () => ({
+  resolveTenantContext: async () => ({ role: "manager" }),
+}));
 vi.mock("@/lib/auth/session", () => ({
   getAuthenticatedUser: async () => ({ id: "manager" }),
 }));

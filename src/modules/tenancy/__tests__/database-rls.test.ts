@@ -1606,14 +1606,16 @@ describe("PostgreSQL Schema, Migrations, RLS Policies, and Workflow Triggers", (
             plan,
           ])
         )
-      ).rows[0]!.id;
+      ).rows[0]?.id ?? "";
     async function state(tripId: string) {
       return (
-        await db.query<{ status: string; updated_at: string }>(
-          "select status, updated_at::text from trips where id=$1",
-          [tripId]
-        )
-      ).rows[0]!;
+        (
+          await db.query<{ status: string; updated_at: string }>(
+            "select status, updated_at::text from trips where id=$1",
+            [tripId]
+          )
+        ).rows[0] ?? { status: "", updated_at: "" }
+      );
     }
     async function advance(
       tripId: string,
@@ -1641,13 +1643,15 @@ describe("PostgreSQL Schema, Migrations, RLS Policies, and Workflow Triggers", (
         tripId,
       ]);
       return (
-        await runAsAuthenticatedUser(employee, () =>
-          db.query<{ id: string; verification_status: string }>(
-            "select id,verification_status from check_in_trip_stop(p_org_id=>$1,p_trip_stop_id=>$2,p_verification_notes=>'Device permission denied')",
-            [org, stop!.id]
+        (
+          await runAsAuthenticatedUser(employee, () =>
+            db.query<{ id: string; verification_status: string }>(
+              "select id,verification_status from check_in_trip_stop(p_org_id=>$1,p_trip_stop_id=>$2,p_verification_notes=>'Device permission denied')",
+              [org, stop?.id ?? ""]
+            )
           )
-        )
-      ).rows[0]!;
+        ).rows[0] ?? { id: "", verification_status: "" }
+      );
     }
     const startSharing = (tripId: string) =>
       runAsAuthenticatedUser(employee, () =>
@@ -1691,7 +1695,7 @@ describe("PostgreSQL Schema, Migrations, RLS Policies, and Workflow Triggers", (
       tripId,
     ]);
     await advance(tripId, manager, "update_active", "Updated arrival time", {
-      stopId: stop!.id,
+      stopId: stop?.id ?? "",
       plannedAt: "2026-12-12T10:00:00Z",
     });
     const visit = await checkIn(tripId);

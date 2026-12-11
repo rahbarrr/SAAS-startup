@@ -318,9 +318,6 @@ begin
     on s.trip_id=t.id and s.organization_id=t.organization_id
     join public.visits locked_visit on locked_visit.trip_stop_id=s.id and locked_visit.organization_id=s.organization_id
     where locked_visit.id=p_visit_id and t.organization_id=p_org_id for update of t;
-  if v_trip.manager_assigned and v_trip.status <> 'in_progress' then
-    raise exception 'Trip is no longer active' using errcode='40001';
-  end if;
 
   select *
     into v_visit
@@ -342,6 +339,10 @@ begin
      and v_clean_idem is not null
      and v_visit.check_out_idempotency_key = v_clean_idem then
     return v_visit;
+  end if;
+
+  if v_trip.manager_assigned and v_trip.status <> 'in_progress' then
+    raise exception 'Trip is no longer active' using errcode='40001';
   end if;
 
   if v_visit.status <> 'in_progress' then

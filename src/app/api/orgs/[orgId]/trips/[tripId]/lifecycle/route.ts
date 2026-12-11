@@ -3,6 +3,8 @@ import { z } from "zod";
 import { getAuthenticatedUser } from "@/lib/auth/session";
 import { AppError, jsonError, jsonSuccess } from "@/lib/http/envelope";
 import { createUserServerSupabaseClient } from "@/lib/supabase/server";
+import { resolveTenantContext } from "@/modules/tenancy/authorization";
+import { SupabaseTenancyRepository } from "@/modules/tenancy/repository";
 import { upsertTripDraftInputSchema } from "@/modules/trips/schemas";
 
 const identifier = z.string().uuid();
@@ -60,9 +62,16 @@ export async function POST(
       .object({ orgId: identifier, tripId: identifier })
       .parse(await context.params);
     const supabase = await createUserServerSupabaseClient();
-    if (!(await getAuthenticatedUser(supabase))) {
+    const user = await getAuthenticatedUser(supabase);
+    if (!user) {
       throw new AppError("UNAUTHENTICATED", "Sign in to continue", 401);
     }
+    await resolveTenantContext({
+      user,
+      candidateOrgId: orgId,
+      repository: new SupabaseTenancyRepository(supabase),
+    });
+
     const body = input.parse(await request.json().catch(() => null));
     const scope = { p_org_id: orgId, p_trip_id: tripId };
     let result;

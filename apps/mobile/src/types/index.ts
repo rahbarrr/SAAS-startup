@@ -54,6 +54,11 @@ export interface MobileTrip {
 }
 
 export type MobileTripLifecycleStatus =
+  | "assigned"
+  | "submitted_for_review"
+  | "corrections_requested"
+  | "cancelled"
+  | "closed"
   | "draft"
   | "submitted"
   | "approved"
@@ -63,6 +68,7 @@ export type MobileTripLifecycleStatus =
   | "completed";
 
 export interface MobileTripSummary {
+  managerAssigned?: boolean;
   id: string;
   orgId: string;
   ownerUserId: string;
