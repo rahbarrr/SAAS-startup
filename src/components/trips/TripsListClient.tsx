@@ -215,6 +215,10 @@ export function TripsListClient({
             >
               <option value="all">All Statuses ({initialTrips.length})</option>
               <option value="assigned">Assigned</option>
+              <option value="submitted_for_review">Submitted for review</option>
+              <option value="corrections_requested">Corrections requested</option>
+              <option value="cancelled">Cancelled</option>
+              <option value="closed">Closed</option>
               <option value="draft">Drafts</option>
               <option value="submitted">Submitted (Awaiting Approval)</option>
               <option value="approved">Approved</option>

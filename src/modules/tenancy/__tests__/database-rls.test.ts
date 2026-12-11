@@ -1581,4 +1581,190 @@ describe("PostgreSQL Schema, Migrations, RLS Policies, and Workflow Triggers", (
       { token_hash: secondHash, status: "pending" },
     ]);
   });
+  it("enforces assignment through manager closure and releases cancelled visits", async () => {
+    const employee = IVAN_INVITED_ORG_A;
+    const manager = MARCUS_MANAGER_ORG_A;
+    const org = ORG_A_ID;
+    await db.query(
+      "update organization_members set status='active' where organization_id=$1 and user_id=$2",
+      [org, employee]
+    );
+    const plan = {
+      title: "Lifecycle fixture",
+      startDate: "2026-12-12",
+      endDate: "2026-12-13",
+      startLocation: "Mumbai",
+      destinationCity: "Pune",
+      stops: [{ storeId: "40000000-0000-4000-8000-000000000001" }],
+    };
+    const assign = async () =>
+      (
+        await runAsAuthenticatedUser(manager, () =>
+          db.query<{ id: string }>("select assign_trip($1,$2,$3) id", [
+            org,
+            employee,
+            plan,
+          ])
+        )
+      ).rows[0]!.id;
+    async function state(tripId: string) {
+      return (
+        await db.query<{ status: string; updated_at: string }>(
+          "select status, updated_at::text from trips where id=$1",
+          [tripId]
+        )
+      ).rows[0]!;
+    }
+    async function advance(
+      tripId: string,
+      actor: string,
+      action: string,
+      note?: string,
+      patch?: object
+    ) {
+      const { updated_at } = await state(tripId);
+      return runAsAuthenticatedUser(actor, () =>
+        db.query("select (advance_assigned_trip($1,$2,$3,$4,$5,$6)).status", [
+          org,
+          tripId,
+          action,
+          updated_at,
+          note ?? null,
+          patch ?? null,
+        ])
+      );
+    }
+    async function checkIn(tripId: string) {
+      const {
+        rows: [stop],
+      } = await db.query<{ id: string }>("select id from trip_stops where trip_id=$1", [
+        tripId,
+      ]);
+      return (
+        await runAsAuthenticatedUser(employee, () =>
+          db.query<{ id: string; verification_status: string }>(
+            "select id,verification_status from check_in_trip_stop(p_org_id=>$1,p_trip_stop_id=>$2,p_verification_notes=>'Device permission denied')",
+            [org, stop!.id]
+          )
+        )
+      ).rows[0]!;
+    }
+    const startSharing = (tripId: string) =>
+      runAsAuthenticatedUser(employee, () =>
+        db.query(
+          "insert into trip_tracking_sessions(org_id,trip_id,employee_id) values ($1,$2,$3)",
+          [org, tripId, employee]
+        )
+      );
+    const cancelledId = await assign();
+    await advance(cancelledId, employee, "start");
+    const abandoned = await checkIn(cancelledId);
+    await startSharing(cancelledId);
+    await expect(advance(cancelledId, manager, "cancel")).rejects.toMatchObject({
+      code: "22023",
+    });
+    await advance(cancelledId, manager, "cancel", "Customer cancelled");
+    expect((await state(cancelledId)).status).toBe("cancelled");
+    expect(
+      (await db.query("select abandoned_at from visits where id=$1", [abandoned.id]))
+        .rows[0]
+    ).toMatchObject({ abandoned_at: expect.anything() });
+
+    const tripId = await assign();
+    await expect(advance(tripId, manager, "start")).rejects.toMatchObject({
+      code: "42501",
+    });
+    await expect(
+      advance(tripId, ALICE_ADMIN_ORG_A, "edit", undefined, plan)
+    ).rejects.toMatchObject({ code: "42501" });
+    await advance(tripId, manager, "edit", undefined, {
+      ...plan,
+      title: "Updated fixture",
+    });
+    await advance(tripId, employee, "start");
+    await expect(advance(tripId, employee, "submit")).rejects.toMatchObject({
+      code: "40001",
+    });
+    const {
+      rows: [stop],
+    } = await db.query<{ id: string }>("select id from trip_stops where trip_id=$1", [
+      tripId,
+    ]);
+    await advance(tripId, manager, "update_active", "Updated arrival time", {
+      stopId: stop!.id,
+      plannedAt: "2026-12-12T10:00:00Z",
+    });
+    const visit = await checkIn(tripId);
+    expect(visit.verification_status).toBe("pending_review");
+    await db.query(
+      "update visit_checklist_items set answer_value='true'::jsonb,completed_at=now(),completed_by=$2 where visit_id=$1 and required",
+      [visit.id, employee]
+    );
+    await runAsAuthenticatedUser(employee, () =>
+      db.query(
+        "select check_out_visit(p_org_id=>$1,p_visit_id=>$2,p_verification_status=>'verified')",
+        [org, visit.id]
+      )
+    );
+    expect((await state(tripId)).status).toBe("in_progress");
+    const path = `${org}/${visit.id}/fixture.jpg`;
+    await runAsAuthenticatedUser(employee, () =>
+      db.query(
+        "insert into visit_evidence(organization_id,visit_id,storage_path,file_type,file_size,uploaded_by) values ($1,$2,$3,'image/jpeg',10,$4)",
+        [org, visit.id, path, employee]
+      )
+    );
+    await expect(advance(tripId, employee, "submit")).rejects.toMatchObject({
+      code: "40001",
+    });
+    await db.query(
+      "insert into storage.objects(bucket_id,name) values ('visit-evidence',$1)",
+      [path]
+    );
+
+    await startSharing(tripId);
+    await runAsAuthenticatedUser(employee, () =>
+      db.query("select assigned_trip_work_location($1,$2,19.0,73.0)", [org, tripId])
+    );
+    const readPoint = () =>
+      db.query<{ point: unknown }>("select assigned_trip_work_location($1,$2) point", [
+        org,
+        tripId,
+      ]);
+    await expect(
+      runAsAuthenticatedUser(ALICE_ADMIN_ORG_A, readPoint)
+    ).rejects.toMatchObject({ code: "42501" });
+    expect(
+      (await runAsAuthenticatedUser(manager, readPoint)).rows[0]?.point
+    ).toMatchObject({ latitude: 19, longitude: 73 });
+    await advance(tripId, employee, "submit");
+    expect((await state(tripId)).status).toBe("submitted_for_review");
+    expect((await runAsAuthenticatedUser(manager, readPoint)).rows[0]?.point).toBeNull();
+    expect((await db.query("select * from assigned_trip_shared_locations")).rows).toEqual(
+      []
+    );
+    expect(
+      (
+        await db.query(
+          "select status from trip_tracking_sessions where trip_id in ($1,$2) order by trip_id",
+          [tripId, cancelledId]
+        )
+      ).rows
+    ).toEqual([{ status: "stopped" }, { status: "stopped" }]);
+    await advance(tripId, manager, "request_corrections", "Explain manual arrival");
+    await advance(tripId, employee, "resubmit", "Device permission was unavailable");
+    await expect(advance(tripId, manager, "close")).rejects.toMatchObject({
+      code: "22023",
+    });
+    await advance(
+      tripId,
+      manager,
+      "close",
+      "Reviewed the unverified visit against its evidence"
+    );
+    expect((await state(tripId)).status).toBe("closed");
+    await expect(
+      advance(tripId, manager, "cancel", "Already closed")
+    ).rejects.toMatchObject({ code: "40001" });
+  });
 });

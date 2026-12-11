@@ -314,6 +314,14 @@ begin
     raise exception 'Active organization membership required' using errcode = '42501';
   end if;
 
+  select t.* into v_trip from public.trips t join public.trip_stops s
+    on s.trip_id=t.id and s.organization_id=t.organization_id
+    join public.visits locked_visit on locked_visit.trip_stop_id=s.id and locked_visit.organization_id=s.organization_id
+    where locked_visit.id=p_visit_id and t.organization_id=p_org_id for update of t;
+  if v_trip.manager_assigned and v_trip.status <> 'in_progress' then
+    raise exception 'Trip is no longer active' using errcode='40001';
+  end if;
+
   select *
     into v_visit
     from public.visits v
@@ -341,12 +349,6 @@ begin
       using errcode = '40001';
   end if;
 
-  select t.* into v_trip from public.trips t join public.trip_stops s
-    on s.trip_id=t.id and s.organization_id=t.organization_id
-    where s.id=v_visit.trip_stop_id and t.organization_id=p_org_id for update of t;
-  if v_trip.manager_assigned and v_trip.status <> 'in_progress' then
-    raise exception 'Trip is no longer active' using errcode='40001';
-  end if;
   update public.visits v
      set status = 'submitted',
          checked_out_at = clock_timestamp(),
@@ -533,6 +535,178 @@ begin
       raise exception 'Planned stop store, sequence, and schedule cannot be modified while trip is in % status without reopening the trip for approval', v_trip_status
         using errcode = '42501';
     end if;
+  end if;
+
+  return new;
+end;
+$$;
+
+create or replace function public.enforce_visit_lifecycle_invariants()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_trip_id uuid;
+  v_trip_status public.trip_status;
+  v_trip_owner uuid;
+  v_incomplete_required_count integer;
+  v_caller_uid uuid := auth.uid();
+begin
+  if tg_op = 'INSERT' then
+    select s.trip_id, t.status, t.owner_user_id
+      into v_trip_id, v_trip_status, v_trip_owner
+      from public.trip_stops s
+      join public.trips t
+        on t.id = s.trip_id
+       and t.organization_id = s.organization_id
+     where s.id = new.trip_stop_id
+       and s.organization_id = new.organization_id;
+
+    if not found then
+      raise exception 'Trip stop not found in organization'
+        using errcode = 'P0002';
+    end if;
+
+    if v_trip_status not in ('approved', 'in_progress') then
+      raise exception 'Cannot check in to a stop unless its parent trip is approved or in_progress (current trip status: %)', v_trip_status
+        using errcode = '22023';
+    end if;
+
+    if new.employee_user_id <> v_trip_owner then
+      raise exception 'Only the assigned trip owner employee can check in to this trip stop'
+        using errcode = '42501';
+    end if;
+
+    if v_caller_uid is not null and new.employee_user_id <> v_caller_uid then
+      raise exception 'Authenticated user must match visit employee_user_id'
+        using errcode = '42501';
+    end if;
+
+    if new.status <> 'in_progress' or new.checked_out_at is not null then
+      raise exception 'New visits must start in in_progress status without a checkout timestamp'
+        using errcode = '22023';
+    end if;
+
+    new.checked_in_at := coalesce(new.checked_in_at, clock_timestamp());
+    return new;
+  end if;
+
+  if tg_op = 'UPDATE' then
+    if new.abandoned_at is distinct from old.abandoned_at then
+      if old.abandoned_at is null and new.abandoned_at is not null and old.status='in_progress'
+        and (to_jsonb(new)-'abandoned_at'-'updated_at')=(to_jsonb(old)-'abandoned_at'-'updated_at')
+        and public.has_active_org_role(old.organization_id,array['manager']::public.org_role[])
+        and exists (
+          select 1 from public.trip_stops s
+          join public.trips t on t.id=s.trip_id and t.organization_id=s.organization_id
+          join public.organization_members m on m.organization_id=t.organization_id and m.user_id=t.owner_user_id
+          where s.id=old.trip_stop_id and s.organization_id=old.organization_id
+            and t.manager_assigned and t.status='in_progress'
+            and m.manager_user_id=v_caller_uid and m.status='active' and m.role='field_employee'
+        ) then
+        return new;
+      end if;
+      raise exception 'Visit abandonment can only be recorded by its trip cancellation' using errcode='42501';
+    end if;
+
+    if new.organization_id <> old.organization_id
+       or new.trip_stop_id <> old.trip_stop_id
+       or new.employee_user_id <> old.employee_user_id then
+      raise exception 'Visit organization_id, trip_stop_id, and employee_user_id are immutable'
+        using errcode = '42501';
+    end if;
+
+    -- Check-in timestamp and initial check-in telemetry are immutable once recorded
+    if old.checked_in_at is not null and new.checked_in_at is distinct from old.checked_in_at then
+      raise exception 'Visit checked_in_at timestamp is immutable once recorded'
+        using errcode = '22023';
+    end if;
+
+    if new.check_in_lat is distinct from old.check_in_lat
+       or new.check_in_lng is distinct from old.check_in_lng
+       or new.check_in_accuracy_m is distinct from old.check_in_accuracy_m
+       or new.check_in_location_status is distinct from old.check_in_location_status
+       or new.check_in_idempotency_key is distinct from old.check_in_idempotency_key
+       or new.check_in_source is distinct from old.check_in_source
+       or new.check_in_device_timestamp is distinct from old.check_in_device_timestamp
+       or new.geofence_radius_meters is distinct from old.geofence_radius_meters then
+      raise exception 'Visit check-in telemetry, source, and idempotency key are immutable once recorded'
+        using errcode = '22023';
+    end if;
+
+    if old.status in ('submitted', 'reviewed') then
+      -- Only allow an active manager/admin (who is NOT the visit employee) to transition 'submitted' -> 'reviewed'
+      if not (old.status = 'submitted' and new.status = 'reviewed') then
+        raise exception 'Visit in % status is locked and cannot be modified', old.status
+          using errcode = '22023';
+      end if;
+
+      if v_caller_uid is not null then
+        if old.employee_user_id = v_caller_uid then
+          raise exception 'Self-review is forbidden: visit employee cannot mark their own visit as reviewed'
+            using errcode = '42501';
+        end if;
+
+        if not public.has_active_org_role(
+          new.organization_id,
+          array['admin', 'manager']::public.org_role[]
+        ) then
+          raise exception 'Only an active manager or admin can mark a submitted visit as reviewed'
+            using errcode = '42501';
+        end if;
+      end if;
+
+      -- Historical checkout timestamps, coordinates, sources, and employee field notes cannot be altered during review
+      if new.checked_out_at is distinct from old.checked_out_at
+         or new.check_out_lat is distinct from old.check_out_lat
+         or new.check_out_lng is distinct from old.check_out_lng
+         or new.check_out_accuracy_m is distinct from old.check_out_accuracy_m
+         or new.check_out_location_status is distinct from old.check_out_location_status
+         or new.check_out_idempotency_key is distinct from old.check_out_idempotency_key
+         or new.check_out_source is distinct from old.check_out_source
+         or new.check_out_device_timestamp is distinct from old.check_out_device_timestamp
+         or new.notes is distinct from old.notes then
+        raise exception 'Submitted visit timestamps, location telemetry, and employee notes are immutable during review'
+          using errcode = '22023';
+      end if;
+
+      return new;
+    end if;
+
+    -- Prevent another employee or manager from editing an in_progress visit or checking it out
+    if v_caller_uid is not null
+       and old.status = 'in_progress'
+       and old.employee_user_id <> v_caller_uid then
+      raise exception 'Only the assigned visit employee can edit or check out this visit'
+        using errcode = '42501';
+    end if;
+
+    -- Checkout transition ('in_progress' -> 'submitted')
+    if old.status = 'in_progress' and new.status = 'submitted' then
+      if old.checked_in_at is null then
+        raise exception 'Cannot check out a visit before check-in'
+          using errcode = '22023';
+      end if;
+
+      select count(*)::integer
+        into v_incomplete_required_count
+        from public.visit_checklist_items c
+       where c.organization_id = new.organization_id
+         and c.visit_id = new.id
+         and c.required = true
+         and c.completed_at is null;
+
+      if v_incomplete_required_count > 0 then
+        raise exception 'Cannot check out while % required checklist item(s) remain incomplete', v_incomplete_required_count
+          using errcode = '22023';
+      end if;
+
+      new.checked_out_at := coalesce(new.checked_out_at, clock_timestamp());
+    end if;
+
+    return new;
   end if;
 
   return new;

@@ -413,7 +413,17 @@ export async function requestEvidenceUploadTicketForOrg(params: {
     });
   }
 
-  if (existing.visit.status !== "in_progress") {
+  const execution =
+    existing.visit.status === "in_progress"
+      ? null
+      : await params.visitsRepository.getTripStopExecutionContext(
+          context.orgId,
+          existing.visit.tripStopId
+        );
+  const canAddLateEvidence =
+    execution?.trip.managerAssigned &&
+    ["in_progress", "corrections_requested"].includes(execution.trip.status);
+  if (existing.visit.status !== "in_progress" && !canAddLateEvidence) {
     throw new AppError(
       "CONFLICT",
       `Cannot upload evidence to a visit in '${existing.visit.status}' status`,
@@ -480,7 +490,17 @@ export async function confirmEvidenceUploadForOrg(params: {
     });
   }
 
-  if (existing.visit.status !== "in_progress") {
+  const execution =
+    existing.visit.status === "in_progress"
+      ? null
+      : await params.visitsRepository.getTripStopExecutionContext(
+          context.orgId,
+          existing.visit.tripStopId
+        );
+  const canAddLateEvidence =
+    execution?.trip.managerAssigned &&
+    ["in_progress", "corrections_requested"].includes(execution.trip.status);
+  if (existing.visit.status !== "in_progress" && !canAddLateEvidence) {
     throw new AppError(
       "CONFLICT",
       `Cannot attach evidence to a visit in '${existing.visit.status}' status`,
@@ -973,8 +993,7 @@ export async function processGeofenceEventForOrg(params: {
         status: "rejected",
         serverReceivedAt,
         syncDelayMs,
-        message:
-          "Check-in rejected because another visit is already in progress.",
+        message: "Check-in rejected because another visit is already in progress.",
         geofenceEvent: ge,
       };
     }

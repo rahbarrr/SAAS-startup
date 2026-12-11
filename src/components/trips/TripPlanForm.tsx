@@ -30,6 +30,7 @@ export interface EditableStopItem {
 export interface TripPlanFormProps {
   activeOrgId: string;
   tripId?: string;
+  assignedTripUpdatedAt?: string;
   assignees?: readonly { id: string; label: string }[];
   mode: "create" | "edit";
   initialTitle?: string;
@@ -48,6 +49,7 @@ export interface TripPlanFormProps {
 export function TripPlanForm({
   activeOrgId,
   tripId,
+  assignedTripUpdatedAt,
   assignees,
   mode,
   initialTitle = "",
@@ -195,8 +197,8 @@ export function TripPlanForm({
       const endpoint =
         mode === "create"
           ? `/api/orgs/${activeOrgId}/trips${assigning ? "/assign" : ""}`
-          : `/api/orgs/${activeOrgId}/trips/${tripId}`;
-      const method = mode === "create" ? "POST" : "PATCH";
+          : `/api/orgs/${activeOrgId}/trips/${tripId}${assignedTripUpdatedAt ? "/lifecycle" : ""}`;
+      const method = mode === "create" || assignedTripUpdatedAt ? "POST" : "PATCH";
 
       const plan = {
         title: title.trim(),
@@ -225,7 +227,13 @@ export function TripPlanForm({
       const res = await fetch(endpoint, {
         method,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(assigning ? { employeeId, plan } : plan),
+        body: JSON.stringify(
+          assignedTripUpdatedAt
+            ? { action: "edit", expectedUpdatedAt: assignedTripUpdatedAt, plan }
+            : assigning
+              ? { employeeId, plan }
+              : plan
+        ),
       });
 
       const payload = (await res.json()) as {
@@ -284,7 +292,9 @@ export function TripPlanForm({
           <p className="card-meta">
             {assigning
               ? "Choose an employee on your team, trip dates and stops."
-              : "Choose your dates and stops, then save a draft or submit it for review."}
+              : assignedTripUpdatedAt
+                ? "Update trip details and planned stops before the employee starts."
+                : "Choose your dates and stops, then save a draft or submit it for review."}
           </p>
         </div>
         {!assigning && <StatusBadge descriptor={getApprovalStatusDescriptor(status)} />}

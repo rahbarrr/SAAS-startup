@@ -397,6 +397,7 @@ export class SupabaseVisitsRepository implements VisitsRepository {
       .eq("organization_id", orgId)
       .eq("employee_user_id", employeeUserId)
       .eq("status", "in_progress")
+      .is("abandoned_at", null)
       .maybeSingle<DbVisitRow>();
 
     if (error) {
@@ -428,7 +429,7 @@ export class SupabaseVisitsRepository implements VisitsRepository {
     const { data: tripRow, error: tripError } = await this.supabase
       .from("trips")
       .select(
-        "id, organization_id, owner_user_id, title, start_date, end_date, purpose, status, submitted_at, decided_by, decided_at, decision_note, created_at, updated_at"
+        "id, organization_id, owner_user_id, title, start_date, end_date, purpose, status, manager_assigned, submitted_at, decided_by, decided_at, decision_note, created_at, updated_at"
       )
       .eq("organization_id", orgId)
       .eq("id", stopRow.trip_id)
@@ -459,6 +460,7 @@ export class SupabaseVisitsRepository implements VisitsRepository {
         endDate: tripRow.end_date,
         purpose: tripRow.purpose,
         status: tripRow.status,
+        managerAssigned: tripRow.manager_assigned,
         submittedAt: tripRow.submitted_at,
         decidedBy: tripRow.decided_by,
         decidedAt: tripRow.decided_at,

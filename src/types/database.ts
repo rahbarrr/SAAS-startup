@@ -10,6 +10,10 @@ export type DbInvitationStatus = "pending" | "accepted" | "revoked" | "expired";
 
 export type DbTripStatus =
   | "assigned"
+  | "submitted_for_review"
+  | "corrections_requested"
+  | "cancelled"
+  | "closed"
   | "draft"
   | "submitted"
   | "approved"
@@ -27,6 +31,7 @@ export type DbAiDraftReviewStatus = "pending_review" | "approved" | "rejected";
 
 export type DbTripAuditEventType =
   | "trip_assigned"
+  | "assigned_trip_action"
   | "trip_created"
   | "trip_updated"
   | "trip_submitted"
@@ -114,6 +119,7 @@ export interface DbStoreRow {
 }
 
 export interface DbTripRow {
+  manager_assigned?: boolean;
   travel_mode?: TravelMode | null;
   id: string;
   organization_id: string;

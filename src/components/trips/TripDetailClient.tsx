@@ -23,6 +23,7 @@ import type {
   TripDetail,
   TripJourneyMilestone,
 } from "@/modules/trips/domain";
+import { AssignedTripActions } from "./AssignedTripActions";
 import { AiTripPlanningModal } from "./AiTripPlanningModal";
 import { RouteOptimizationModal } from "./RouteOptimizationModal";
 
@@ -63,6 +64,9 @@ export function TripDetailClient({
   >(visitsMap ?? {});
   const [isCheckingIn, setIsCheckingIn] = useState<string | null>(null);
   const trip = detail.trip;
+  const managerAssigned =
+    trip.managerAssigned ||
+    detail.auditEvents.some((event) => event.eventType === "trip_assigned");
 
   // Reviewer form state
   const [decisionChoice, setDecisionChoice] = useState<TripDecisionStatus>("approved");
@@ -942,6 +946,15 @@ export function TripDetailClient({
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
+          {managerAssigned && (
+            <AssignedTripActions
+              detail={detail}
+              orgId={activeOrgId}
+              role={userRole}
+              isOwner={isOwner}
+              visits={visitsState}
+            />
+          )}
           {isOwner && (trip.status === "draft" || trip.status === "changes_requested") ? (
             <section className="card" aria-labelledby="submit-trip-heading">
               <h2

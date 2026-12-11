@@ -7,6 +7,8 @@ import type { OrgRole } from "@/modules/tenancy/domain";
 import type { Trip, TripAuditEvent, TripStatus } from "@/modules/trips/domain";
 
 export const NOTIFICATION_EVENT_TYPES = [
+  "trip_assigned",
+  "assigned_trip_action",
   "trip_submitted",
   "trip_resubmitted",
   "trip_approved",
@@ -144,6 +146,25 @@ export function deriveInAppNotificationsFromCommittedEvents(params: {
       event.eventType === "trip_approved" ||
       event.eventType === "trip_changes_requested" ||
       event.eventType === "trip_rejected";
+    const assignmentTitles: Readonly<Record<string, string>> = {
+      assigned: "Trip assigned",
+      edit: "Assigned trip updated",
+      update_active: "Active trip updated",
+      request_corrections: "Trip corrections requested",
+      cancel: "Trip cancelled",
+      close: "Trip closed",
+    };
+    const assignmentAction =
+      event.eventType === "trip_assigned"
+        ? "assigned"
+        : event.eventType === "assigned_trip_action"
+          ? String(event.metadata.reason_code)
+          : "";
+    const assignmentTitle = Object.hasOwn(assignmentTitles, assignmentAction)
+      ? assignmentTitles[assignmentAction]
+      : undefined;
+    const shouldDeliverAssignmentToOwner =
+      Boolean(assignmentTitle) && trip.ownerUserId === params.recipientUserId;
     const progressTitles = {
       visit_upcoming: "Store visit due within 15 minutes",
       store_checkin: "Verified store check-in",
@@ -179,6 +200,7 @@ export function deriveInAppNotificationsFromCommittedEvents(params: {
     if (
       !shouldDeliverSubmissionToManager &&
       !shouldDeliverDecisionToOwner &&
+      !shouldDeliverAssignmentToOwner &&
       !shouldDeliverWorkflowEvent
     ) {
       continue;
@@ -193,7 +215,11 @@ export function deriveInAppNotificationsFromCommittedEvents(params: {
     let category: InAppNotificationCategory = "approval_decision";
     let actionHref = `/trips/${trip.id}`;
 
-    if (progressTitle) {
+    if (assignmentTitle) {
+      category = "workflow_event";
+      title = assignmentTitle;
+      message = [truncatedTitle.displayText, event.note].filter(Boolean).join(" · ");
+    } else if (progressTitle) {
       category = "workflow_event";
       title = progressTitle;
       message = [truncatedTitle.displayText, event.note].filter(Boolean).join(" · ");

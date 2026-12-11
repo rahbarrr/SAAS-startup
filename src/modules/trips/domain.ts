@@ -1,6 +1,10 @@
 export const TRIP_STATUSES = [
   "draft",
   "assigned",
+  "submitted_for_review",
+  "corrections_requested",
+  "cancelled",
+  "closed",
   "submitted",
   "approved",
   "changes_requested",
@@ -25,6 +29,7 @@ export type TripStopStatus = (typeof TRIP_STOP_STATUSES)[number];
 export const TRIP_AUDIT_EVENT_TYPES = [
   "trip_created",
   "trip_assigned",
+  "assigned_trip_action",
   "trip_updated",
   "trip_submitted",
   "trip_resubmitted",
@@ -72,6 +77,7 @@ export type ApprovalInboxStatusFilter = (typeof APPROVAL_INBOX_STATUS_FILTERS)[n
 export type TravelMode = "car" | "bus" | "train" | "flight" | "other";
 
 export interface Trip {
+  managerAssigned?: boolean;
   travelMode?: TravelMode | null;
   id: string;
   orgId: string;

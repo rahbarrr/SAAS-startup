@@ -303,6 +303,11 @@ function evaluateFilteredDashboardDataset(params: {
 
   const tripsByStatus: Record<TripStatus, number> = {
     draft: 0,
+    assigned: 0,
+    submitted_for_review: 0,
+    corrections_requested: 0,
+    cancelled: 0,
+    closed: 0,
     submitted: 0,
     approved: 0,
     in_progress: 0,
@@ -322,7 +327,8 @@ function evaluateFilteredDashboardDataset(params: {
   }));
   const daily = new Map(dailyCompletions.map((day) => [day.date, day]));
   for (const stop of filteredStopRows) {
-    if (!stop.checkedOutAt || !["submitted", "reviewed"].includes(stop.actualVisitStatus)) continue;
+    if (!stop.checkedOutAt || !["submitted", "reviewed"].includes(stop.actualVisitStatus))
+      continue;
     const time = Date.parse(stop.checkedOutAt);
     if (!Number.isFinite(time)) continue;
     const bucket = daily.get(new Date(time).toISOString().slice(0, 10));
@@ -333,10 +339,13 @@ function evaluateFilteredDashboardDataset(params: {
     metrics: {
       dailyCompletions,
       activeTravelers: new Set(tripsForMetrics.map((trip) => trip.ownerUserId)).size,
-      ...(exception && { exceptionPreview: {
-        tripId: exception.tripId, storeName: exception.storeName,
-        reason: exception.attentionReasons[0] ?? "Review visit progress",
-      } }),
+      ...(exception && {
+        exceptionPreview: {
+          tripId: exception.tripId,
+          storeName: exception.storeName,
+          reason: exception.attentionReasons[0] ?? "Review visit progress",
+        },
+      }),
       tripsAwaitingApproval,
       approvedTrips,
       approvedTripsBreakdown: {
@@ -965,6 +974,11 @@ export async function getOperationsReportForOrg(params: {
 
   // Breakdown: Trips by status
   const statusColorMap: Record<TripStatus, { label: string; color: string }> = {
+    assigned: { label: "Assigned", color: "#3B82F6" },
+    submitted_for_review: { label: "Submitted for review", color: "#B45309" },
+    corrections_requested: { label: "Corrections requested", color: "#9D67B4" },
+    cancelled: { label: "Cancelled", color: "#B91C1C" },
+    closed: { label: "Closed", color: "#0F766E" },
     completed: { label: "Completed", color: "var(--success-green, #059669)" },
     in_progress: { label: "In Progress", color: "var(--brand-primary, #1b3580)" },
     approved: { label: "Approved", color: "#3B82F6" },

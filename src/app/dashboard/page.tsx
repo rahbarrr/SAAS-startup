@@ -60,6 +60,11 @@ function buildEmptyMetricsSummary(referenceDateUtc: string): DashboardMetricsSum
     },
     tripsByStatus: {
       draft: 0,
+      assigned: 0,
+      submitted_for_review: 0,
+      corrections_requested: 0,
+      cancelled: 0,
+      closed: 0,
       submitted: 0,
       approved: 0,
       in_progress: 0,

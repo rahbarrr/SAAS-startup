@@ -147,6 +147,19 @@ export default async function VisitDetailPage(
   }
 
   const { visit, stop, trip, store } = detail;
+  const execution = isOwnerOrCanWrite
+    ? await new SupabaseVisitsRepository(supabase).getTripStopExecutionContext(
+        activeOrgId,
+        stop.id
+      )
+    : null;
+  const canAddLateEvidence = Boolean(
+    execution?.trip.managerAssigned &&
+    ["in_progress", "corrections_requested"].includes(execution.trip.status)
+  );
+  const canWriteVisit =
+    isOwnerOrCanWrite &&
+    (!execution?.trip.managerAssigned || execution.trip.status === "in_progress");
   const profiles = await tenancyRepository.getProfilesByUserIds([visit.employeeUserId]);
   const profile = profiles[visit.employeeUserId];
   const timeZone = store?.countryCode === "IN" ? "Asia/Kolkata" : "UTC";
@@ -376,13 +389,17 @@ export default async function VisitDetailPage(
                 : "Not recorded"}
             </dd>
             <dt>Check-in GPS</dt>
-            <dd style={{ margin: "0 0 0.5rem" }}>{locationText(visit.checkInLocation)}</dd>
+            <dd style={{ margin: "0 0 0.5rem" }}>
+              {locationText(visit.checkInLocation)}
+            </dd>
             <dt>Check-out GPS</dt>
-            <dd style={{ margin: "0 0 0.5rem" }}>{locationText(visit.checkOutLocation)}</dd>
+            <dd style={{ margin: "0 0 0.5rem" }}>
+              {locationText(visit.checkOutLocation)}
+            </dd>
           </dl>
           <p className="card-meta" style={{ margin: 0, fontSize: "0.75rem" }}>
-            Recorded GPS samples are device-reported. They do not prove continuous presence
-            inside the store.
+            Recorded GPS samples are device-reported. They do not prove continuous
+            presence inside the store.
           </p>
         </div>
       </div>
@@ -391,7 +408,8 @@ export default async function VisitDetailPage(
       <VisitExecutionClient
         activeOrgId={activeOrgId}
         visitId={visit.id}
-        isOwnerOrCanWrite={isOwnerOrCanWrite}
+        isOwnerOrCanWrite={canWriteVisit || canAddLateEvidence}
+        canAddLateEvidence={canAddLateEvidence}
         initialVisitStatus={visit.status}
         initialChecklistItems={detail.checklistItems}
         initialEvidence={detail.evidence.map((e) => ({

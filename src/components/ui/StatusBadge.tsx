@@ -14,6 +14,10 @@ import {
 export type SyncState = "synced" | "pending_sync" | "offline" | "sync_error";
 export type ApprovalState =
   | "assigned"
+  | "submitted_for_review"
+  | "corrections_requested"
+  | "cancelled"
+  | "closed"
   | "draft"
   | "submitted"
   | "approved"
@@ -63,6 +67,30 @@ const SYNC_DESCRIPTORS: Readonly<Record<SyncState, StatusDescriptor>> = {
 };
 
 const APPROVAL_DESCRIPTORS: Readonly<Record<ApprovalState, StatusDescriptor>> = {
+  submitted_for_review: {
+    label: "Submitted for review",
+    tone: "warning",
+    symbol: "•",
+    ariaLabel: "Trip status: Submitted for review",
+  },
+  corrections_requested: {
+    label: "Corrections requested",
+    tone: "warning",
+    symbol: "↺",
+    ariaLabel: "Trip status: Corrections requested",
+  },
+  cancelled: {
+    label: "Cancelled",
+    tone: "danger",
+    symbol: "✕",
+    ariaLabel: "Trip status: Cancelled",
+  },
+  closed: {
+    label: "Closed",
+    tone: "success",
+    symbol: "✓",
+    ariaLabel: "Trip status: Closed",
+  },
   assigned: {
     label: "Assigned",
     symbol: "•",

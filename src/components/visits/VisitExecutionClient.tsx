@@ -76,6 +76,7 @@ export interface VisitExecutionClientProps {
   activeOrgId: string;
   visitId: string;
   isOwnerOrCanWrite: boolean;
+  canAddLateEvidence?: boolean;
   initialVisitStatus: VisitStatus;
   initialChecklistItems: readonly {
     id: string;
@@ -96,6 +97,7 @@ export function VisitExecutionClient({
   activeOrgId,
   visitId,
   isOwnerOrCanWrite,
+  canAddLateEvidence = false,
   initialVisitStatus,
   initialChecklistItems,
   initialEvidence,
@@ -815,7 +817,7 @@ export function VisitExecutionClient({
           </div>
         </div>
 
-        {isInProgress && isOwnerOrCanWrite ? (
+        {(isInProgress || canAddLateEvidence) && isOwnerOrCanWrite ? (
           <form
             onSubmit={handleUploadEvidence}
             style={{
