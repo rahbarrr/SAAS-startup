@@ -42,15 +42,15 @@ export async function POST(
     });
     if (error?.code === "42501") {
       throw new AppError(
-        "FORBIDDEN",
+        "FORBIDDEN_INSUFFICIENT_ROLE",
         "Only managers can assign trips to their active team members",
         403
       );
     }
-    if (error?.code === "22023") {
+    if (error && /^(22|23502$|23514$)/.test(error.code)) {
       throw new AppError(
         "VALIDATION_ERROR",
-        "Each stop must be an active store in this workspace",
+        "Check the trip details and choose distinct, active stores in this workspace",
         400
       );
     }

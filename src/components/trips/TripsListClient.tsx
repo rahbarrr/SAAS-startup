@@ -214,6 +214,7 @@ export function TripsListClient({
               style={{ minWidth: "10.5rem", flex: 1 }}
             >
               <option value="all">All Statuses ({initialTrips.length})</option>
+              <option value="assigned">Assigned</option>
               <option value="draft">Drafts</option>
               <option value="submitted">Submitted (Awaiting Approval)</option>
               <option value="approved">Approved</option>
@@ -250,7 +251,9 @@ export function TripsListClient({
           title={initialTrips.length === 0 ? "No trips yet" : "No matching field trips"}
           description={
             initialTrips.length === 0
-              ? "Plan a multi-store field trip, assign destination stops, and submit for manager approval."
+              ? currentRole === "manager"
+                ? "Assign a trip with planned stops to an employee on your team."
+                : "Plan a multi-store field trip, assign destination stops, and submit for manager approval."
               : "Try broadening your status filters or search query."
           }
           actionLabel={currentRole === "manager" ? "+ Assign Trip" : "+ Plan New Trip"}

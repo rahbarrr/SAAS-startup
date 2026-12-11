@@ -966,7 +966,9 @@ export function TripPlanForm({
             style={{ minHeight: "44px" }}
           >
             {isSubmitting
-              ? "Saving Trip…"
+              ? assigning
+                ? "Assigning Trip…"
+                : "Saving Trip…"
               : assigning
                 ? "Assign Trip"
                 : mode === "create"

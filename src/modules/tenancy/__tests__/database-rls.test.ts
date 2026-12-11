@@ -148,11 +148,33 @@ describe("PostgreSQL Schema, Migrations, RLS Policies, and Workflow Triggers", (
       )
     ).rejects.toMatchObject({ code: "22023" });
 
+    await expect(
+      runAsAuthenticatedUser(MARCUS_MANAGER_ORG_A, () => assign(ALICE_ADMIN_ORG_A))
+    ).rejects.toMatchObject({ code: "42501" });
+    for (const invalidPlan of [
+      { ...plan, title: "" },
+      { ...plan, endDate: "2026-12-11" },
+    ]) {
+      await expect(
+        runAsAuthenticatedUser(MARCUS_MANAGER_ORG_A, () =>
+          assign(FIONA_FIELD_ORG_A, invalidPlan)
+        )
+      ).rejects.toMatchObject({ code: "23514" });
+    }
+
     const result = await runAsAuthenticatedUser(MARCUS_MANAGER_ORG_A, () =>
       assign(FIONA_FIELD_ORG_A)
     );
     const id = result.rows[0]?.id;
     expect(id).toBeDefined();
+    await expect(
+      runAsAuthenticatedUser(MARCUS_MANAGER_ORG_A, () =>
+        db.query(
+          "insert into public.trip_audit_events (organization_id, trip_id, actor_user_id, event_type, new_status) values ($1, $2, $3, 'trip_assigned', 'assigned')",
+          [ORG_A_ID, id, MARCUS_MANAGER_ORG_A]
+        )
+      )
+    ).rejects.toMatchObject({ code: "42501" });
     const read = () =>
       db.query("select status, owner_user_id from public.trips where id = $1", [id]);
     expect((await runAsAuthenticatedUser(FIONA_FIELD_ORG_A, read)).rows).toEqual([

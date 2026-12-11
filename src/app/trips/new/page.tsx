@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { TripPlanForm } from "@/components/trips/TripPlanForm";
-import { ErrorState } from "@/components/ui/States";
+import { EmptyState, ErrorState } from "@/components/ui/States";
 import { requireActiveWorkspace } from "@/lib/auth/workspace-context";
 import { SupabaseStoresRepository } from "@/modules/stores/repository";
 import { listMembersForOrg } from "@/modules/tenancy/service";
@@ -36,6 +36,7 @@ export default async function NewTripPage(): Promise<ReactNode> {
     });
 
     if (assigning) {
+      const memberIds: string[] = [];
       let cursor: string | null = null;
       do {
         const page = await listMembersForOrg({
@@ -50,21 +51,29 @@ export default async function NewTripPage(): Promise<ReactNode> {
           repository: tenancyRepository,
           scopeToAssignedTeam: true,
         });
-        const members = page.items.filter((member) => member.managerUserId === user.id);
-        const profiles = await tenancyRepository.getProfilesByUserIds(
-          members.map((member) => member.userId)
-        );
-        assignees.push(
-          ...members.map((member) => ({
-            id: member.userId,
-            label:
-              profiles[member.userId]?.fullName ||
-              profiles[member.userId]?.email ||
-              member.userId,
-          }))
-        );
+        for (const member of page.items) {
+          if (member.managerUserId === user.id) memberIds.push(member.userId);
+        }
         cursor = page.pagination.nextCursor;
       } while (cursor);
+
+      if (memberIds.length === 0) {
+        return (
+          <EmptyState
+            title="No employees assigned to your team"
+            description="Ask a workspace administrator to assign an active employee to your team before creating a trip."
+            actionHref="/trips"
+            actionLabel="Back to trips"
+          />
+        );
+      }
+      const profiles = await tenancyRepository.getProfilesByUserIds(memberIds);
+      for (const id of memberIds) {
+        assignees.push({
+          id,
+          label: profiles[id]?.fullName || profiles[id]?.email || id,
+        });
+      }
     }
 
     availableStores = storesResult.items.map((s) => ({

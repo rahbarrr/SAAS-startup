@@ -158,3 +158,5 @@ The dedicated `codex/android-field-operations-ux` branch adds the navy design to
 - Local isolated PostgreSQL verification uses PGlite and repository migrations and seed fixtures. It covers successful assignment, employee visibility, denied role and tenant access, invalid store scope, and audit attribution.
 - Signed-in browser screenshots and hosted verification are pending. Apply the enum migration before the assignment RPC migration in an approved environment.
 - Next function, after manual review: editing assigned trips.
+
+- Assignment review: added the Assigned filter, manager-specific empty states, batched profile lookup, and direct RPC regression checks for invalid plans and audit writes. Complete the follow-up lifecycle before enabling manager assignment in production.
