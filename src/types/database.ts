@@ -9,6 +9,7 @@ export type DbOrganizationStatus = "active" | "suspended" | "archived";
 export type DbInvitationStatus = "pending" | "accepted" | "revoked" | "expired";
 
 export type DbTripStatus =
+  | "assigned"
   | "draft"
   | "submitted"
   | "approved"
@@ -25,6 +26,7 @@ export type DbChecklistAnswerType = "boolean" | "text" | "number" | "select";
 export type DbAiDraftReviewStatus = "pending_review" | "approved" | "rejected";
 
 export type DbTripAuditEventType =
+  | "trip_assigned"
   | "trip_created"
   | "trip_updated"
   | "trip_submitted"
@@ -447,6 +449,14 @@ export interface Database {
       trip_audit_event_type: DbTripAuditEventType;
     };
     Functions: {
+      assign_trip: {
+        Args: {
+          p_org_id: string;
+          p_employee_id: string;
+          p_plan: Record<string, unknown>;
+        };
+        Returns: string;
+      };
       is_active_org_member: {
         Args: { target_org_id: string };
         Returns: boolean;

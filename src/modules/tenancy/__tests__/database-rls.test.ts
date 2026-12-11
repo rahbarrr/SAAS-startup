@@ -115,6 +115,60 @@ describe("PostgreSQL Schema, Migrations, RLS Policies, and Workflow Triggers", (
     }
   }
 
+  it("assigns a trip and audit event atomically within the manager's team", async () => {
+    const plan = {
+      title: "Manager assigned trip",
+      startDate: "2026-12-12",
+      endDate: "2026-12-13",
+      startLocation: "Mumbai",
+      destinationCity: "Pune",
+      stops: [{ storeId: "40000000-0000-4000-8000-000000000001" }],
+    };
+    const assign = (employeeId: string, input = plan) =>
+      db.query<{ id: string }>("select public.assign_trip($1, $2, $3) as id", [
+        ORG_A_ID,
+        employeeId,
+        input,
+      ]);
+
+    for (const actor of [ALICE_ADMIN_ORG_A, FIONA_FIELD_ORG_A, BRENDA_MANAGER_ORG_B]) {
+      await expect(
+        runAsAuthenticatedUser(actor, () => assign(FIONA_FIELD_ORG_A))
+      ).rejects.toMatchObject({ code: "42501" });
+    }
+    await expect(
+      runAsAuthenticatedUser(MARCUS_MANAGER_ORG_A, () => assign(IVAN_INVITED_ORG_A))
+    ).rejects.toMatchObject({ code: "42501" });
+    await expect(
+      runAsAuthenticatedUser(MARCUS_MANAGER_ORG_A, () =>
+        assign(FIONA_FIELD_ORG_A, {
+          ...plan,
+          stops: [{ storeId: STORE_ORG_B }],
+        })
+      )
+    ).rejects.toMatchObject({ code: "22023" });
+
+    const result = await runAsAuthenticatedUser(MARCUS_MANAGER_ORG_A, () =>
+      assign(FIONA_FIELD_ORG_A)
+    );
+    const id = result.rows[0]?.id;
+    expect(id).toBeDefined();
+    const read = () =>
+      db.query("select status, owner_user_id from public.trips where id = $1", [id]);
+    expect((await runAsAuthenticatedUser(FIONA_FIELD_ORG_A, read)).rows).toEqual([
+      { status: "assigned", owner_user_id: FIONA_FIELD_ORG_A },
+    ]);
+    expect((await runAsAuthenticatedUser(BRENDA_MANAGER_ORG_B, read)).rows).toEqual([]);
+    expect(
+      (
+        await db.query(
+          "select actor_user_id, event_type from public.trip_audit_events where trip_id = $1",
+          [id]
+        )
+      ).rows
+    ).toEqual([{ actor_user_id: MARCUS_MANAGER_ORG_A, event_type: "trip_assigned" }]);
+  });
+
   it("prevents duplicate store registrations inside one tenant", async () => {
     const create = (
       org: string,
@@ -349,7 +403,10 @@ describe("PostgreSQL Schema, Migrations, RLS Policies, and Workflow Triggers", (
         verify(
           fixes.map((fix, i) =>
             i === 2
-              ? { ...fix, capturedAt: new Date(Date.now() - 30_000).toISOString() }
+              ? {
+                  ...fix,
+                  capturedAt: new Date(Date.now() - 30_000).toISOString(),
+                }
               : fix
           )
         )

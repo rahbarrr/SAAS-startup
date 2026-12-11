@@ -79,7 +79,7 @@ export function TripsListClient({
             </Link>
           )}
           <Link href="/trips/new" className="btn btn-primary">
-            + Plan New Trip
+            {currentRole === "manager" ? "+ Assign Trip" : "+ Plan New Trip"}
           </Link>
         </div>
       </section>
@@ -253,7 +253,7 @@ export function TripsListClient({
               ? "Plan a multi-store field trip, assign destination stops, and submit for manager approval."
               : "Try broadening your status filters or search query."
           }
-          actionLabel="+ Plan New Trip"
+          actionLabel={currentRole === "manager" ? "+ Assign Trip" : "+ Plan New Trip"}
           actionHref="/trips/new"
         />
       ) : viewMode === "list" ? (
@@ -349,7 +349,13 @@ export function TripsListClient({
                   >
                     <strong>Purpose:</strong> {trip.purpose}
                   </span>
-                  <div style={{ display: "flex", gap: "0.375rem", flexWrap: "wrap" }}>
+                  <div
+                    style={{
+                      display: "flex",
+                      gap: "0.375rem",
+                      flexWrap: "wrap",
+                    }}
+                  >
                     <Link href={`/trips/${trip.id}`} className="btn btn-sm btn-secondary">
                       View Details →
                     </Link>
@@ -412,7 +418,13 @@ export function TripsListClient({
                     <span>{formatUtcDateRange(trip.startDate, trip.endDate)}</span>
                   </div>
                 </div>
-                <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "0.75rem",
+                  }}
+                >
                   <StatusBadge descriptor={getApprovalStatusDescriptor(trip.status)} />
                   <Link href={`/trips/${trip.id}`} className="btn btn-sm btn-secondary">
                     Open

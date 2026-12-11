@@ -30,6 +30,7 @@ export interface EditableStopItem {
 export interface TripPlanFormProps {
   activeOrgId: string;
   tripId?: string;
+  assignees?: readonly { id: string; label: string }[];
   mode: "create" | "edit";
   initialTitle?: string;
   initialPurpose?: string;
@@ -47,6 +48,7 @@ export interface TripPlanFormProps {
 export function TripPlanForm({
   activeOrgId,
   tripId,
+  assignees,
   mode,
   initialTitle = "",
   initialPurpose = "",
@@ -60,6 +62,8 @@ export function TripPlanForm({
   initialStops = [],
   availableStores = [],
 }: TripPlanFormProps): ReactNode {
+  const assigning = mode === "create" && assignees !== undefined;
+  const [employeeId, setEmployeeId] = useState("");
   const [travelMode, setTravelMode] = useState(initialTravelMode);
   const [title, setTitle] = useState(initialTitle);
   const [purpose, setPurpose] = useState(initialPurpose);
@@ -190,34 +194,38 @@ export function TripPlanForm({
     try {
       const endpoint =
         mode === "create"
-          ? `/api/orgs/${activeOrgId}/trips`
+          ? `/api/orgs/${activeOrgId}/trips${assigning ? "/assign" : ""}`
           : `/api/orgs/${activeOrgId}/trips/${tripId}`;
       const method = mode === "create" ? "POST" : "PATCH";
 
+      const plan = {
+        title: title.trim(),
+        purpose: purpose.trim(),
+        travelMode: travelMode || null,
+        startLocation: startLocation.trim(),
+        origin:
+          (travelMode === "car" || travelMode === "bus") &&
+          originLatitude &&
+          originLongitude
+            ? {
+                latitude: Number(originLatitude),
+                longitude: Number(originLongitude),
+              }
+            : null,
+        destinationCity: destinationCity.trim(),
+        startDate,
+        endDate,
+        stops: stops.map((s, idx) => ({
+          storeId: s.storeId,
+          sequenceNumber: idx + 1,
+          plannedAt: s.plannedAt || null,
+          serviceMinutes: s.serviceMinutes ?? null,
+        })),
+      };
       const res = await fetch(endpoint, {
         method,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: title.trim(),
-          purpose: purpose.trim(),
-          travelMode: travelMode || null,
-          startLocation: startLocation.trim(),
-          origin:
-            (travelMode === "car" || travelMode === "bus") &&
-            originLatitude &&
-            originLongitude
-              ? { latitude: Number(originLatitude), longitude: Number(originLongitude) }
-              : null,
-          destinationCity: destinationCity.trim(),
-          startDate,
-          endDate,
-          stops: stops.map((s, idx) => ({
-            storeId: s.storeId,
-            sequenceNumber: idx + 1,
-            plannedAt: s.plannedAt || null,
-            serviceMinutes: s.serviceMinutes ?? null,
-          })),
-        }),
+        body: JSON.stringify(assigning ? { employeeId, plan } : plan),
       });
 
       const payload = (await res.json()) as {
@@ -231,9 +239,11 @@ export function TripPlanForm({
 
       const savedTripId = payload.data?.id || payload.data?.trip?.id || tripId;
       setConfirmation(
-        mode === "create"
-          ? `Draft trip "${title.trim()}" created successfully. Redirecting…`
-          : `Trip "${title.trim()}" updated successfully. Redirecting…`
+        assigning
+          ? `Trip "${title.trim()}" assigned successfully. Redirecting…`
+          : mode === "create"
+            ? `Draft trip "${title.trim()}" created successfully. Redirecting…`
+            : `Trip "${title.trim()}" updated successfully. Redirecting…`
       );
 
       if (savedTripId) {
@@ -265,13 +275,19 @@ export function TripPlanForm({
             ← Back to Field Trips
           </Link>
           <h1 className="page-title">
-            {mode === "create" ? "Plan a trip" : "Edit trip"}
+            {assigning
+              ? "Assign a trip"
+              : mode === "create"
+                ? "Plan a trip"
+                : "Edit trip"}
           </h1>
           <p className="card-meta">
-            Choose your dates and stops, then save a draft or submit it for review.
+            {assigning
+              ? "Choose an employee on your team, trip dates and stops."
+              : "Choose your dates and stops, then save a draft or submit it for review."}
           </p>
         </div>
-        <StatusBadge descriptor={getApprovalStatusDescriptor(status)} />
+        {!assigning && <StatusBadge descriptor={getApprovalStatusDescriptor(status)} />}
       </section>
 
       {status === "approved" ? (
@@ -320,6 +336,27 @@ export function TripPlanForm({
         className="card"
         style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}
       >
+        {assigning && (
+          <label>
+            Assigned employee
+            <select
+              required
+              value={employeeId}
+              onChange={(event) => setEmployeeId(event.target.value)}
+            >
+              <option value="">
+                {assignees?.length
+                  ? "Select an employee"
+                  : "No active employees are assigned to your team"}
+              </option>
+              {assignees?.map((employee) => (
+                <option key={employee.id} value={employee.id}>
+                  {employee.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <label>
           Intercity travel mode
           <select value={travelMode} onChange={(e) => setTravelMode(e.target.value)}>
@@ -336,7 +373,11 @@ export function TripPlanForm({
           <div>
             <label
               htmlFor="trip-title"
-              style={{ display: "block", fontWeight: 600, marginBottom: "0.25rem" }}
+              style={{
+                display: "block",
+                fontWeight: 600,
+                marginBottom: "0.25rem",
+              }}
             >
               Trip Title *
             </label>
@@ -359,7 +400,11 @@ export function TripPlanForm({
           <div>
             <label
               htmlFor="trip-purpose"
-              style={{ display: "block", fontWeight: 600, marginBottom: "0.25rem" }}
+              style={{
+                display: "block",
+                fontWeight: 600,
+                marginBottom: "0.25rem",
+              }}
             >
               Operational Purpose *
             </label>
@@ -428,7 +473,11 @@ export function TripPlanForm({
             <div>
               <label
                 htmlFor="start-location"
-                style={{ display: "block", fontWeight: 600, marginBottom: ".35rem" }}
+                style={{
+                  display: "block",
+                  fontWeight: 600,
+                  marginBottom: ".35rem",
+                }}
               >
                 Starting point *
               </label>
@@ -484,7 +533,11 @@ export function TripPlanForm({
             <div>
               <label
                 htmlFor="destination-city"
-                style={{ display: "block", fontWeight: 600, marginBottom: ".35rem" }}
+                style={{
+                  display: "block",
+                  fontWeight: 600,
+                  marginBottom: ".35rem",
+                }}
               >
                 Destination city / area *
               </label>
@@ -540,7 +593,11 @@ export function TripPlanForm({
           <div>
             <label
               htmlFor="start-date"
-              style={{ display: "block", fontWeight: 600, marginBottom: "0.25rem" }}
+              style={{
+                display: "block",
+                fontWeight: 600,
+                marginBottom: "0.25rem",
+              }}
             >
               Start Date (YYYY-MM-DD) *
             </label>
@@ -562,7 +619,11 @@ export function TripPlanForm({
           <div>
             <label
               htmlFor="end-date"
-              style={{ display: "block", fontWeight: 600, marginBottom: "0.25rem" }}
+              style={{
+                display: "block",
+                fontWeight: 600,
+                marginBottom: "0.25rem",
+              }}
             >
               End Date (YYYY-MM-DD) *
             </label>
@@ -707,7 +768,11 @@ export function TripPlanForm({
                     }}
                   >
                     <div
-                      style={{ display: "flex", flexDirection: "column", gap: "0.2rem" }}
+                      style={{
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: "0.2rem",
+                      }}
                     >
                       <label className="card-meta">
                         Planned arrival (UTC)
@@ -896,15 +961,17 @@ export function TripPlanForm({
         <div className="form-sticky-actions">
           <button
             type="submit"
-            disabled={isSubmitting || stops.length === 0}
+            disabled={isSubmitting || stops.length === 0 || (assigning && !employeeId)}
             className="btn btn-primary"
             style={{ minHeight: "44px" }}
           >
             {isSubmitting
               ? "Saving Trip…"
-              : mode === "create"
-                ? "Save Trip Draft"
-                : "Save Changes"}
+              : assigning
+                ? "Assign Trip"
+                : mode === "create"
+                  ? "Save Trip Draft"
+                  : "Save Changes"}
           </button>
           <Link
             href="/trips"

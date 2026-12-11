@@ -3,6 +3,7 @@ import { TripPlanForm } from "@/components/trips/TripPlanForm";
 import { ErrorState } from "@/components/ui/States";
 import { requireActiveWorkspace } from "@/lib/auth/workspace-context";
 import { SupabaseStoresRepository } from "@/modules/stores/repository";
+import { listMembersForOrg } from "@/modules/tenancy/service";
 import { listStoresForOrg } from "@/modules/stores/service";
 
 export default async function NewTripPage(): Promise<ReactNode> {
@@ -20,6 +21,8 @@ export default async function NewTripPage(): Promise<ReactNode> {
     latitude?: number | null;
     longitude?: number | null;
   }[] = [];
+  const assigning = context.role === "manager";
+  const assignees: { id: string; label: string }[] = [];
   let errorMessage: string | null = null;
 
   try {
@@ -31,6 +34,38 @@ export default async function NewTripPage(): Promise<ReactNode> {
       tenancyRepository,
       storesRepository,
     });
+
+    if (assigning) {
+      let cursor: string | null = null;
+      do {
+        const page = await listMembersForOrg({
+          user,
+          candidateOrgId: activeOrgId,
+          rawQuery: {
+            role: "field_employee",
+            status: "active",
+            limit: 100,
+            cursor: cursor ?? undefined,
+          },
+          repository: tenancyRepository,
+          scopeToAssignedTeam: true,
+        });
+        const members = page.items.filter((member) => member.managerUserId === user.id);
+        const profiles = await tenancyRepository.getProfilesByUserIds(
+          members.map((member) => member.userId)
+        );
+        assignees.push(
+          ...members.map((member) => ({
+            id: member.userId,
+            label:
+              profiles[member.userId]?.fullName ||
+              profiles[member.userId]?.email ||
+              member.userId,
+          }))
+        );
+        cursor = page.pagination.nextCursor;
+      } while (cursor);
+    }
 
     availableStores = storesResult.items.map((s) => ({
       id: s.id,
@@ -55,6 +90,7 @@ export default async function NewTripPage(): Promise<ReactNode> {
   return (
     <TripPlanForm
       mode="create"
+      assignees={assigning ? assignees : undefined}
       activeOrgId={activeOrgId}
       availableStores={availableStores}
     />

@@ -1,5 +1,6 @@
 export const TRIP_STATUSES = [
   "draft",
+  "assigned",
   "submitted",
   "approved",
   "changes_requested",
@@ -23,6 +24,7 @@ export type TripStopStatus = (typeof TRIP_STOP_STATUSES)[number];
 
 export const TRIP_AUDIT_EVENT_TYPES = [
   "trip_created",
+  "trip_assigned",
   "trip_updated",
   "trip_submitted",
   "trip_resubmitted",
@@ -240,6 +242,22 @@ export function buildEmployeeDecisionHistory(detail: TripDetail): {
         requiresEmployeeAction: false,
         decidedBy: trip.decidedBy,
         decidedAt: trip.decidedAt,
+      },
+    };
+  }
+
+  if (trip.status === "assigned") {
+    return {
+      decisions,
+      notification: {
+        channel: "in_app_only",
+        tripId: trip.id,
+        currentStatus: trip.status,
+        headline: "Trip assigned by manager",
+        detail: "Review the trip dates and planned stops.",
+        requiresEmployeeAction: false,
+        decidedBy: null,
+        decidedAt: null,
       },
     };
   }

@@ -149,3 +149,12 @@ A disposable four-store itinerary retained the chosen order, arrival times and s
 ## December 4 Android field operations pass
 
 The dedicated `codex/android-field-operations-ux` branch adds the navy design tokens, native role navigation, Today route actions and queue visibility, an approval inbox, interactive reports and store search. The [Android implementation report](../MOBILE_UI_UX_IMPLEMENTATION_REPORT.md) records the modified files, emulator screenshots, executed checks, and remaining staging and physical-device verification.
+
+
+## Sprint 1: Manager trip assignment
+
+- Managers assign new trips from the web trip planner using an active employee explicitly assigned to their team.
+- Two additive migrations introduce the assigned status and assignment audit event. The database writes a trip, ordered stops, and the audit event in one transaction. Legacy trip states and approval entry points keep their existing behavior.
+- Local isolated PostgreSQL verification uses PGlite and repository migrations and seed fixtures. It covers successful assignment, employee visibility, denied role and tenant access, invalid store scope, and audit attribution.
+- Signed-in browser screenshots and hosted verification are pending. Apply the enum migration before the assignment RPC migration in an approved environment.
+- Next function, after manual review: editing assigned trips.
