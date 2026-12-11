@@ -160,3 +160,30 @@ The dedicated `codex/android-field-operations-ux` branch adds the navy design to
 - Next function, after manual review: editing assigned trips.
 
 - Assignment review: added the Assigned filter, manager-specific empty states, batched profile lookup, and direct RPC regression checks for invalid plans and audit writes. Complete the follow-up lifecycle before enabling manager assignment in production.
+
+## Sprint 1 final implementation review
+
+The manager-assigned workflow is available on the `Bhavesh-sprint-1` branch. Legacy employee requests retain their original approval journey. New assignments have a separate lifecycle and preserve their audit trail.
+
+- Managers can assign and edit trips for active employees explicitly assigned to their team. After activation, a manager can send an audited update and use the web workflow to reschedule an unstarted stop.
+- The assigned employee explicitly starts the trip. Standard geofence verification remains available. A manual visit with a reason is stored as pending verification, and checkout cannot mark it verified.
+- Managers can cancel assigned or active trips with a reason. A cancelled visit is retained with an abandonment timestamp and no longer blocks the employee's next active visit.
+- The employee submits after completing the visits and synchronizing at least one valid evidence object per planned stop. Checkout does not submit the trip. The web interface preserves pending submission intent and offers a retry after evidence sync. The manager's completed work queue uses the actual server review state.
+- Managers can request corrections, employees can add supporting evidence and a correction note, and managers close the resubmitted record. Unverified visits require a manager review note at closure. Ordinary workflow actions are blocked after closure.
+- A manager can read a point explicitly shared by the employee during an active session. Ending tracking removes the shared point. Raw location access stays subject to the existing employee-private policies. Audit events also produce in-app employee notifications.
+
+### Verification
+
+- Web: production build, TypeScript, ESLint, and 697 tests across 78 files passed. The database suite exercised assignment through closure, cancellation during a visit, cross-role denial, late evidence, a missing storage object, and tracking termination.
+- Expo: TypeScript and 79 tests across 17 files passed, including the assigned API route and pending-evidence response.
+- Migration lint validated all 46 migrations without errors or warnings.
+
+### Staging walkthrough
+
+1. Use a test manager and an active employee linked to their team. Assign a trip with an active store, edit it, and open it as the employee.
+2. Start the trip, complete a normal visit and separately try an unverified visit with location denied. Confirm the unverified label remains after checkout.
+3. Try submission before syncing evidence. Confirm the manager's completed-work queue stays unchanged. Synchronize evidence and retry, then open the trip in the manager queue.
+4. Request a correction. Add evidence or a correction note as the employee, resubmit, and close as manager after reviewing the evidence.
+5. In a separate active trip, share a location and cancel while a visit is open. Confirm the tracking session ends, the shared point is unavailable, and the employee can check in on another trip.
+
+Remaining release checks are an authenticated staging walkthrough and physical-device checks for permissions, location sharing, and offline behavior. The mobile review and correction screens link to the browser for evidence work. Automated background submission retries, full offline recovery, and final production retention settings remain outside this Sprint 1 implementation. Hosted migrations, deployment and merge require their own approval.

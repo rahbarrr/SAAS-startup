@@ -33,83 +33,200 @@ describe("FieldTrack Mobile Auth & Trip Loading Workflow", () => {
     vi.restoreAllMocks();
   });
 
+  it("uses the assigned workflow routes and preserves an evidence sync conflict", async () => {
+    const plan = {
+      title: "Assigned field visit",
+      purpose: "Check stock",
+      startDate: "2026-12-12",
+      endDate: "2026-12-12",
+      stops: [{ storeId: "store-1", sequenceNumber: 1 }],
+    };
+    const action = { action: "submit", expectedUpdatedAt: "2026-12-12T08:00:00Z" };
+    const fetchTrip = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ data: { id: "trip-1" } }, { status: 201 }))
+      .mockResolvedValueOnce(
+        Response.json(
+          {
+            error: { message: "Complete all stops and synchronize their evidence first" },
+          },
+          { status: 409 }
+        )
+      );
+    vi.stubGlobal("fetch", fetchTrip);
+    const client = new FieldTrackMobileApiClient({
+      baseUrl: "https://fieldtrack.example",
+      orgId: "org-1",
+      authToken: "test",
+    });
+    await expect(client.assignTrip("employee-1", plan)).resolves.toEqual({
+      id: "trip-1",
+    });
+    await expect(client.runAssignedTripAction("trip-1", action)).rejects.toMatchObject({
+      status: 409,
+      message: "Complete all stops and synchronize their evidence first",
+    });
+    expect(fetchTrip).toHaveBeenNthCalledWith(
+      1,
+      "https://fieldtrack.example/api/orgs/org-1/trips/assign",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ employeeId: "employee-1", plan }),
+      })
+    );
+    expect(fetchTrip).toHaveBeenNthCalledWith(
+      2,
+      "https://fieldtrack.example/api/orgs/org-1/trips/trip-1/lifecycle",
+      expect.objectContaining({ method: "POST", body: JSON.stringify(action) })
+    );
+  });
+
   it("creates and edits a store through the scoped API and surfaces authorization errors", async () => {
     const input = {
-      name: "Market Store", addressLine1: "2 Market Road", city: "Delhi",
-      region: "North", countryCode: "IN", latitude: 0, longitude: 77.21,
+      name: "Market Store",
+      addressLine1: "2 Market Road",
+      city: "Delhi",
+      region: "North",
+      countryCode: "IN",
+      latitude: 0,
+      longitude: 77.21,
     };
     const saved = { id: "test-store", ...input };
-    const fetchStore = vi.fn()
+    const fetchStore = vi
+      .fn()
       .mockResolvedValueOnce(Response.json({ data: saved }, { status: 201 }))
-      .mockResolvedValueOnce(Response.json({ error: { message: "Store access denied" } }, { status: 403 }));
+      .mockResolvedValueOnce(
+        Response.json({ error: { message: "Store access denied" } }, { status: 403 })
+      );
     vi.stubGlobal("fetch", fetchStore);
     const client = new FieldTrackMobileApiClient({
-      baseUrl: "https://fieldtrack.example", orgId: "org-1", authToken: "test",
+      baseUrl: "https://fieldtrack.example",
+      orgId: "org-1",
+      authToken: "test",
     });
 
     await expect(client.saveStore(input)).resolves.toEqual(saved);
-    expect(fetchStore).toHaveBeenNthCalledWith(1, "https://fieldtrack.example/api/orgs/org-1/stores",
-      expect.objectContaining({ method: "POST", body: JSON.stringify(input) }));
-    await expect(client.saveStore(input, saved.id)).rejects.toMatchObject({ status: 403 });
-    expect(fetchStore).toHaveBeenNthCalledWith(2, "https://fieldtrack.example/api/orgs/org-1/stores/test-store",
-      expect.objectContaining({ method: "PATCH" }));
+    expect(fetchStore).toHaveBeenNthCalledWith(
+      1,
+      "https://fieldtrack.example/api/orgs/org-1/stores",
+      expect.objectContaining({ method: "POST", body: JSON.stringify(input) })
+    );
+    await expect(client.saveStore(input, saved.id)).rejects.toMatchObject({
+      status: 403,
+    });
+    expect(fetchStore).toHaveBeenNthCalledWith(
+      2,
+      "https://fieldtrack.example/api/orgs/org-1/stores/test-store",
+      expect.objectContaining({ method: "PATCH" })
+    );
   });
 
   it("loads audit summaries with the server cursor and omits record metadata", async () => {
     const event = {
-      id: "event-1", actionType: "member.role_changed", entityType: "member",
-      actorRole: "admin", createdAt: "2026-12-05T00:00:00Z",
+      id: "event-1",
+      actionType: "member.role_changed",
+      entityType: "member",
+      actorRole: "admin",
+      createdAt: "2026-12-05T00:00:00Z",
     };
-    const fetchAudit = vi.fn().mockResolvedValue(Response.json({
-      data: { items: [{ ...event, reason: "Private note", metadata: { userId: "internal" } }], pagination: { nextCursor: "page-2" } },
-    }));
+    const fetchAudit = vi.fn().mockResolvedValue(
+      Response.json({
+        data: {
+          items: [{ ...event, reason: "Private note", metadata: { userId: "internal" } }],
+          pagination: { nextCursor: "page-2" },
+        },
+      })
+    );
     vi.stubGlobal("fetch", fetchAudit);
     const client = new FieldTrackMobileApiClient({
-      baseUrl: "https://fieldtrack.example", orgId: "org-1", authToken: "test",
+      baseUrl: "https://fieldtrack.example",
+      orgId: "org-1",
+      authToken: "test",
     });
-    await expect(client.listAuditPage("previous+page")).resolves.toEqual({ items: [event], nextCursor: "page-2" });
+    await expect(client.listAuditPage("previous+page")).resolves.toEqual({
+      items: [event],
+      nextCursor: "page-2",
+    });
     expect(fetchAudit).toHaveBeenCalledWith(
       "https://fieldtrack.example/api/orgs/org-1/audit?limit=25&cursor=previous%2Bpage",
-      expect.objectContaining({ method: "GET" }),
+      expect.objectContaining({ method: "GET" })
     );
   });
 
   it("sends membership changes and invitations to the scoped endpoints", async () => {
     const input = { userId: "member", role: "manager" as const, managerUserId: null };
-    const fetchTeam = vi.fn()
+    const fetchTeam = vi
+      .fn()
       .mockResolvedValueOnce(Response.json({ data: input }))
-      .mockResolvedValueOnce(Response.json({ data: { inviteToken: "fixture-token" } }, { status: 201 }))
-      .mockResolvedValueOnce(Response.json({ error: { message: "Forbidden" } }, { status: 403 }));
+      .mockResolvedValueOnce(
+        Response.json({ data: { inviteToken: "fixture-token" } }, { status: 201 })
+      )
+      .mockResolvedValueOnce(
+        Response.json({ error: { message: "Forbidden" } }, { status: 403 })
+      );
     vi.stubGlobal("fetch", fetchTeam);
     const client = new FieldTrackMobileApiClient({
-      baseUrl: "https://fieldtrack.example", orgId: "org-1", authToken: "test",
+      baseUrl: "https://fieldtrack.example",
+      orgId: "org-1",
+      authToken: "test",
     });
     await expect(client.updateTeamMember(input)).resolves.toEqual(input);
-    await expect(client.inviteTeamMember("qa@example.test", "manager")).resolves.toEqual({ inviteToken: "fixture-token" });
+    await expect(client.inviteTeamMember("qa@example.test", "manager")).resolves.toEqual({
+      inviteToken: "fixture-token",
+    });
     await expect(client.updateTeamMember(input)).rejects.toMatchObject({ status: 403 });
-    expect(fetchTeam).toHaveBeenNthCalledWith(1, "https://fieldtrack.example/api/orgs/org-1/members",
-      expect.objectContaining({ method: "PATCH", body: JSON.stringify(input) }));
-    expect(fetchTeam).toHaveBeenNthCalledWith(2, "https://fieldtrack.example/api/orgs/org-1/invitations",
-      expect.objectContaining({ method: "POST", body: JSON.stringify({ email: "qa@example.test", role: "manager", expiresInHours: 72 }) }));
+    expect(fetchTeam).toHaveBeenNthCalledWith(
+      1,
+      "https://fieldtrack.example/api/orgs/org-1/members",
+      expect.objectContaining({ method: "PATCH", body: JSON.stringify(input) })
+    );
+    expect(fetchTeam).toHaveBeenNthCalledWith(
+      2,
+      "https://fieldtrack.example/api/orgs/org-1/invitations",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          email: "qa@example.test",
+          role: "manager",
+          expiresInHours: 72,
+        }),
+      })
+    );
   });
 
   it("projects the subscription summary without retaining payment identifiers", async () => {
-    const fetchBilling = vi.fn().mockResolvedValue(Response.json({
-      data: {
-        subscription: { planTier: "pilot", status: "trialing", seatCount: 10, providerCustomerId: "private" },
-        usage: { activeAndInvitedMembers: 3, activeStores: 5, monthlyVisits: 9 },
-        access: { message: "Trial active" },
-      },
-    }));
+    const fetchBilling = vi.fn().mockResolvedValue(
+      Response.json({
+        data: {
+          subscription: {
+            planTier: "pilot",
+            status: "trialing",
+            seatCount: 10,
+            providerCustomerId: "private",
+          },
+          usage: { activeAndInvitedMembers: 3, activeStores: 5, monthlyVisits: 9 },
+          access: { message: "Trial active" },
+        },
+      })
+    );
     vi.stubGlobal("fetch", fetchBilling);
     const client = new FieldTrackMobileApiClient({
-      baseUrl: "https://fieldtrack.example", orgId: "org-1", authToken: "test",
+      baseUrl: "https://fieldtrack.example",
+      orgId: "org-1",
+      authToken: "test",
     });
     await expect(client.getWorkspaceBilling()).resolves.toEqual({
-      plan: "pilot", status: "trialing", seats: 10, members: 3, stores: 5, visits: 9, access: "Trial active",
+      plan: "pilot",
+      status: "trialing",
+      seats: 10,
+      members: 3,
+      stores: 5,
+      visits: 9,
+      access: "Trial active",
     });
     expect(fetchBilling).toHaveBeenCalledWith(
-      "https://fieldtrack.example/api/orgs/org-1/billing", expect.objectContaining({ method: "GET" }),
+      "https://fieldtrack.example/api/orgs/org-1/billing",
+      expect.objectContaining({ method: "GET" })
     );
   });
 
@@ -118,12 +235,14 @@ describe("FieldTrack Mobile Auth & Trip Loading Workflow", () => {
     const fetchReport = vi.fn().mockResolvedValue(Response.json({ data }));
     vi.stubGlobal("fetch", fetchReport);
     const client = new FieldTrackMobileApiClient({
-      baseUrl: "https://fieldtrack.example", orgId: "org-1", authToken: "test",
+      baseUrl: "https://fieldtrack.example",
+      orgId: "org-1",
+      authToken: "test",
     });
     await expect(client.getPersonalVisitReport()).resolves.toEqual(data);
     expect(fetchReport).toHaveBeenCalledWith(
       "https://fieldtrack.example/api/orgs/org-1/reports?scope=personal",
-      expect.objectContaining({ method: "GET" }),
+      expect.objectContaining({ method: "GET" })
     );
   });
 
@@ -345,16 +464,14 @@ describe("FieldTrack Mobile Auth & Trip Loading Workflow", () => {
   });
 
   it("loads a notification trip through the workspace API and preserves a denial", async () => {
-    const fetchTrip = vi
-      .fn()
-      .mockResolvedValue(
-        new Response(
-          JSON.stringify({
-            error: { message: "This trip is outside your assigned team." },
-          }),
-          { status: 403 }
-        )
-      );
+    const fetchTrip = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          error: { message: "This trip is outside your assigned team." },
+        }),
+        { status: 403 }
+      )
+    );
     vi.stubGlobal("fetch", fetchTrip);
     const client = new FieldTrackMobileApiClient({
       baseUrl: "https://fieldtrack.example",
