@@ -324,7 +324,29 @@ export function TripReviewItems({
               >
                 Download receipt
               </a>
-              {item.history.at(-1)?.note && <p>{item.history.at(-1)?.note}</p>}
+              {item.history.length > 0 && (
+                <details open={item.status === "correction_requested"}>
+                  <summary>Expense decision history</summary>
+                  <ol>
+                    {item.history.map((entry, index) => (
+                      <li key={`${entry.at}-${index}`}>
+                        {entry.action === "approve_expense"
+                          ? "Approved"
+                          : entry.action === "request_expense_correction"
+                            ? "Correction requested"
+                            : entry.action === "resubmit_expense"
+                              ? "Resubmitted"
+                              : entry.action}
+                        {" · "}
+                        <time dateTime={entry.at}>
+                          {entry.at.slice(0, 16).replace("T", " ")} UTC
+                        </time>
+                        {entry.note && <p>{entry.note}</p>}
+                      </li>
+                    ))}
+                  </ol>
+                </details>
+              )}
               {isManager && item.status === "pending" && (
                 <>
                   <ReviewForm

@@ -1860,6 +1860,16 @@ describe("PostgreSQL Schema, Migrations, RLS Policies, and Workflow Triggers", (
       )
     ).rejects.toMatchObject({ code: "22023" });
 
+    for (const invalidAnswer of [null, "true"]) {
+      await expect(
+        runAsAuthenticatedUser(employee, () =>
+          db.query(
+            "update public.visit_checklist_items set answer_value=$2::jsonb,completed_at=now(),completed_by=$3 where visit_id=$1",
+            [visit.id, JSON.stringify(invalidAnswer), employee]
+          )
+        )
+      ).rejects.toMatchObject({ code: "22023" });
+    }
     const timestamps = await db.query<{ original: boolean; separate: boolean }>(
       "select check_in_device_timestamp=$2::timestamptz as original, checked_in_at<>check_in_device_timestamp as separate from visits where id=$1",
       [visit.id, deviceCheckInAt]

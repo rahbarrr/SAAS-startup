@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { FieldTrackMobileApiClient, MobileRequestError } from "../services/api";
-import { syncVisitOperations, visitRetryDelay } from "../services/visitOutbox";
+import {
+  canRecoverUnverifiedCheckIn,
+  recoverUnverifiedCheckIn,
+  syncVisitOperations,
+  visitRetryDelay,
+} from "../services/visitOutbox";
 
 const { db, clearVisitNoteDraft } = vi.hoisted(() => ({
   clearVisitNoteDraft: vi.fn(),
@@ -21,6 +26,46 @@ vi.mock("../services/pendingEvidence", () => ({ removePendingEvidence: vi.fn() }
 vi.mock("expo-secure-store", () => ({}));
 
 describe("visit outbox", () => {
+  it("converts a rejected GPS check-in in place and preserves the original capture time", async () => {
+    const deviceRecordedAt = "2026-12-12T09:00:00.000Z";
+    const row = {
+      id: "checkin:stop",
+      trip_id: "trip",
+      created_at: Date.parse(deviceRecordedAt),
+      attempts: 1,
+      next_attempt: 0,
+      failure:
+        "You are outside this store’s geofence. Move closer and get a fresh GPS reading.",
+      payload: JSON.stringify({
+        kind: "check-in",
+        allowStaleLocationReview: true,
+        params: { tripStopId: "stop", deviceRecordedAt, idempotencyKey: "checkin:stop" },
+      }),
+    };
+    expect(canRecoverUnverifiedCheckIn({ ...row, failure: "Trip unavailable" })).toBe(
+      false
+    );
+    db.runAsync.mockResolvedValueOnce({ changes: 1 });
+    await recoverUnverifiedCheckIn(
+      "employee-org",
+      row,
+      "  Store entrance is around the block. "
+    );
+    expect(db.runAsync).toHaveBeenCalledWith(
+      expect.stringContaining("UPDATE visit_outbox SET payload"),
+      JSON.stringify({
+        kind: "manual-visit",
+        stopId: "stop",
+        note: "Store entrance is around the block.",
+        deviceRecordedAt,
+      }),
+      "employee-org",
+      row.id,
+      row.payload,
+      row.failure
+    );
+  });
+
   it("confirms evidence before submitting even if the employee queued the submission first", async () => {
     const client = new FieldTrackMobileApiClient({
       baseUrl: "https://fieldtrack.example",

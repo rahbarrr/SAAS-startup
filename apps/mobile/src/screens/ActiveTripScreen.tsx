@@ -47,7 +47,9 @@ import { ConsentManager } from "../services/consent";
 import { calculateDistanceMeters, GeofenceManager } from "../services/geofencing";
 import { LiveTrackingManager } from "../services/liveTracking";
 import {
+  canRecoverUnverifiedCheckIn,
   discardFailedVisitOperation,
+  recoverUnverifiedCheckIn,
   listVisitOperations,
   outboxScope,
   queueVisitOperation,
@@ -224,6 +226,10 @@ export function ActiveTripScreen({
   const localStopId = localCheckIn?.id.split(":")[1];
   const activeVisitId = confirmedVisitId ?? (localStopId ? `local:${localStopId}` : null);
   const failedOperation = pending.find((row) => row.failure);
+  const [recovery, setRecovery] = useState<{ operationId: string; reason: string }>();
+  const [recovering, setRecovering] = useState(false);
+  const recoveryReason =
+    recovery?.operationId === failedOperation?.id ? (recovery?.reason ?? "") : "";
   const [readyNotesVisitId, setReadyNotesVisitId] = useState<string | null>(null);
   const [noteSaveStatus, setNoteSaveStatus] = useState("");
   const [savingNotes, setSavingNotes] = useState(false);
@@ -963,8 +969,49 @@ export function ActiveTripScreen({
                     <Text accessibilityRole="alert" style={styles.errorText}>
                       {failedOperation.failure}
                     </Text>
+                    {trip.managerAssigned &&
+                      canRecoverUnverifiedCheckIn(failedOperation) && (
+                        <>
+                          <TextInput
+                            accessibilityLabel="Reason for unverified check-in"
+                            placeholder="Reason for unverified check-in"
+                            placeholderTextColor={theme.colors.textMuted}
+                            style={styles.notesInput}
+                            value={recoveryReason}
+                            maxLength={1000}
+                            editable={!recovering}
+                            onChangeText={(reason) =>
+                              setRecovery({ operationId: failedOperation.id, reason })
+                            }
+                          />
+                          <VisitAction
+                            title="Send unverified check-in for review"
+                            disabled={recovering || recoveryReason.trim().length < 3}
+                            onPress={() => {
+                              setRecovering(true);
+                              void recoverUnverifiedCheckIn(
+                                scope,
+                                failedOperation,
+                                recoveryReason
+                              )
+                                .then(() => {
+                                  setRecovery(undefined);
+                                  return syncVisitOperations(scope, apiClient);
+                                })
+                                .catch((error) =>
+                                  Alert.alert(
+                                    "Could not update saved check-in",
+                                    error instanceof Error ? error.message : "Try again."
+                                  )
+                                )
+                                .finally(() => setRecovering(false));
+                            }}
+                          />
+                        </>
+                      )}
                     <VisitAction
                       title="Retry sync"
+                      disabled={recovering}
                       onPress={() => {
                         void retryVisitOperation(scope, failedOperation.id)
                           .then(() => syncVisitOperations(scope, apiClient))
@@ -978,6 +1025,7 @@ export function ActiveTripScreen({
                     />
                     <VisitAction
                       title="Discard failed action"
+                      disabled={recovering}
                       onPress={() =>
                         Alert.alert(
                           "Discard failed action?",

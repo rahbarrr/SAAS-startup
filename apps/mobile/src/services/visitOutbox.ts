@@ -61,6 +61,7 @@ export type VisitOperation =
     };
 
 export interface VisitOutboxRow {
+  created_at: number;
   id: string;
   trip_id: string;
   payload: string;
@@ -174,6 +175,58 @@ export async function retryVisitOperation(scope: string, id: string) {
     scope,
     id
   );
+  notify();
+}
+
+const checkInLocationFailures = new Set([
+  "A device location is required to check in.",
+  "The location reading is stale or has an invalid timestamp. Get a fresh GPS reading.",
+  "GPS accuracy must be 50 metres or better. Get a fresh GPS reading.",
+  "You are outside this store’s geofence. Move closer and get a fresh GPS reading.",
+  "This store has no enabled geofence. Contact your workspace administrator.",
+]);
+
+export function canRecoverUnverifiedCheckIn(row: VisitOutboxRow) {
+  if (
+    !row.id.startsWith("checkin:") ||
+    !row.failure ||
+    !checkInLocationFailures.has(row.failure)
+  )
+    return false;
+  const operation = JSON.parse(row.payload) as VisitOperation;
+  return operation.kind === "check-in" && operation.allowStaleLocationReview === true;
+}
+
+export async function recoverUnverifiedCheckIn(
+  scope: string,
+  row: VisitOutboxRow,
+  reason: string
+) {
+  const note = reason.trim();
+  if (!canRecoverUnverifiedCheckIn(row) || note.length < 3 || note.length > 1000)
+    throw new Error("Enter a reason of 3 to 1000 characters for this check-in.");
+  const operation = JSON.parse(row.payload) as Extract<
+    VisitOperation,
+    { kind: "check-in" }
+  >;
+  const result = await (
+    await getDatabase()
+  ).runAsync(
+    "UPDATE visit_outbox SET payload = ?, attempts = 0, next_attempt = 0, failure = NULL WHERE scope = ? AND id = ? AND payload = ? AND failure = ?",
+    JSON.stringify({
+      kind: "manual-visit",
+      stopId: operation.params.tripStopId,
+      note,
+      deviceRecordedAt:
+        operation.params.deviceRecordedAt ?? new Date(row.created_at).toISOString(),
+    } satisfies VisitOperation),
+    scope,
+    row.id,
+    row.payload,
+    row.failure
+  );
+  if (result.changes !== 1)
+    throw new Error("The saved check-in changed. Refresh and try again.");
   notify();
 }
 
