@@ -166,6 +166,49 @@ describe("PostgreSQL Schema, Migrations, RLS Policies, and Workflow Triggers", (
       { id: stopId },
     ]);
     expect((await runAsAuthenticatedUser(BRENDA_MANAGER_ORG_B, read)).rows).toEqual([]);
+
+    const evidenceId = "90000000-0000-4000-8000-000000000002";
+    const saveEvidence = (confirm: boolean) =>
+      db.query<{ storage_path: string; confirmed_at: Date | null }>(
+        "select storage_path, confirmed_at from public.save_unplanned_stop_evidence($1,$2,$3,$4,'image/jpeg','Visit photo',$5)",
+        [ORG_A_ID, tripId, stopId, evidenceId, confirm]
+      );
+    const ticket = await runAsAuthenticatedUser(FIONA_FIELD_ORG_A, () =>
+      saveEvidence(false)
+    );
+    const attachment = ticket.rows[0];
+    if (!attachment) throw new Error("Evidence registration failed");
+    const readEvidence = () =>
+      db.query("select id from public.unplanned_stop_evidence where trip_id=$1", [
+        tripId,
+      ]);
+    expect(
+      (await runAsAuthenticatedUser(MARCUS_MANAGER_ORG_A, readEvidence)).rows
+    ).toEqual([]);
+    await expect(
+      runAsAuthenticatedUser(FIONA_FIELD_ORG_A, () => saveEvidence(true))
+    ).rejects.toMatchObject({ code: "40001" });
+    await expect(
+      runAsAuthenticatedUser(MARCUS_MANAGER_ORG_A, () => saveEvidence(false))
+    ).rejects.toMatchObject({ code: "42501" });
+    await db.query(
+      "insert into storage.objects (bucket_id, name) values ('visit-evidence',$1)",
+      [attachment.storage_path]
+    );
+    const confirmed = await runAsAuthenticatedUser(FIONA_FIELD_ORG_A, () =>
+      saveEvidence(false)
+    );
+    expect(confirmed.rows[0]?.confirmed_at).toBeInstanceOf(Date);
+    const replayed = await runAsAuthenticatedUser(FIONA_FIELD_ORG_A, () =>
+      saveEvidence(true)
+    );
+    expect(replayed.rows).toEqual(confirmed.rows);
+    expect(
+      (await runAsAuthenticatedUser(MARCUS_MANAGER_ORG_A, readEvidence)).rows
+    ).toEqual([{ id: evidenceId }]);
+    expect(
+      (await runAsAuthenticatedUser(BRENDA_MANAGER_ORG_B, readEvidence)).rows
+    ).toEqual([]);
   });
 
   it("assigns a trip and audit event atomically within the manager's team", async () => {

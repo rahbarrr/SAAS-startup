@@ -104,7 +104,9 @@ export default async function TripDetailPage(
   const unplannedStops = tripDetail.trip.managerAssigned
     ? await supabase
         .from("trip_unplanned_stops")
-        .select("id, name, category, reason, device_recorded_at")
+        .select(
+          "id, name, category, reason, device_recorded_at, unplanned_stop_evidence(id, caption)"
+        )
         .eq("organization_id", activeOrgId)
         .eq("trip_id", tripId)
         .order("device_recorded_at")

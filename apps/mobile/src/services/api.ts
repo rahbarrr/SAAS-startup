@@ -648,6 +648,22 @@ export class FieldTrackMobileApiClient {
     return this.request<{ id: string }>("trips/assign", { employeeId, plan });
   }
 
+  saveUnplannedStopEvidence(
+    tripId: string,
+    stopId: string,
+    input: {
+      evidenceId: string;
+      fileType: "image/jpeg" | "application/pdf";
+      caption: string;
+      confirm: boolean;
+    }
+  ) {
+    return this.request<{ confirmed: boolean; signedUploadUrl: string | null }>(
+      `trips/${encodeURIComponent(tripId)}/unplanned-stops/${encodeURIComponent(stopId)}/evidence`,
+      input
+    );
+  }
+
   runAssignedTripAction<T = unknown>(tripId: string, input: Record<string, unknown>) {
     return this.request<T>(`trips/${encodeURIComponent(tripId)}/lifecycle`, input);
   }

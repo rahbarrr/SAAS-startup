@@ -114,6 +114,47 @@ describe("visit outbox", () => {
     );
   });
 
+  it("reconciles already uploaded unplanned-stop evidence without uploading twice", async () => {
+    const client = new FieldTrackMobileApiClient({
+      baseUrl: "https://fieldtrack.example",
+      authToken: "test-token",
+      orgId: "org",
+    });
+    const save = vi.spyOn(client, "saveUnplannedStopEvidence").mockResolvedValue({
+      confirmed: true,
+      signedUploadUrl: null,
+    });
+    db.getAllAsync.mockResolvedValueOnce([
+      {
+        id: "attachment",
+        trip_id: "trip",
+        attempts: 1,
+        next_attempt: 0,
+        failure: null,
+        payload: JSON.stringify({
+          kind: "evidence",
+          visitId: "stop",
+          unplannedStopId: "stop",
+          fileType: "image/jpeg",
+          filename: "visit.jpg",
+          fileSize: 15,
+        }),
+      },
+    ]);
+    await syncVisitOperations("unplanned-evidence-test", client);
+    expect(save).toHaveBeenCalledExactlyOnceWith("trip", "stop", {
+      evidenceId: "attachment",
+      fileType: "image/jpeg",
+      caption: "visit.jpg",
+      confirm: false,
+    });
+    expect(db.runAsync).toHaveBeenCalledWith(
+      "DELETE FROM visit_outbox WHERE scope = ? AND id = ?",
+      "unplanned-evidence-test",
+      "attachment"
+    );
+  });
+
   it("syncs an explicitly unverified visit without requesting GPS verification", async () => {
     const client = new FieldTrackMobileApiClient({
       baseUrl: "https://fieldtrack.example",

@@ -5,6 +5,7 @@ import type { FieldTrackMobileApiClient } from "../services/api";
 import { queueVisitOperation, syncVisitOperations } from "../services/visitOutbox";
 import { createThemedStyles } from "../theme";
 import { ActionSheet } from "./ActionSheet";
+import { VisitEvidence } from "./VisitEvidence";
 import { VisitAction } from "./VisitAction";
 
 const categories = ["customer", "hotel", "restaurant", "transport", "other"] as const;
@@ -13,12 +14,15 @@ export function UnplannedStopForm({
   scope,
   tripId,
   client,
+  userId,
 }: {
   scope: string;
   tripId: string;
+  userId: string;
   client: FieldTrackMobileApiClient;
 }) {
   const { styles } = useStyles();
+  const [savedStopId, setSavedStopId] = useState<string>();
   const [visible, setVisible] = useState(false);
   const [name, setName] = useState("");
   const [reason, setReason] = useState("");
@@ -30,6 +34,7 @@ export function UnplannedStopForm({
   function close() {
     if (savingRef.current) return;
     setVisible(false);
+    setSavedStopId(undefined);
     setName("");
     setReason("");
     setCategory("other");
@@ -53,8 +58,7 @@ export function UnplannedStopForm({
           deviceRecordedAt: new Date().toISOString(),
         },
       });
-      savingRef.current = false;
-      close();
+      setSavedStopId(stopId);
       void syncVisitOperations(scope, client).catch(() => {});
     } catch {
       setError("Could not save the stop on this device. Try again.");
@@ -71,49 +75,65 @@ export function UnplannedStopForm({
         <Text accessibilityRole="header" style={styles.heading}>
           Add unplanned stop
         </Text>
-        <Text style={styles.label}>Stop name</Text>
-        <TextInput
-          accessibilityLabel="Stop name"
-          style={styles.input}
-          editable={!saving}
-          value={name}
-          maxLength={120}
-          onChangeText={setName}
-        />
-        <Text style={styles.label}>Category</Text>
-        <View accessibilityRole="radiogroup" style={styles.categories}>
-          {categories.map((option) => (
-            <VisitAction
-              key={option}
-              title={option[0]?.toUpperCase() + option.slice(1)}
-              checked={category === option}
-              disabled={saving}
-              onPress={() => setCategory(option)}
+        {savedStopId ? (
+          <>
+            <Text style={styles.label}>Stop saved. You can attach a photo or PDF.</Text>
+            <VisitEvidence
+              client={client}
+              tripId={tripId}
+              userId={userId}
+              visitId={savedStopId}
+              unplannedStopId={savedStopId}
             />
-          ))}
-        </View>
-        <Text style={styles.label}>Reason for the stop</Text>
-        <TextInput
-          accessibilityLabel="Reason for the stop"
-          style={styles.input}
-          editable={!saving}
-          value={reason}
-          maxLength={1000}
-          onChangeText={setReason}
-          multiline
-        />
-        {error && (
-          <Text accessibilityRole="alert" style={styles.label}>
-            {error}
-          </Text>
+            <VisitAction title="Done" onPress={close} />
+          </>
+        ) : (
+          <>
+            <Text style={styles.label}>Stop name</Text>
+            <TextInput
+              accessibilityLabel="Stop name"
+              style={styles.input}
+              editable={!saving}
+              value={name}
+              maxLength={120}
+              onChangeText={setName}
+            />
+            <Text style={styles.label}>Category</Text>
+            <View accessibilityRole="radiogroup" style={styles.categories}>
+              {categories.map((option) => (
+                <VisitAction
+                  key={option}
+                  title={option[0]?.toUpperCase() + option.slice(1)}
+                  checked={category === option}
+                  disabled={saving}
+                  onPress={() => setCategory(option)}
+                />
+              ))}
+            </View>
+            <Text style={styles.label}>Reason for the stop</Text>
+            <TextInput
+              accessibilityLabel="Reason for the stop"
+              style={styles.input}
+              editable={!saving}
+              value={reason}
+              maxLength={1000}
+              onChangeText={setReason}
+              multiline
+            />
+            {error && (
+              <Text accessibilityRole="alert" style={styles.label}>
+                {error}
+              </Text>
+            )}
+            <VisitAction
+              title={saving ? "Saving…" : "Save stop"}
+              primary
+              disabled={saving || !name.trim() || reason.trim().length < 3}
+              onPress={() => void save()}
+            />
+            <VisitAction title="Cancel" disabled={saving} onPress={close} />
+          </>
         )}
-        <VisitAction
-          title={saving ? "Saving…" : "Save stop"}
-          primary
-          disabled={saving || !name.trim() || reason.trim().length < 3}
-          onPress={() => void save()}
-        />
-        <VisitAction title="Cancel" disabled={saving} onPress={close} />
       </ActionSheet>
     </>
   );

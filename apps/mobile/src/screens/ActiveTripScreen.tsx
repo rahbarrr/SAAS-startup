@@ -932,12 +932,14 @@ export function ActiveTripScreen({
             {scope &&
               trip.managerAssigned &&
               trip.status === "in_progress" &&
+              currentUserId &&
               trip.ownerUserId === currentUserId && (
                 <UnplannedStopForm
                   key={trip.id}
                   scope={scope}
                   tripId={trip.id}
                   client={apiClient}
+                  userId={currentUserId}
                 />
               )}
             {pending.length > 0 && (

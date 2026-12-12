@@ -1,6 +1,7 @@
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
 import { manipulateAsync, SaveFormat } from "expo-image-manipulator";
+import { randomUUID } from "expo-crypto";
 import { File } from "expo-file-system";
 import { fetch as expoFetch } from "expo/fetch";
 import React, { useEffect, useRef, useState } from "react";
@@ -21,11 +22,13 @@ export function VisitEvidence({
   visitId,
   tripId,
   userId,
+  unplannedStopId,
 }: {
   client: FieldTrackMobileApiClient;
   visitId: string;
   tripId: string;
   userId?: string;
+  unplannedStopId?: string;
 }) {
   const { styles } = useStyles();
   const [selection, setSelection] = useState<DocumentPicker.DocumentPickerAsset | null>(
@@ -132,7 +135,9 @@ export function VisitEvidence({
         throw new Error("Select a non-empty file up to 25 MiB.");
       if (userId) {
         const scope = outboxScope(client, userId);
-        const id = `pdf-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+        const id = unplannedStopId
+          ? randomUUID()
+          : `pdf-${Date.now()}-${Math.random().toString(36).slice(2)}`;
         copyPendingEvidence(selection.uri, id);
         latestUploadId.current = id;
         try {
@@ -140,6 +145,7 @@ export function VisitEvidence({
             kind: "evidence",
             fileType,
             visitId,
+            unplannedStopId,
             filename: selection.name,
             fileSize: size,
           });

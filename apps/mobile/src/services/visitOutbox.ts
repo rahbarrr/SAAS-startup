@@ -52,6 +52,7 @@ export type VisitOperation =
     }
   | {
       kind: "pdf" | "evidence";
+      unplannedStopId?: string;
       fileType?: "application/pdf" | "image/jpeg";
       visitId: string;
       filename: string;
@@ -378,6 +379,51 @@ async function drainVisitOperations(scope: string, client: FieldTrackMobileApiCl
         case "pdf":
         case "evidence": {
           const fileType = operation.fileType ?? "application/pdf";
+          if (operation.unplannedStopId) {
+            const input = {
+              evidenceId: row.id,
+              fileType,
+              caption: operation.filename.slice(0, 500),
+              confirm: false,
+            };
+            const ticket = await client.saveUnplannedStopEvidence(
+              row.trip_id,
+              operation.unplannedStopId,
+              input
+            );
+            if (!ticket.confirmed) {
+              const file = getPendingEvidence(row.id);
+              if (!ticket.signedUploadUrl || !file.exists)
+                throw new MobileRequestError(
+                  "The queued evidence cannot be uploaded.",
+                  422
+                );
+              const response = await expoFetch(ticket.signedUploadUrl, {
+                method: "PUT",
+                headers: { "Content-Type": fileType },
+                body: file,
+              });
+              if (!response.ok)
+                throw new MobileRequestError(
+                  "Evidence storage upload failed.",
+                  response.status
+                );
+              await client.saveUnplannedStopEvidence(
+                row.trip_id,
+                operation.unplannedStopId,
+                {
+                  ...input,
+                  confirm: true,
+                }
+              );
+            }
+            try {
+              removePendingEvidence(row.id);
+            } catch {
+              /* Sign-out clears remaining local files. */
+            }
+            break;
+          }
           const visitId = await resolveVisitId(scope, operation.visitId);
           let path = operation.storagePath;
           if (!path) {

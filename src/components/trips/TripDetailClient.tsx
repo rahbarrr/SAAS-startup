@@ -50,6 +50,7 @@ export interface TripDetailClientProps {
     category: string;
     reason: string;
     device_recorded_at: string;
+    unplanned_stop_evidence: { id: string; caption: string }[];
   }[];
   unplannedStopsUnavailable?: boolean;
   progress?: ReturnType<typeof calculateTripProgress>;
@@ -971,6 +972,15 @@ export function TripDetailClient({
                         Unverified
                       </p>
                       <p>{stop.reason}</p>
+                      {stop.unplanned_stop_evidence.map((file) => (
+                        <a
+                          key={file.id}
+                          className="card-meta"
+                          href={`/api/orgs/${activeOrgId}/trips/${trip.id}/unplanned-stops/${stop.id}/evidence?evidenceId=${file.id}`}
+                        >
+                          Download {file.caption}
+                        </a>
+                      ))}
                     </li>
                   ))}
                 </ul>
