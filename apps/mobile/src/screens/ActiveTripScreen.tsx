@@ -817,7 +817,9 @@ export function ActiveTripScreen({
     acceptedVisit?.verificationStatus === "verified" &&
     acceptedVisit.checkInDeviceTimestamp;
   const awaitingAssignedChecklist = Boolean(
-    trip.managerAssigned && activeVisitId?.startsWith("local:")
+    trip.managerAssigned &&
+    trip.executionChecklist === undefined &&
+    activeVisitId?.startsWith("local:")
   );
   const canCheckout =
     notesReady &&
@@ -1087,6 +1089,7 @@ export function ActiveTripScreen({
                     tripId={trip.id}
                     userId={currentUserId}
                     usingCachedTrip={usingCachedTrip}
+                    executionChecklist={trip.executionChecklist}
                   />
                 )}
                 <View style={styles.notesPanel}>

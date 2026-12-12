@@ -723,6 +723,11 @@ export function TripRequestScreen({
                           />
                         )}
                         {sharedPoint && <Text style={styles.meta}>{sharedPoint}</Text>}
+                        <VisitAction
+                          title="Open follow-ups and expenses in browser"
+                          disabled={busy}
+                          onPress={openPlanner}
+                        />
                         {((manager &&
                           ["assigned", "in_progress", "submitted_for_review"].includes(
                             trip.status

@@ -26,6 +26,7 @@ interface RawTripStopRecord {
 
 export interface RawTripDetailResponse {
   executionStores?: RawStoreRecord[];
+  executionChecklist?: MobileTrip["executionChecklist"];
   progress?: MobileTrip["progress"];
   trip: {
     id: string;
@@ -753,6 +754,7 @@ export class FieldTrackMobileApiClient {
       title: detail.trip.title,
       status: detail.trip.status,
       managerAssigned: detail.trip.managerAssigned,
+      executionChecklist: detail.executionChecklist,
       ownerUserId: detail.trip.ownerUserId,
       startDate: detail.trip.startDate,
       endDate: detail.trip.endDate,

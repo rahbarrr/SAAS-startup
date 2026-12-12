@@ -1814,6 +1814,22 @@ describe("PostgreSQL Schema, Migrations, RLS Policies, and Workflow Triggers", (
       stopId: stop?.id ?? "",
       plannedAt: "2026-12-12T10:00:00Z",
     });
+    const preview = () =>
+      db.query<{ checklist: unknown }>(
+        "select public.preview_assigned_visit_checklist($1,$2) as checklist",
+        [org, tripId]
+      );
+    expect((await runAsAuthenticatedUser(employee, preview)).rows[0]?.checklist).toEqual([
+      {
+        questionKey: revision.replaceAll("-", "") + "_1",
+        label: "Confirm store visit",
+        answerType: "boolean",
+        required: true,
+      },
+    ]);
+    expect(
+      (await runAsAuthenticatedUser(BRENDA_MANAGER_ORG_B, preview)).rows[0]?.checklist
+    ).toBeNull();
     const visit = await checkIn(tripId);
     expect(visit.verification_status).toBe("pending_review");
     expect((await checkIn(tripId)).id).toBe(visit.id);
@@ -1875,6 +1891,90 @@ describe("PostgreSQL Schema, Migrations, RLS Policies, and Workflow Triggers", (
       [path]
     );
 
+    const saveReviewItem = (actor: string, input: Record<string, unknown>) =>
+      runAsAuthenticatedUser(actor, () =>
+        db.query<{ id: string }>(
+          "select public.record_trip_review_item($1,$2,$3) as id",
+          [org, tripId, input]
+        )
+      );
+    const expenseInput = {
+      action: "submit_expense",
+      visitId: visit.id,
+      amountMinor: 34000,
+      currency: "INR",
+      category: "transport",
+    };
+    const receipt = await db.query<{ id: string }>(
+      "select id from public.visit_evidence where storage_path=$1",
+      [path]
+    );
+    const receiptId = receipt.rows[0]?.id;
+    if (!receiptId) throw new Error("Receipt fixture missing");
+    const expenseResult = await saveReviewItem(employee, { ...expenseInput, receiptId });
+    const expenseId = expenseResult.rows[0]?.id;
+    if (!expenseId) throw new Error("Expense creation failed");
+    await expect(
+      saveReviewItem(employee, { ...expenseInput, receiptId })
+    ).rejects.toMatchObject({ code: "23505" });
+    const followUpResult = await saveReviewItem(employee, {
+      action: "create_follow_up",
+      visitId: visit.id,
+      description: "Confirm the display",
+      dueDate: "2026-12-20",
+    });
+    const followUpId = followUpResult.rows[0]?.id;
+    expect(followUpId).toBeTruthy();
+    await expect(
+      saveReviewItem(BRENDA_MANAGER_ORG_B, {
+        action: "resolve_follow_up",
+        id: followUpId,
+      })
+    ).rejects.toMatchObject({ code: "42501" });
+    await expect(
+      saveReviewItem(manager, {
+        action: "reassign_follow_up",
+        id: followUpId,
+        ownerId: ALICE_ADMIN_ORG_A,
+      })
+    ).rejects.toMatchObject({ code: "42501" });
+    await saveReviewItem(manager, { action: "resolve_follow_up", id: followUpId });
+    expect(
+      (
+        await db.query("select resolved_by from public.trip_follow_ups where id=$1", [
+          followUpId,
+        ])
+      ).rows
+    ).toEqual([{ resolved_by: manager }]);
+    const expenseRevision = async () =>
+      (
+        await db.query<{ revision: string }>(
+          "select revision from public.trip_expenses where id=$1",
+          [expenseId]
+        )
+      ).rows[0]?.revision;
+    const firstRevision = await expenseRevision();
+    await expect(
+      saveReviewItem(employee, {
+        action: "approve_expense",
+        id: expenseId,
+        expectedRevision: firstRevision,
+      })
+    ).rejects.toMatchObject({ code: "42501" });
+    await saveReviewItem(manager, {
+      action: "request_expense_correction",
+      id: expenseId,
+      expectedRevision: firstRevision,
+      note: "Please correct amount",
+    });
+    expect(
+      (
+        await runAsAuthenticatedUser(BRENDA_MANAGER_ORG_B, () =>
+          db.query("select id from public.trip_expenses where id=$1", [expenseId])
+        )
+      ).rows
+    ).toEqual([]);
+
     await startSharing(tripId);
     await runAsAuthenticatedUser(employee, () =>
       db.query("select assigned_trip_work_location($1,$2,19.0,73.0)", [org, tripId])
@@ -1916,6 +2016,60 @@ describe("PostgreSQL Schema, Migrations, RLS Policies, and Workflow Triggers", (
       "Reviewed the unverified visit against its evidence"
     );
     expect((await state(tripId)).status).toBe("closed");
+    const replacementId = "90000000-0000-4000-8000-000000000003";
+    const replacementPath = `expense-receipts/${org}/${expenseId}/${replacementId}`;
+    const canUploadReplacement = () =>
+      db.query("select public.can_upload_expense_replacement($1) as allowed", [
+        replacementPath,
+      ]);
+    expect((await runAsAuthenticatedUser(employee, canUploadReplacement)).rows).toEqual([
+      { allowed: true },
+    ]);
+    expect((await runAsAuthenticatedUser(manager, canUploadReplacement)).rows).toEqual([
+      { allowed: false },
+    ]);
+    await db.query(
+      "insert into storage.objects(bucket_id,name) values ('visit-evidence',$1)",
+      [replacementPath]
+    );
+    await saveReviewItem(employee, {
+      action: "resubmit_expense",
+      id: expenseId,
+      expectedRevision: await expenseRevision(),
+      replacementId,
+      amountMinor: 32000,
+      currency: "INR",
+      category: "transport",
+    });
+    await expect(
+      saveReviewItem(manager, {
+        action: "approve_expense",
+        id: expenseId,
+        expectedRevision: firstRevision,
+      })
+    ).rejects.toMatchObject({ code: "40001" });
+    await saveReviewItem(manager, {
+      action: "approve_expense",
+      id: expenseId,
+      expectedRevision: await expenseRevision(),
+    });
+    expect(
+      (
+        await db.query(
+          "select amount_minor, status, replacement_path, jsonb_array_length(history) as decisions from public.trip_expenses where id=$1",
+          [expenseId]
+        )
+      ).rows
+    ).toEqual([
+      {
+        amount_minor: 32000,
+        status: "approved",
+        replacement_path: replacementPath,
+        decisions: 3,
+      },
+    ]);
+    expect((await state(tripId)).status).toBe("closed");
+
     await expect(
       advance(tripId, manager, "cancel", "Already closed")
     ).rejects.toMatchObject({ code: "40001" });

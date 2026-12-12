@@ -3,6 +3,7 @@ import type { calculateTripProgress } from "@/modules/trips/progress";
 import { SupabaseVisitsRepository } from "@/modules/visits/repository";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { TripReviewItems } from "@/components/trips/TripReviewItems";
 import { TripDetailClient } from "@/components/trips/TripDetailClient";
 import { ErrorState } from "@/components/ui/States";
 import { requireActiveWorkspace } from "@/lib/auth/workspace-context";
@@ -112,17 +113,100 @@ export default async function TripDetailPage(
         .order("device_recorded_at")
     : null;
 
+  const isEmployee = role === "field_employee" && tripDetail.trip.ownerUserId === user.id;
+  const isManager = role === "manager";
+  const showReviewItems = tripDetail.trip.managerAssigned;
+  const visitChoices = tripDetail.stops.flatMap((stop) => {
+    const visit = visitsMap[stop.id];
+    return visit
+      ? [{ id: visit.id, label: storesMap[stop.storeId]?.name ?? "Visit" }]
+      : [];
+  });
+  const [followUps, expenses, receipts, teamMembers] = await Promise.all([
+    showReviewItems
+      ? supabase
+          .from("trip_follow_ups")
+          .select("id, description, due_date, owner_user_id, resolved_at")
+          .eq("organization_id", activeOrgId)
+          .eq("trip_id", tripId)
+          .order("created_at")
+      : null,
+    showReviewItems
+      ? supabase
+          .from("trip_expenses")
+          .select(
+            "id, visit_id, receipt_id, replacement_path, amount_minor, currency, category, status, revision, history"
+          )
+          .eq("organization_id", activeOrgId)
+          .eq("trip_id", tripId)
+          .order("created_at")
+      : null,
+    showReviewItems && isEmployee && visitChoices.length
+      ? supabase
+          .from("visit_evidence")
+          .select("id, visit_id, caption")
+          .eq("organization_id", activeOrgId)
+          .eq("uploaded_by", user.id)
+          .in(
+            "visit_id",
+            visitChoices.map(({ id }) => id)
+          )
+      : null,
+    showReviewItems && isManager
+      ? supabase
+          .from("organization_members")
+          .select("user_id")
+          .eq("organization_id", activeOrgId)
+          .eq("manager_user_id", user.id)
+          .eq("role", "field_employee")
+          .eq("status", "active")
+      : null,
+  ]);
+  const teamIds: string[] = (teamMembers?.data ?? []).map(({ user_id }) => user_id);
+  const profiles = teamIds.length
+    ? await tenancyRepository.getProfilesByUserIds(teamIds)
+    : {};
+  const team = teamIds.map((id) => ({
+    id,
+    label: profiles[id]?.fullName || profiles[id]?.email || id,
+  }));
+
   return (
-    <TripDetailClient
-      initialDetail={tripDetail}
-      activeOrgId={activeOrgId}
-      currentUserId={user.id}
-      userRole={role}
-      storesMap={storesMap}
-      progress={progress}
-      visitsMap={visitsMap}
-      unplannedStops={unplannedStops?.data ?? undefined}
-      unplannedStopsUnavailable={Boolean(unplannedStops?.error)}
-    />
+    <>
+      <TripDetailClient
+        initialDetail={tripDetail}
+        activeOrgId={activeOrgId}
+        currentUserId={user.id}
+        userRole={role}
+        storesMap={storesMap}
+        progress={progress}
+        visitsMap={visitsMap}
+        unplannedStops={unplannedStops?.data ?? undefined}
+        unplannedStopsUnavailable={Boolean(unplannedStops?.error)}
+      />
+      {showReviewItems &&
+        (followUps?.error || expenses?.error || receipts?.error || teamMembers?.error ? (
+          <p role="alert">
+            Could not load follow-ups and expenses. Refresh to try again.
+          </p>
+        ) : (
+          <TripReviewItems
+            orgId={activeOrgId}
+            tripId={tripId}
+            isEmployee={isEmployee}
+            isManager={isManager}
+            canCreate={[
+              "in_progress",
+              "submitted_for_review",
+              "corrections_requested",
+            ].includes(tripDetail.trip.status)}
+            followUps={followUps?.data ?? []}
+            expenses={expenses?.data ?? []}
+            visits={visitChoices}
+            receipts={receipts?.data ?? []}
+            team={team}
+          />
+        ))}
+    </>
   );
 }

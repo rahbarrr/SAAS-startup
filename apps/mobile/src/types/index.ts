@@ -27,6 +27,14 @@ export interface MobileJourneyMilestone {
 
 export interface MobileTrip {
   managerAssigned?: boolean;
+  executionChecklist?:
+    | {
+        questionKey: string;
+        label: string;
+        answerType: "boolean" | "text" | "number";
+        required: boolean;
+      }[]
+    | null;
   progress?: {
     completed: number;
     remaining: number;
