@@ -41,7 +41,13 @@ const input = z.discriminatedUnion("action", [
     })
     .strict(),
   z
-    .object({ action: z.literal("manual_visit"), stopId: identifier, note: note.min(3) })
+    .object({
+      action: z.literal("manual_visit"),
+      stopId: identifier,
+      note: note.min(3),
+      deviceRecordedAt: updatedAt.optional(),
+      idempotencyKey: z.string().min(1).max(128).optional(),
+    })
     .strict(),
   z.object({ action: z.literal("read_shared_location") }).strict(),
   z
@@ -93,6 +99,8 @@ export async function POST(
         p_source: "manual",
         p_verification_status: "pending_review",
         p_verification_notes: body.note,
+        p_device_timestamp: body.deviceRecordedAt,
+        p_idempotency_key: body.idempotencyKey,
       });
     } else if (
       body.action === "share_location" ||

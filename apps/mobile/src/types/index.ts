@@ -26,6 +26,7 @@ export interface MobileJourneyMilestone {
 }
 
 export interface MobileTrip {
+  managerAssigned?: boolean;
   progress?: {
     completed: number;
     remaining: number;

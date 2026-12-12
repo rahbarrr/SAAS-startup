@@ -1637,6 +1637,7 @@ describe("PostgreSQL Schema, Migrations, RLS Policies, and Workflow Triggers", (
         ])
       );
     }
+    const deviceCheckInAt = "2026-12-12T09:30:00.000Z";
     async function checkIn(tripId: string) {
       const {
         rows: [stop],
@@ -1647,8 +1648,8 @@ describe("PostgreSQL Schema, Migrations, RLS Policies, and Workflow Triggers", (
         (
           await runAsAuthenticatedUser(employee, () =>
             db.query<{ id: string; verification_status: string }>(
-              "select id,verification_status from check_in_trip_stop(p_org_id=>$1,p_trip_stop_id=>$2,p_verification_notes=>'Device permission denied')",
-              [org, stop?.id ?? ""]
+              "select id,verification_status from check_in_trip_stop(p_org_id=>$1,p_trip_stop_id=>$2,p_verification_notes=>'Offline GPS expired',p_device_timestamp=>$3,p_idempotency_key=>$4)",
+              [org, stop?.id ?? "", deviceCheckInAt, `checkin:${stop?.id}`]
             )
           )
         ).rows[0] ?? { id: "", verification_status: "" }
@@ -1701,6 +1702,12 @@ describe("PostgreSQL Schema, Migrations, RLS Policies, and Workflow Triggers", (
     });
     const visit = await checkIn(tripId);
     expect(visit.verification_status).toBe("pending_review");
+    expect((await checkIn(tripId)).id).toBe(visit.id);
+    const timestamps = await db.query<{ original: boolean; separate: boolean }>(
+      "select check_in_device_timestamp=$2::timestamptz as original, checked_in_at<>check_in_device_timestamp as separate from visits where id=$1",
+      [visit.id, deviceCheckInAt]
+    );
+    expect(timestamps.rows).toEqual([{ original: true, separate: true }]);
     await db.query(
       "update visit_checklist_items set answer_value='true'::jsonb,completed_at=now(),completed_by=$2 where visit_id=$1 and required",
       [visit.id, employee]

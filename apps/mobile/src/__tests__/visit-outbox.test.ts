@@ -76,6 +76,72 @@ describe("visit outbox", () => {
     });
   });
 
+  it("keeps the original device time and idempotency key when expired GPS is sent for review", async () => {
+    const client = new FieldTrackMobileApiClient({
+      baseUrl: "https://fieldtrack.example",
+      authToken: "test-token",
+      orgId: "org",
+    });
+    const deviceRecordedAt = new Date(Date.now() - 10 * 60_000).toISOString();
+    const params = {
+      tripStopId: "stop",
+      idempotencyKey: "checkin:stop",
+      deviceRecordedAt,
+    };
+    vi.spyOn(client, "manualCheckIn").mockRejectedValueOnce(
+      new MobileRequestError(
+        "The location reading is stale or has an invalid timestamp. Get a fresh GPS reading.",
+        400
+      )
+    );
+    const fetchReview = vi
+      .spyOn(client, "runAssignedTripAction")
+      .mockImplementation(async <T>() => ({ id: "visit" }) as T);
+    vi.spyOn(client, "getVisit").mockResolvedValue({
+      visit: {
+        id: "visit",
+        tripStopId: "stop",
+        status: "submitted",
+        checkedInAt: null,
+        checkedOutAt: null,
+        notes: "",
+        verificationStatus: "pending_review",
+      },
+      checklistItems: [],
+      evidence: [],
+    });
+    db.getAllAsync.mockResolvedValueOnce([
+      {
+        id: "checkin:stop",
+        trip_id: "trip",
+        attempts: 0,
+        next_attempt: 0,
+        failure: null,
+        payload: JSON.stringify({
+          kind: "check-in",
+          params,
+          allowStaleLocationReview: true,
+        }),
+      },
+    ]);
+    await syncVisitOperations("offline-location-test", client);
+    expect(fetchReview).toHaveBeenCalledExactlyOnceWith(
+      "trip",
+      expect.objectContaining({
+        action: "manual_visit",
+        stopId: "stop",
+        deviceRecordedAt,
+        idempotencyKey: "checkin:stop",
+      })
+    );
+    expect(db.runAsync).toHaveBeenCalledWith(
+      expect.stringContaining("INSERT OR REPLACE INTO visit_ids"),
+      "offline-location-test",
+      "local:stop",
+      "visit"
+    );
+  });
+
   it("retries transient errors with capped attempts and leaves validation errors for review", () => {
     expect(visitRetryDelay(new TypeError("offline"), 1)).toBe(2_000);
     expect(visitRetryDelay(new MobileRequestError("rate limited", 429), 4)).toBe(16_000);

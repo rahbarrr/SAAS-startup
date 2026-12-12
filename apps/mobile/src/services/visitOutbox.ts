@@ -23,6 +23,7 @@ export type VisitOperation =
   | { kind: "journey-milestone"; milestone: "departure" | "arrival" }
   | {
       kind: "check-in";
+      allowStaleLocationReview?: boolean;
       params: Parameters<FieldTrackMobileApiClient["manualCheckIn"]>[0];
     }
   | {
@@ -256,7 +257,37 @@ async function drainVisitOperations(scope: string, client: FieldTrackMobileApiCl
           await client.recordJourneyMilestone(row.trip_id, operation.milestone);
           break;
         case "check-in": {
-          const { visitId, detail } = await client.manualCheckIn(operation.params);
+          let result: Awaited<ReturnType<FieldTrackMobileApiClient["manualCheckIn"]>>;
+          try {
+            result = await client.manualCheckIn(operation.params);
+          } catch (error) {
+            if (
+              !operation.allowStaleLocationReview ||
+              !operation.params.deviceRecordedAt ||
+              !operation.params.idempotencyKey ||
+              !(error instanceof MobileRequestError) ||
+              error.status !== 400 ||
+              error.message !==
+                "The location reading is stale or has an invalid timestamp. Get a fresh GPS reading."
+            )
+              throw error;
+
+            const recordedAt = Date.parse(operation.params.deviceRecordedAt);
+            if (!Number.isFinite(recordedAt) || recordedAt >= Date.now() - 60_000)
+              throw error;
+            const visit = await client.runAssignedTripAction<{ id: string }>(
+              row.trip_id,
+              {
+                action: "manual_visit",
+                stopId: operation.params.tripStopId,
+                note: "Offline check-in. The location reading expired before synchronization.",
+                deviceRecordedAt: operation.params.deviceRecordedAt,
+                idempotencyKey: operation.params.idempotencyKey,
+              }
+            );
+            result = { visitId: visit.id, detail: await client.getVisit(visit.id) };
+          }
+          const { visitId, detail } = result;
           await db.runAsync(
             "INSERT OR REPLACE INTO visit_ids (scope, local_id, server_id) VALUES (?, ?, ?)",
             scope,

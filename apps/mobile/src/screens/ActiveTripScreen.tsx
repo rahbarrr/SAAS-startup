@@ -674,6 +674,7 @@ export function ActiveTripScreen({
         await queueVisitOperation(scope, params.idempotencyKey, trip.id, {
           kind: "check-in",
           params,
+          allowStaleLocationReview: trip.managerAssigned === true,
         });
         setVisitNotes("");
         setSelectedStopForCheckIn(null);

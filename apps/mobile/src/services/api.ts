@@ -736,6 +736,7 @@ export class FieldTrackMobileApiClient {
       orgId: detail.trip.orgId,
       title: detail.trip.title,
       status: detail.trip.status,
+      managerAssigned: detail.trip.managerAssigned,
       ownerUserId: detail.trip.ownerUserId,
       startDate: detail.trip.startDate,
       endDate: detail.trip.endDate,
