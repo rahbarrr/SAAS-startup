@@ -78,6 +78,42 @@ describe("visit outbox", () => {
     });
   });
 
+  it("replays an unplanned stop with its original identifier and capture time", async () => {
+    const client = new FieldTrackMobileApiClient({
+      baseUrl: "https://fieldtrack.example",
+      authToken: "test-token",
+      orgId: "org",
+    });
+    const send = vi.spyOn(client, "runAssignedTripAction").mockResolvedValue(undefined);
+    const stop = {
+      stopId: "offline-stop",
+      name: "Rest stop",
+      category: "transport",
+      reason: "Road diversion",
+      deviceRecordedAt: "2026-12-01T09:00:00.000Z",
+    };
+    db.getAllAsync.mockResolvedValueOnce([
+      {
+        id: "unplanned-stop:offline-stop",
+        trip_id: "trip",
+        attempts: 1,
+        next_attempt: 0,
+        failure: null,
+        payload: JSON.stringify({ kind: "unplanned-stop", stop }),
+      },
+    ]);
+    await syncVisitOperations("unplanned-stop-test", client);
+    expect(send).toHaveBeenCalledExactlyOnceWith("trip", {
+      action: "capture_unplanned_stop",
+      ...stop,
+    });
+    expect(db.runAsync).toHaveBeenCalledWith(
+      "DELETE FROM visit_outbox WHERE scope = ? AND id = ?",
+      "unplanned-stop-test",
+      "unplanned-stop:offline-stop"
+    );
+  });
+
   it("syncs an explicitly unverified visit without requesting GPS verification", async () => {
     const client = new FieldTrackMobileApiClient({
       baseUrl: "https://fieldtrack.example",

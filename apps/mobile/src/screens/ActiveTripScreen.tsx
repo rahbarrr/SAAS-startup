@@ -34,6 +34,7 @@ import {
 import { GeofenceConsentModal } from "../components/GeofenceConsentModal";
 import { GeofenceStatusBanner } from "../components/GeofenceStatusBanner";
 import { CheckInModal } from "../components/CheckInModal";
+import { UnplannedStopForm } from "../components/UnplannedStopForm";
 import { VisitChecklist } from "../components/VisitChecklist";
 import {
   MobileConnectionError,
@@ -928,6 +929,17 @@ export function ActiveTripScreen({
                 />
               </View>
             )}
+            {scope &&
+              trip.managerAssigned &&
+              trip.status === "in_progress" &&
+              trip.ownerUserId === currentUserId && (
+                <UnplannedStopForm
+                  key={trip.id}
+                  scope={scope}
+                  tripId={trip.id}
+                  client={apiClient}
+                />
+              )}
             {pending.length > 0 && (
               <View accessibilityLiveRegion="polite" style={styles.syncNotice}>
                 <Text style={styles.tripMeta}>

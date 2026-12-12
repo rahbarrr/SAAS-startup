@@ -101,6 +101,15 @@ export default async function TripDetailPage(
     );
   }
 
+  const unplannedStops = tripDetail.trip.managerAssigned
+    ? await supabase
+        .from("trip_unplanned_stops")
+        .select("id, name, category, reason, device_recorded_at")
+        .eq("organization_id", activeOrgId)
+        .eq("trip_id", tripId)
+        .order("device_recorded_at")
+    : null;
+
   return (
     <TripDetailClient
       initialDetail={tripDetail}
@@ -110,6 +119,8 @@ export default async function TripDetailPage(
       storesMap={storesMap}
       progress={progress}
       visitsMap={visitsMap}
+      unplannedStops={unplannedStops?.data ?? undefined}
+      unplannedStopsUnavailable={Boolean(unplannedStops?.error)}
     />
   );
 }

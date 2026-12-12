@@ -21,6 +21,16 @@ export function tripSubmissionOperationId(tripId: string) {
 export type VisitOperation =
   | { kind: "submit-trip"; expectedUpdatedAt: string }
   | {
+      kind: "unplanned-stop";
+      stop: {
+        stopId: string;
+        name: string;
+        category: "customer" | "hotel" | "restaurant" | "transport" | "other";
+        reason: string;
+        deviceRecordedAt: string;
+      };
+    }
+  | {
       kind: "manual-visit";
       stopId: string;
       note: string;
@@ -261,6 +271,12 @@ async function drainVisitOperations(scope: string, client: FieldTrackMobileApiCl
           });
           break;
         }
+        case "unplanned-stop":
+          await client.runAssignedTripAction(row.trip_id, {
+            action: "capture_unplanned_stop",
+            ...operation.stop,
+          });
+          break;
         case "journey-milestone":
           await client.recordJourneyMilestone(row.trip_id, operation.milestone);
           break;
