@@ -1,4 +1,14 @@
 import * as Location from "expo-location";
+import {
+  discardFailedVisitOperation,
+  listVisitOperations,
+  outboxScope,
+  queueVisitOperation,
+  subscribeToVisitOutbox,
+  syncVisitOperations,
+  tripSubmissionOperationId,
+  type VisitOutboxRow,
+} from "../services/visitOutbox";
 import { LiveTrackingManager } from "../services/liveTracking";
 import type { MobileTripSummary } from "../types";
 import { NativeIcon } from "../components/NativeIcon";
@@ -299,6 +309,56 @@ export function TripRequestScreen({
     );
   }
 
+  const [queuedSubmission, setQueuedSubmission] = useState<VisitOutboxRow | null>(null);
+  const submissionTripId = managed && trip?.ownerUserId === userId ? trip.id : null;
+  useEffect(() => {
+    if (!submissionTripId) return;
+    const scope = outboxScope(client, userId);
+    const id = tripSubmissionOperationId(submissionTripId);
+    let disposed = false;
+    const refreshQueue = async () => {
+      const rows = await listVisitOperations(scope);
+      if (!disposed) setQueuedSubmission(rows.find((row) => row.id === id) ?? null);
+    };
+    void refreshQueue().catch(() => undefined);
+    const unsubscribe = subscribeToVisitOutbox(
+      (completedTripId, completedOperationId) => {
+        void refreshQueue().catch(() => undefined);
+        if (completedTripId === submissionTripId && completedOperationId === id) {
+          void client
+            .getTripReview(submissionTripId)
+            .then((next) => {
+              if (!disposed) setDetail(next);
+            })
+            .catch(() => undefined);
+        }
+      }
+    );
+    return () => {
+      disposed = true;
+      unsubscribe();
+    };
+  }, [client, submissionTripId, userId]);
+
+  async function queueSubmission() {
+    if (!trip?.updatedAt)
+      throw new Error("Refresh this trip while online before submitting it.");
+    const scope = outboxScope(client, userId);
+    const operationId = tripSubmissionOperationId(trip.id);
+    const current = queuedSubmission?.failure
+      ? (await client.getTripReview(trip.id)).trip
+      : trip;
+    if (current.status !== "in_progress" || !current.updatedAt) {
+      throw new Error("This trip is no longer available for submission.");
+    }
+    if (queuedSubmission?.failure) await discardFailedVisitOperation(scope, operationId);
+    await queueVisitOperation(scope, operationId, trip.id, {
+      kind: "submit-trip",
+      expectedUpdatedAt: current.updatedAt,
+    });
+    await syncVisitOperations(scope, client);
+  }
+
   async function changeLifecycle(action: string) {
     if (!trip?.updatedAt)
       throw new Error("Refresh this trip while online before changing it.");
@@ -307,7 +367,6 @@ export function TripRequestScreen({
       expectedUpdatedAt: trip.updatedAt,
       note: note.trim() || undefined,
     });
-    if (action === "submit") await LiveTrackingManager.stopTracking(client);
     setDetail(await client.getTripReview(trip.id));
     setNote("");
   }
@@ -574,12 +633,23 @@ export function TripRequestScreen({
                             disabled={busy || !onExecute}
                             onPress={() => onExecute?.(trip)}
                           />
+                          {queuedSubmission && (
+                            <Text accessibilityLiveRegion="polite" style={styles.meta}>
+                              {queuedSubmission.failure ??
+                                "Submission pending. Visits and evidence will sync first."}
+                            </Text>
+                          )}
                           <VisitAction
-                            title="Submit completed trip"
-                            disabled={busy}
-                            onPress={() =>
-                              void run(() => changeLifecycle("submit"), false)
+                            title={
+                              queuedSubmission?.failure
+                                ? "Retry trip submission"
+                                : "Submit completed trip"
                             }
+                            disabled={
+                              busy ||
+                              Boolean(queuedSubmission && !queuedSubmission.failure)
+                            }
+                            onPress={() => void run(queueSubmission, false)}
                           />
                           <VisitAction
                             title="Share current work location"

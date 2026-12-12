@@ -14,7 +14,12 @@ import {
   saveVisitChecklistSnapshot,
 } from "./visitDrafts";
 
+export function tripSubmissionOperationId(tripId: string) {
+  return `submit-trip:${tripId}`;
+}
+
 export type VisitOperation =
+  | { kind: "submit-trip"; expectedUpdatedAt: string }
   | { kind: "journey-milestone"; milestone: "departure" | "arrival" }
   | {
       kind: "check-in";
@@ -220,11 +225,33 @@ async function drainVisitOperations(scope: string, client: FieldTrackMobileApiCl
   if (connection.isConnected === false || connection.isInternetReachable === false)
     return;
   const db = await getDatabase();
-  for (const row of await listVisitOperations(scope)) {
-    if (paused.has(scope) || row.failure || row.next_attempt > Date.now()) return;
-    const operation = JSON.parse(row.payload) as VisitOperation;
+  const operations = (await listVisitOperations(scope)).map((row) => ({
+    row,
+    operation: JSON.parse(row.payload) as VisitOperation,
+  }));
+  // A submission waiting on evidence must never run ahead of a later upload.
+  const ordered = [
+    ...operations.filter(({ operation }) => operation.kind !== "submit-trip"),
+    ...operations.filter(({ operation }) => operation.kind === "submit-trip"),
+  ];
+  for (const { row, operation } of ordered) {
+    if (paused.has(scope)) return;
+    if (row.failure || row.next_attempt > Date.now()) {
+      if (operation.kind === "submit-trip") continue;
+      return;
+    }
     try {
       switch (operation.kind) {
+        case "submit-trip": {
+          // Reconcile a previous success if its response was lost.
+          const { trip } = await client.getTripReview(row.trip_id);
+          if (trip.status === "submitted_for_review" || trip.status === "closed") break;
+          await client.runAssignedTripAction(row.trip_id, {
+            action: "submit",
+            expectedUpdatedAt: operation.expectedUpdatedAt,
+          });
+          break;
+        }
         case "journey-milestone":
           await client.recordJourneyMilestone(row.trip_id, operation.milestone);
           break;
@@ -322,7 +349,15 @@ async function drainVisitOperations(scope: string, client: FieldTrackMobileApiCl
       }
     } catch (cause) {
       const attempts = row.attempts + 1;
-      const delay = visitRetryDelay(cause, attempts);
+      const waitingForEvidence =
+        operation.kind === "submit-trip" &&
+        cause instanceof MobileRequestError &&
+        cause.status === 409 &&
+        cause.message === "Complete all stops and synchronize their evidence first";
+      const delay =
+        waitingForEvidence && attempts < 5
+          ? Math.min(2_000 * 2 ** (attempts - 1), 60_000)
+          : visitRetryDelay(cause, attempts);
       await db.runAsync(
         "UPDATE visit_outbox SET attempts = ?, next_attempt = ?, failure = ? WHERE scope = ? AND id = ?",
         attempts,
@@ -336,6 +371,7 @@ async function drainVisitOperations(scope: string, client: FieldTrackMobileApiCl
         row.id
       );
       notify();
+      if (operation.kind === "submit-trip") continue;
       return;
     }
     await db.runAsync(

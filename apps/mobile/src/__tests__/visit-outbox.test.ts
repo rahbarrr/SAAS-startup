@@ -15,10 +15,67 @@ vi.mock("@react-native-community/netinfo", () => ({
   default: { fetch: async () => ({ isConnected: true }) },
 }));
 vi.mock("expo/fetch", () => ({ fetch: vi.fn() }));
-vi.mock("../services/pendingEvidence", () => ({}));
+vi.mock("../services/pendingEvidence", () => ({ removePendingEvidence: vi.fn() }));
 vi.mock("expo-secure-store", () => ({}));
 
 describe("visit outbox", () => {
+  it("confirms evidence before submitting even if the employee queued the submission first", async () => {
+    const client = new FieldTrackMobileApiClient({
+      baseUrl: "https://fieldtrack.example",
+      authToken: "test-token",
+      orgId: "org",
+    });
+    const order: string[] = [];
+    vi.spyOn(client, "confirmEvidenceUpload").mockImplementation(async () => {
+      order.push("evidence");
+    });
+    const request = vi
+      .spyOn(client, "runAssignedTripAction")
+      .mockImplementation(async () => {
+        order.push("submission");
+        return undefined as never;
+      });
+    vi.spyOn(client, "getTripReview").mockResolvedValue({
+      trip: {
+        id: "trip",
+        orgId: "org",
+        ownerUserId: "employee",
+        title: "Trip",
+        startDate: "2026-12-12",
+        endDate: "2026-12-12",
+        purpose: "",
+        status: "in_progress",
+      },
+      stops: [],
+    });
+    const row = { trip_id: "trip", attempts: 0, next_attempt: 0, failure: null };
+    db.getAllAsync.mockResolvedValue([
+      {
+        ...row,
+        id: "submit-trip:trip",
+        payload: JSON.stringify({ kind: "submit-trip", expectedUpdatedAt: "revision" }),
+      },
+      {
+        ...row,
+        id: "photo",
+        payload: JSON.stringify({
+          kind: "evidence",
+          visitId: "visit",
+          fileType: "image/jpeg",
+          fileSize: 15,
+          filename: "photo.jpg",
+          storagePath: "confirmed-upload",
+        }),
+      },
+    ]);
+    await syncVisitOperations("submit-test", client);
+    expect(order).toEqual(["evidence", "submission"]);
+    expect(request).toHaveBeenCalledExactlyOnceWith("trip", {
+      action: "submit",
+      expectedUpdatedAt: "revision",
+    });
+  });
+
   it("retries transient errors with capped attempts and leaves validation errors for review", () => {
     expect(visitRetryDelay(new TypeError("offline"), 1)).toBe(2_000);
     expect(visitRetryDelay(new MobileRequestError("rate limited", 429), 4)).toBe(16_000);

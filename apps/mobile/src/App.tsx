@@ -53,7 +53,9 @@ import {
   outboxScope,
   pauseVisitSync,
   resumeVisitSync,
+  subscribeToVisitOutbox,
   syncVisitOperations,
+  tripSubmissionOperationId,
 } from "./services/visitOutbox";
 import { clearPendingEvidence } from "./services/pendingEvidence";
 import { EventQueueManager } from "./services/eventQueue";
@@ -254,9 +256,16 @@ function WorkspaceApp({
     const removeNetworkListener = NetInfo.addEventListener((state) => {
       if (state.isConnected) sync();
     });
+    const stopAfterSubmission = subscribeToVisitOutbox((tripId, operationId) => {
+      if (tripId && operationId === tripSubmissionOperationId(tripId) &&
+        LiveTrackingManager.getState().activeTripId === tripId) {
+        void LiveTrackingManager.stopTracking(client, "Trip submitted").catch(() => undefined);
+      }
+    });
     const timer = setInterval(sync, 5_000);
     sync();
     return () => {
+      stopAfterSubmission();
       removeNetworkListener();
       clearInterval(timer);
       subscription.remove();
