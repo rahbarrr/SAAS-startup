@@ -816,8 +816,15 @@ export function ActiveTripScreen({
     confirmed &&
     acceptedVisit?.verificationStatus === "verified" &&
     acceptedVisit.checkInDeviceTimestamp;
+  const awaitingAssignedChecklist = Boolean(
+    trip.managerAssigned && activeVisitId?.startsWith("local:")
+  );
   const canCheckout =
-    notesReady && !savingNotes && !isProcessingManual && !checkoutQueued;
+    notesReady &&
+    !savingNotes &&
+    !isProcessingManual &&
+    !checkoutQueued &&
+    !awaitingAssignedChecklist;
 
   return (
     <KeyboardAvoidingView
@@ -1067,13 +1074,21 @@ export function ActiveTripScreen({
                     </Text>
                   </TouchableOpacity>
                 </View>
-                <VisitChecklist
-                  key={activeVisitId}
-                  client={apiClient}
-                  visitId={activeVisitId}
-                  tripId={trip.id}
-                  userId={currentUserId}
-                />
+                {awaitingAssignedChecklist ? (
+                  <Text style={styles.tripMeta} accessibilityLiveRegion="polite">
+                    Reconnect to sync check-in and load the team checklist before
+                    checkout.
+                  </Text>
+                ) : (
+                  <VisitChecklist
+                    key={activeVisitId}
+                    client={apiClient}
+                    visitId={activeVisitId}
+                    tripId={trip.id}
+                    userId={currentUserId}
+                    usingCachedTrip={usingCachedTrip}
+                  />
+                )}
                 <View style={styles.notesPanel}>
                   <TextInput
                     accessibilityLabel="Visit notes"

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { VisitChecklistTemplateForm } from "@/components/settings/VisitChecklistTemplateForm";
 import { SettingsClient } from "@/components/settings/SettingsClient";
 import { requireActiveWorkspace } from "@/lib/auth/workspace-context";
 import { hasPermission } from "@/modules/tenancy/authorization";
@@ -10,8 +11,18 @@ export const metadata = {
 };
 
 export default async function SettingsPage(): Promise<ReactNode> {
-  const { user, activeOrg, role } = await requireActiveWorkspace();
+  const { user, activeOrg, role, supabase } = await requireActiveWorkspace();
   const canManageOrg = hasPermission(role, "settings.organization");
+
+  const checklist =
+    role === "manager"
+      ? await supabase
+          .from("visit_checklist_templates")
+          .select("revision, items")
+          .eq("organization_id", activeOrg.id)
+          .eq("manager_user_id", user.id)
+          .maybeSingle()
+      : null;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "1.75rem" }}>
@@ -43,6 +54,33 @@ export default async function SettingsPage(): Promise<ReactNode> {
         userEmail={user.email ?? ""}
         userRole={role}
       />
+      {checklist?.error ? (
+        <p role="alert">Could not load the team checklist. Refresh to try again.</p>
+      ) : checklist ? (
+        <VisitChecklistTemplateForm
+          orgId={activeOrg.id}
+          initialRevision={checklist.data?.revision ?? null}
+          initialItems={
+            checklist.data?.items ?? [
+              {
+                label: "Primary shelf display matches current planogram",
+                answerType: "boolean",
+                required: true,
+              },
+              {
+                label: "Promotional price tags and POS signage are visible",
+                answerType: "boolean",
+                required: true,
+              },
+              {
+                label: "Number of out-of-stock SKUs observed",
+                answerType: "number",
+                required: false,
+              },
+            ]
+          }
+        />
+      ) : null}
     </div>
   );
 }

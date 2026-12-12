@@ -1772,6 +1772,24 @@ describe("PostgreSQL Schema, Migrations, RLS Policies, and Workflow Triggers", (
         .rows[0]
     ).toMatchObject({ abandoned_at: expect.anything() });
 
+    const publish = (actor: string, label: string, expected: string | null = null) =>
+      runAsAuthenticatedUser(actor, () =>
+        db.query<{ revision: string }>(
+          "select revision from public.save_visit_checklist_template($1,$2,$3::jsonb)",
+          [
+            org,
+            expected,
+            JSON.stringify([{ label, answerType: "boolean", required: true }]),
+          ]
+        )
+      );
+    await expect(publish(employee, "Unauthorized")).rejects.toMatchObject({
+      code: "42501",
+    });
+    const published = await publish(manager, "Confirm store visit");
+    const revision = published.rows[0]?.revision;
+    if (!revision) throw new Error("Checklist publication failed");
+
     const tripId = await assign();
     await expect(advance(tripId, manager, "start")).rejects.toMatchObject({
       code: "42501",
@@ -1799,6 +1817,33 @@ describe("PostgreSQL Schema, Migrations, RLS Policies, and Workflow Triggers", (
     const visit = await checkIn(tripId);
     expect(visit.verification_status).toBe("pending_review");
     expect((await checkIn(tripId)).id).toBe(visit.id);
+    await expect(publish(manager, "Stale edit")).rejects.toMatchObject({ code: "40001" });
+    await publish(manager, "Confirm inventory count", revision);
+    const checklist = await db.query(
+      "select question_key, label, required from public.visit_checklist_items where visit_id=$1",
+      [visit.id]
+    );
+    expect(checklist.rows).toEqual([
+      {
+        question_key: revision.replaceAll("-", "") + "_1",
+        label: "Confirm store visit",
+        required: true,
+      },
+    ]);
+    await expect(
+      runAsAuthenticatedUser(employee, () =>
+        db.query(
+          "update public.visit_checklist_items set required=false where visit_id=$1",
+          [visit.id]
+        )
+      )
+    ).rejects.toMatchObject({ code: "42501" });
+    await expect(
+      runAsAuthenticatedUser(employee, () =>
+        db.query("select public.check_out_visit($1,$2)", [org, visit.id])
+      )
+    ).rejects.toMatchObject({ code: "22023" });
+
     const timestamps = await db.query<{ original: boolean; separate: boolean }>(
       "select check_in_device_timestamp=$2::timestamptz as original, checked_in_at<>check_in_device_timestamp as separate from visits where id=$1",
       [visit.id, deviceCheckInAt]
