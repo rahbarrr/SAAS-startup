@@ -153,6 +153,7 @@ describe("PostgreSQL Schema, Migrations, RLS Policies, and Workflow Triggers", (
     ).rejects.toMatchObject({ code: "42501" });
     for (const invalidPlan of [
       { ...plan, title: "" },
+      { ...plan, purpose: "a".repeat(1001) },
       { ...plan, endDate: "2026-12-11" },
     ]) {
       await expect(
