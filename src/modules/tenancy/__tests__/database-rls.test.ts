@@ -115,6 +115,59 @@ describe("PostgreSQL Schema, Migrations, RLS Policies, and Workflow Triggers", (
     }
   }
 
+  it("captures an unplanned stop once and scopes it to the assigned trip", async () => {
+    const assignment = await runAsAuthenticatedUser(MARCUS_MANAGER_ORG_A, () =>
+      db.query<{ id: string }>("select public.assign_trip($1, $2, $3) as id", [
+        ORG_A_ID,
+        FIONA_FIELD_ORG_A,
+        {
+          title: "Unplanned stop test trip",
+          startDate: "2026-12-12",
+          endDate: "2026-12-13",
+          startLocation: "Mumbai",
+          destinationCity: "Pune",
+          stops: [{ storeId: "40000000-0000-4000-8000-000000000001" }],
+        },
+      ])
+    );
+    const tripId = assignment.rows[0]?.id;
+    if (!tripId) throw new Error("Trip assignment failed");
+    const stopId = "90000000-0000-4000-8000-000000000001";
+    const capturedAt = "2026-12-01T09:00:00.000Z";
+    const capture = (reason = "Road diversion") =>
+      db.query<{ id: string; device_recorded_at: Date }>(
+        "select id, device_recorded_at from public.capture_unplanned_stop($1,$2,$3,$4,$5,$6,$7)",
+        [ORG_A_ID, tripId, stopId, "Rest stop", "transport", reason, capturedAt]
+      );
+    await expect(
+      runAsAuthenticatedUser(FIONA_FIELD_ORG_A, () => capture())
+    ).rejects.toMatchObject({ code: "40001" });
+    await runAsAuthenticatedUser(FIONA_FIELD_ORG_A, () =>
+      db.query(
+        "select public.advance_assigned_trip($1,$2,'start',(select updated_at from public.trips where id=$2))",
+        [ORG_A_ID, tripId]
+      )
+    );
+    await expect(
+      runAsAuthenticatedUser(MARCUS_MANAGER_ORG_A, () => capture())
+    ).rejects.toMatchObject({ code: "42501" });
+    const first = await runAsAuthenticatedUser(FIONA_FIELD_ORG_A, () => capture());
+    const replay = await runAsAuthenticatedUser(FIONA_FIELD_ORG_A, () => capture());
+    expect(replay.rows).toEqual(first.rows);
+    expect(first.rows).toEqual([
+      { id: stopId, device_recorded_at: new Date(capturedAt) },
+    ]);
+    await expect(
+      runAsAuthenticatedUser(FIONA_FIELD_ORG_A, () => capture("Different reason"))
+    ).rejects.toMatchObject({ code: "23505" });
+    const read = () =>
+      db.query("select id from public.trip_unplanned_stops where trip_id=$1", [tripId]);
+    expect((await runAsAuthenticatedUser(MARCUS_MANAGER_ORG_A, read)).rows).toEqual([
+      { id: stopId },
+    ]);
+    expect((await runAsAuthenticatedUser(BRENDA_MANAGER_ORG_B, read)).rows).toEqual([]);
+  });
+
   it("assigns a trip and audit event atomically within the manager's team", async () => {
     const plan = {
       title: "Manager assigned trip",

@@ -49,6 +49,16 @@ const input = z.discriminatedUnion("action", [
       idempotencyKey: z.string().min(1).max(128).optional(),
     })
     .strict(),
+  z
+    .object({
+      action: z.literal("capture_unplanned_stop"),
+      stopId: identifier,
+      name: z.string().trim().min(1).max(120),
+      category: z.enum(["customer", "hotel", "restaurant", "transport", "other"]),
+      reason: note.min(3),
+      deviceRecordedAt: updatedAt,
+    })
+    .strict(),
   z.object({ action: z.literal("read_shared_location") }).strict(),
   z
     .object({
@@ -81,7 +91,16 @@ export async function POST(
     const body = input.parse(await request.json().catch(() => null));
     const scope = { p_org_id: orgId, p_trip_id: tripId };
     let result;
-    if (body.action === "manual_visit") {
+    if (body.action === "capture_unplanned_stop") {
+      result = await supabase.rpc("capture_unplanned_stop", {
+        ...scope,
+        p_stop_id: body.stopId,
+        p_name: body.name,
+        p_category: body.category,
+        p_reason: body.reason,
+        p_device_recorded_at: body.deviceRecordedAt,
+      });
+    } else if (body.action === "manual_visit") {
       const { data: stop, error } = await supabase
         .from("trip_stops")
         .select("id")
