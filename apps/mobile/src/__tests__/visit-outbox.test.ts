@@ -9,6 +9,8 @@ const { db, clearVisitNoteDraft } = vi.hoisted(() => ({
 vi.mock("../services/visitDrafts", () => ({
   getDatabase: async () => db,
   clearVisitNoteDraft,
+  saveVisitChecklistSnapshot: vi.fn(),
+  saveActiveVisitSnapshot: vi.fn(),
   clearCompletedVisitSnapshots: vi.fn(),
 }));
 vi.mock("@react-native-community/netinfo", () => ({
@@ -87,6 +89,19 @@ describe("visit outbox", () => {
       .spyOn(client, "runAssignedTripAction")
       .mockImplementation(async <T>() => ({ id: "visit" }) as T);
     const deviceRecordedAt = new Date().toISOString();
+    vi.spyOn(client, "getVisit").mockResolvedValue({
+      visit: {
+        id: "visit",
+        tripStopId: "stop",
+        status: "in_progress",
+        checkedInAt: deviceRecordedAt,
+        checkedOutAt: null,
+        notes: "",
+        verificationStatus: "pending_review",
+      },
+      checklistItems: [],
+      evidence: [],
+    });
     db.getAllAsync.mockResolvedValueOnce([
       {
         id: "manual-visit:stop",
@@ -114,10 +129,42 @@ describe("visit outbox", () => {
       idempotencyKey: "manual-visit:stop",
     });
     expect(db.runAsync).toHaveBeenCalledWith(
+      expect.stringContaining("INSERT OR REPLACE INTO visit_ids"),
+      "manual-location-test",
+      "local:stop",
+      "visit"
+    );
+    expect(db.runAsync).toHaveBeenCalledWith(
       "DELETE FROM visit_outbox WHERE scope = ? AND id = ?",
       "manual-location-test",
       "manual-visit:stop"
     );
+  });
+
+  it("holds dependent actions on a failed trip while syncing a different trip", async () => {
+    const client = new FieldTrackMobileApiClient({
+      baseUrl: "https://fieldtrack.example",
+      authToken: "test-token",
+      orgId: "org",
+    });
+    const milestone = vi
+      .spyOn(client, "recordJourneyMilestone")
+      .mockImplementation(async () => undefined as never);
+    const row = {
+      attempts: 1,
+      next_attempt: 0,
+      failure: null,
+      payload: JSON.stringify({ kind: "journey-milestone", milestone: "arrival" }),
+    };
+    db.getAllAsync.mockResolvedValueOnce([
+      { ...row, id: "failed", trip_id: "blocked-trip", failure: "GPS unavailable" },
+      { ...row, id: "dependent", trip_id: "blocked-trip" },
+      { ...row, id: "independent", trip_id: "other-trip" },
+    ]);
+
+    await syncVisitOperations("trip-isolation-test", client);
+
+    expect(milestone).toHaveBeenCalledExactlyOnceWith("other-trip", "arrival");
   });
 
   it("keeps the original device time and idempotency key when expired GPS is sent for review", async () => {

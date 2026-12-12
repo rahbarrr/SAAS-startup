@@ -216,11 +216,13 @@ export function ActiveTripScreen({
   const scope = currentUserId ? outboxScope(apiClient, currentUserId) : null;
   const [pending, setPending] = useState<VisitOutboxRow[]>([]);
   const localCheckIn = pending.find(
-    (row) => row.trip_id === trip.id && !row.failure && row.id.startsWith("checkin:")
+    (row) =>
+      !row.failure &&
+      (row.id.startsWith("checkin:") || row.id.startsWith("manual-visit:"))
   );
-  const activeVisitId =
-    confirmedVisitId ?? (localCheckIn ? "local:" + localCheckIn.id.slice(8) : null);
-  const failedOperation = pending[0]?.failure ? pending[0] : null;
+  const localStopId = localCheckIn?.id.split(":")[1];
+  const activeVisitId = confirmedVisitId ?? (localStopId ? `local:${localStopId}` : null);
+  const failedOperation = pending.find((row) => row.failure);
   const [readyNotesVisitId, setReadyNotesVisitId] = useState<string | null>(null);
   const [noteSaveStatus, setNoteSaveStatus] = useState("");
   const [savingNotes, setSavingNotes] = useState(false);
@@ -272,10 +274,7 @@ export function ActiveTripScreen({
       if (!scope) return;
       const rows = await listVisitOperations(scope);
       if (!mounted) return;
-      const current = rows.filter((row) => row.trip_id === trip.id);
-      const next = rows[0]?.failure
-        ? [rows[0], ...current.filter((row) => row.id !== rows[0]?.id)]
-        : current;
+      const next = rows.filter((row) => row.trip_id === trip.id);
       setPending((previous) =>
         previous.length === next.length &&
         previous.every((row, index) => {
@@ -807,8 +806,7 @@ export function ActiveTripScreen({
     }
   };
 
-  const acceptedStopId =
-    acceptedVisit?.tripStopId ?? localCheckIn?.id.slice("checkin:".length);
+  const acceptedStopId = acceptedVisit?.tripStopId ?? localStopId;
   const visitStore = trip.stops.find((stop) => stop.id === acceptedStopId);
   const visitedCount = trip.stops.filter((stop) => stop.status === "visited").length;
   const confirmed =
@@ -1013,9 +1011,12 @@ export function ActiveTripScreen({
                           ? "Check-in saved on device · awaiting verification"
                           : verified
                             ? "Geofence verified"
-                            : confirmed
-                              ? "Check-in confirmed"
-                              : "Checking visit status…"}
+                            : confirmed &&
+                                acceptedVisit?.verificationStatus === "pending_review"
+                              ? "Unverified · pending manager review"
+                              : confirmed
+                                ? "Check-in confirmed"
+                                : "Checking visit status…"}
                     </Text>
                   </View>
                   {confirmed && acceptedVisit?.checkedInAt && !checkoutQueued && (

@@ -241,11 +241,13 @@ async function drainVisitOperations(scope: string, client: FieldTrackMobileApiCl
     ...operations.filter(({ operation }) => operation.kind !== "submit-trip"),
     ...operations.filter(({ operation }) => operation.kind === "submit-trip"),
   ];
+  const blockedTrips = new Set<string>();
   for (const { row, operation } of ordered) {
     if (paused.has(scope)) return;
+    if (blockedTrips.has(row.trip_id)) continue;
     if (row.failure || row.next_attempt > Date.now()) {
-      if (operation.kind === "submit-trip") continue;
-      return;
+      blockedTrips.add(row.trip_id);
+      continue;
     }
     try {
       switch (operation.kind) {
@@ -263,50 +265,65 @@ async function drainVisitOperations(scope: string, client: FieldTrackMobileApiCl
           await client.recordJourneyMilestone(row.trip_id, operation.milestone);
           break;
         case "manual-visit":
-          await client.runAssignedTripAction(row.trip_id, {
-            action: "manual_visit",
-            stopId: operation.stopId,
-            note: operation.note,
-            deviceRecordedAt: operation.deviceRecordedAt,
-            idempotencyKey: row.id,
-          });
-          break;
         case "check-in": {
-          let result: Awaited<ReturnType<FieldTrackMobileApiClient["manualCheckIn"]>>;
-          try {
-            result = await client.manualCheckIn(operation.params);
-          } catch (error) {
-            if (
-              !operation.allowStaleLocationReview ||
-              !operation.params.deviceRecordedAt ||
-              !operation.params.idempotencyKey ||
-              !(error instanceof MobileRequestError) ||
-              error.status !== 400 ||
-              error.message !==
-                "The location reading is stale or has an invalid timestamp. Get a fresh GPS reading."
-            )
-              throw error;
-
-            const recordedAt = Date.parse(operation.params.deviceRecordedAt);
-            if (!Number.isFinite(recordedAt) || recordedAt >= Date.now() - 60_000)
-              throw error;
+          const stopId =
+            operation.kind === "manual-visit"
+              ? operation.stopId
+              : operation.params.tripStopId;
+          const recordForReview = async (
+            note: string,
+            deviceRecordedAt: string,
+            key: string
+          ) => {
             const visit = await client.runAssignedTripAction<{ id: string }>(
               row.trip_id,
               {
                 action: "manual_visit",
-                stopId: operation.params.tripStopId,
-                note: "Offline check-in. The location reading expired before synchronization.",
-                deviceRecordedAt: operation.params.deviceRecordedAt,
-                idempotencyKey: operation.params.idempotencyKey,
+                stopId,
+                note,
+                deviceRecordedAt,
+                idempotencyKey: key,
               }
             );
-            result = { visitId: visit.id, detail: await client.getVisit(visit.id) };
+            return { visitId: visit.id, detail: await client.getVisit(visit.id) };
+          };
+          let result: Awaited<ReturnType<FieldTrackMobileApiClient["manualCheckIn"]>>;
+          if (operation.kind === "manual-visit") {
+            result = await recordForReview(
+              operation.note,
+              operation.deviceRecordedAt,
+              row.id
+            );
+          } else {
+            try {
+              result = await client.manualCheckIn(operation.params);
+            } catch (error) {
+              if (
+                !operation.allowStaleLocationReview ||
+                !operation.params.deviceRecordedAt ||
+                !operation.params.idempotencyKey ||
+                !(error instanceof MobileRequestError) ||
+                error.status !== 400 ||
+                error.message !==
+                  "The location reading is stale or has an invalid timestamp. Get a fresh GPS reading."
+              )
+                throw error;
+
+              const recordedAt = Date.parse(operation.params.deviceRecordedAt);
+              if (!Number.isFinite(recordedAt) || recordedAt >= Date.now() - 60_000)
+                throw error;
+              result = await recordForReview(
+                "Offline check-in. The location reading expired before synchronization.",
+                operation.params.deviceRecordedAt,
+                operation.params.idempotencyKey
+              );
+            }
           }
           const { visitId, detail } = result;
           await db.runAsync(
             "INSERT OR REPLACE INTO visit_ids (scope, local_id, server_id) VALUES (?, ?, ?)",
             scope,
-            `local:${operation.params.tripStopId}`,
+            `local:${stopId}`,
             visitId
           );
           if (detail?.visit.status === "in_progress") {
@@ -417,8 +434,8 @@ async function drainVisitOperations(scope: string, client: FieldTrackMobileApiCl
         row.id
       );
       notify();
-      if (operation.kind === "submit-trip") continue;
-      return;
+      blockedTrips.add(row.trip_id);
+      continue;
     }
     await db.runAsync(
       "DELETE FROM visit_outbox WHERE scope = ? AND id = ?",
