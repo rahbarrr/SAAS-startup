@@ -658,6 +658,30 @@ export function ActiveTripScreen({
     }
   };
 
+  const handleRecordUnverifiedVisit = async (reason: string) => {
+    if (!scope || !trip.managerAssigned || !selectedStopForCheckIn || isProcessingManual)
+      return;
+    setIsProcessingManual(true);
+    try {
+      const stopId = selectedStopForCheckIn.id;
+      await queueVisitOperation(scope, `manual-visit:${stopId}`, trip.id, {
+        kind: "manual-visit",
+        stopId,
+        note: reason,
+        deviceRecordedAt: new Date().toISOString(),
+      });
+      setSelectedStopForCheckIn(null);
+      void syncVisitOperations(scope, apiClient).catch(() => {});
+    } catch (error) {
+      Alert.alert(
+        "Couldn’t save visit",
+        error instanceof Error ? error.message : "Try saving the visit again."
+      );
+    } finally {
+      setIsProcessingManual(false);
+    }
+  };
+
   const handleConfirmGpsCheckIn = async () => {
     if (!selectedStopForCheckIn || isProcessingManual) return;
     setIsProcessingManual(true);
@@ -805,7 +829,15 @@ export function ActiveTripScreen({
         title={activeVisitId ? (visitStore?.storeName ?? "Store visit") : trip.title}
         context={activeVisitId ? "Store visit" : "Trip details"}
         onBack={onBackToTrips}
-        action={activeVisitId ? undefined : { icon: "trips", label: "Open route map", onPress: () => setRouteOpen(true) }}
+        action={
+          activeVisitId
+            ? undefined
+            : {
+                icon: "trips",
+                label: "Open route map",
+                onPress: () => setRouteOpen(true),
+              }
+        }
       />
 
       {/* Stops List */}
@@ -1141,14 +1173,16 @@ export function ActiveTripScreen({
                 onRevokeConsent={handleRevokeConsent}
               />
             )}
-
           </>
         }
       />
 
       {routeOpen && (
         <Modal onRequestClose={() => setRouteOpen(false)} animationType="none">
-          <ScrollView contentContainerStyle={styles.stopsList} style={{ backgroundColor: theme.colors.canvasBg }}>
+          <ScrollView
+            contentContainerStyle={styles.stopsList}
+            style={{ backgroundColor: theme.colors.canvasBg }}
+          >
             <WorkspaceHeader
               title="Route overview"
               context={trip.title + " · " + trip.stops.length + " stops"}
@@ -1162,7 +1196,10 @@ export function ActiveTripScreen({
                 title={stop.sequenceNumber + ". " + stop.storeName}
                 disabled={!hasStoreCoordinates(stop)}
                 onPress={() => {
-                  if (hasStoreCoordinates(stop)) void openStoreDirections(stop).catch(() => Alert.alert("Could not open directions"));
+                  if (hasStoreCoordinates(stop))
+                    void openStoreDirections(stop).catch(() =>
+                      Alert.alert("Could not open directions")
+                    );
                 }}
               />
             ))}
@@ -1172,6 +1209,7 @@ export function ActiveTripScreen({
 
       {/* GPS Check-In Modal */}
       <CheckInModal
+        key={selectedStopForCheckIn?.id ?? "closed"}
         visible={Boolean(selectedStopForCheckIn)}
         stop={selectedStopForCheckIn}
         currentCoords={checkInCoords}
@@ -1180,6 +1218,9 @@ export function ActiveTripScreen({
         onConfirm={handleConfirmGpsCheckIn}
         onCancel={() => setSelectedStopForCheckIn(null)}
         onRetryGps={handleRefreshGpsReading}
+        onRecordUnverified={
+          scope && trip.managerAssigned ? handleRecordUnverifiedVisit : undefined
+        }
       />
 
       {/* Consent Modal */}

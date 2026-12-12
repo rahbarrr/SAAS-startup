@@ -20,6 +20,12 @@ export function tripSubmissionOperationId(tripId: string) {
 
 export type VisitOperation =
   | { kind: "submit-trip"; expectedUpdatedAt: string }
+  | {
+      kind: "manual-visit";
+      stopId: string;
+      note: string;
+      deviceRecordedAt: string;
+    }
   | { kind: "journey-milestone"; milestone: "departure" | "arrival" }
   | {
       kind: "check-in";
@@ -255,6 +261,15 @@ async function drainVisitOperations(scope: string, client: FieldTrackMobileApiCl
         }
         case "journey-milestone":
           await client.recordJourneyMilestone(row.trip_id, operation.milestone);
+          break;
+        case "manual-visit":
+          await client.runAssignedTripAction(row.trip_id, {
+            action: "manual_visit",
+            stopId: operation.stopId,
+            note: operation.note,
+            deviceRecordedAt: operation.deviceRecordedAt,
+            idempotencyKey: row.id,
+          });
           break;
         case "check-in": {
           let result: Awaited<ReturnType<FieldTrackMobileApiClient["manualCheckIn"]>>;

@@ -76,6 +76,50 @@ describe("visit outbox", () => {
     });
   });
 
+  it("syncs an explicitly unverified visit without requesting GPS verification", async () => {
+    const client = new FieldTrackMobileApiClient({
+      baseUrl: "https://fieldtrack.example",
+      authToken: "test-token",
+      orgId: "org",
+    });
+    const gpsCheckIn = vi.spyOn(client, "manualCheckIn");
+    const recordVisit = vi
+      .spyOn(client, "runAssignedTripAction")
+      .mockImplementation(async <T>() => ({ id: "visit" }) as T);
+    const deviceRecordedAt = new Date().toISOString();
+    db.getAllAsync.mockResolvedValueOnce([
+      {
+        id: "manual-visit:stop",
+        trip_id: "trip",
+        attempts: 0,
+        next_attempt: 0,
+        failure: null,
+        payload: JSON.stringify({
+          kind: "manual-visit",
+          stopId: "stop",
+          note: "Location permission denied",
+          deviceRecordedAt,
+        }),
+      },
+    ]);
+
+    await syncVisitOperations("manual-location-test", client);
+
+    expect(gpsCheckIn).not.toHaveBeenCalled();
+    expect(recordVisit).toHaveBeenCalledExactlyOnceWith("trip", {
+      action: "manual_visit",
+      stopId: "stop",
+      note: "Location permission denied",
+      deviceRecordedAt,
+      idempotencyKey: "manual-visit:stop",
+    });
+    expect(db.runAsync).toHaveBeenCalledWith(
+      "DELETE FROM visit_outbox WHERE scope = ? AND id = ?",
+      "manual-location-test",
+      "manual-visit:stop"
+    );
+  });
+
   it("keeps the original device time and idempotency key when expired GPS is sent for review", async () => {
     const client = new FieldTrackMobileApiClient({
       baseUrl: "https://fieldtrack.example",
