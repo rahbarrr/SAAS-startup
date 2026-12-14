@@ -511,7 +511,19 @@ export class SupabaseVisitsRepository implements VisitsRepository {
         );
       }
       if (rpcError?.code === "22023") {
-        throw new AppError("VALIDATION_ERROR", rpcError.message, 400);
+        const locationCode = rpcError.details;
+        const isLocationError =
+          locationCode === "LOCATION_UNAVAILABLE" ||
+          locationCode === "LOCATION_STALE" ||
+          locationCode === "LOCATION_INACCURATE" ||
+          locationCode === "GEOFENCE_UNAVAILABLE" ||
+          locationCode === "LOCATION_OUTSIDE_GEOFENCE";
+        throw new AppError(
+          "VALIDATION_ERROR",
+          rpcError.message,
+          400,
+          isLocationError ? { locationCode } : undefined
+        );
       }
       if (rpcError?.code === "P0002") {
         throw new AppError(

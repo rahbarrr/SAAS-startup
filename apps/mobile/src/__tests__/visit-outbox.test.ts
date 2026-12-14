@@ -45,6 +45,16 @@ describe("visit outbox", () => {
     expect(canRecoverUnverifiedCheckIn({ ...row, failure: "Trip unavailable" })).toBe(
       false
     );
+    expect(
+      canRecoverUnverifiedCheckIn({
+        ...row,
+        failure: "Move closer to the store and retry.",
+        payload: JSON.stringify({
+          ...JSON.parse(row.payload),
+          locationFailure: "LOCATION_OUTSIDE_GEOFENCE",
+        }),
+      })
+    ).toBe(true);
     db.runAsync.mockResolvedValueOnce({ changes: 1 });
     await recoverUnverifiedCheckIn(
       "employee-org",
@@ -303,8 +313,9 @@ describe("visit outbox", () => {
     };
     vi.spyOn(client, "manualCheckIn").mockRejectedValueOnce(
       new MobileRequestError(
-        "The location reading is stale or has an invalid timestamp. Get a fresh GPS reading.",
-        400
+        "Refresh your reading before check-in.",
+        400,
+        "LOCATION_STALE"
       )
     );
     const fetchReview = vi
@@ -395,6 +406,7 @@ describe("visit outbox", () => {
       1,
       expect.any(Number),
       null,
+      null,
       "journey-test",
       operation.id
     );
@@ -453,6 +465,7 @@ describe("visit outbox", () => {
       1,
       expect.any(Number),
       null,
+      operations[0]?.payload,
       "test-scope",
       "in"
     );

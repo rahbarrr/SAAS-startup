@@ -40,6 +40,7 @@ export type VisitOperation =
   | {
       kind: "check-in";
       allowStaleLocationReview?: boolean;
+      locationFailure?: string;
       params: Parameters<FieldTrackMobileApiClient["manualCheckIn"]>[0];
     }
   | {
@@ -178,23 +179,38 @@ export async function retryVisitOperation(scope: string, id: string) {
   notify();
 }
 
-const checkInLocationFailures = new Set([
-  "A device location is required to check in.",
-  "The location reading is stale or has an invalid timestamp. Get a fresh GPS reading.",
-  "GPS accuracy must be 50 metres or better. Get a fresh GPS reading.",
-  "You are outside this store’s geofence. Move closer and get a fresh GPS reading.",
-  "This store has no enabled geofence. Contact your workspace administrator.",
+const legacyCheckInLocationCodes = new Map([
+  ["A device location is required to check in.", "LOCATION_UNAVAILABLE"],
+  [
+    "The location reading is stale or has an invalid timestamp. Get a fresh GPS reading.",
+    "LOCATION_STALE",
+  ],
+  [
+    "GPS accuracy must be 50 metres or better. Get a fresh GPS reading.",
+    "LOCATION_INACCURATE",
+  ],
+  [
+    "You are outside this store’s geofence. Move closer and get a fresh GPS reading.",
+    "LOCATION_OUTSIDE_GEOFENCE",
+  ],
+  [
+    "This store has no enabled geofence. Contact your workspace administrator.",
+    "GEOFENCE_UNAVAILABLE",
+  ],
 ]);
+const supportedLocationCodes = new Set(legacyCheckInLocationCodes.values());
+
+function locationFailureCode(error: unknown) {
+  if (!(error instanceof MobileRequestError) || error.status !== 400) return undefined;
+  return error.locationCode ?? legacyCheckInLocationCodes.get(error.message);
+}
 
 export function canRecoverUnverifiedCheckIn(row: VisitOutboxRow) {
-  if (
-    !row.id.startsWith("checkin:") ||
-    !row.failure ||
-    !checkInLocationFailures.has(row.failure)
-  )
-    return false;
+  if (!row.id.startsWith("checkin:") || !row.failure) return false;
   const operation = JSON.parse(row.payload) as VisitOperation;
-  return operation.kind === "check-in" && operation.allowStaleLocationReview === true;
+  if (operation.kind !== "check-in" || !operation.allowStaleLocationReview) return false;
+  const code = operation.locationFailure ?? legacyCheckInLocationCodes.get(row.failure);
+  return code !== undefined && supportedLocationCodes.has(code);
 }
 
 export async function recoverUnverifiedCheckIn(
@@ -372,10 +388,7 @@ async function drainVisitOperations(scope: string, client: FieldTrackMobileApiCl
                 !operation.allowStaleLocationReview ||
                 !operation.params.deviceRecordedAt ||
                 !operation.params.idempotencyKey ||
-                !(error instanceof MobileRequestError) ||
-                error.status !== 400 ||
-                error.message !==
-                  "The location reading is stale or has an invalid timestamp. Get a fresh GPS reading."
+                locationFailureCode(error) !== "LOCATION_STALE"
               )
                 throw error;
 
@@ -536,8 +549,13 @@ async function drainVisitOperations(scope: string, client: FieldTrackMobileApiCl
         waitingForEvidence && attempts < 5
           ? Math.min(2_000 * 2 ** (attempts - 1), 60_000)
           : visitRetryDelay(cause, attempts);
+      const code = operation.kind === "check-in" ? locationFailureCode(cause) : undefined;
+      const payload =
+        operation.kind === "check-in"
+          ? JSON.stringify({ ...operation, locationFailure: code })
+          : null;
       await db.runAsync(
-        "UPDATE visit_outbox SET attempts = ?, next_attempt = ?, failure = ? WHERE scope = ? AND id = ?",
+        "UPDATE visit_outbox SET attempts = ?, next_attempt = ?, failure = ?, payload = coalesce(?, payload) WHERE scope = ? AND id = ?",
         attempts,
         delay === null ? 0 : Date.now() + delay,
         delay === null
@@ -545,6 +563,7 @@ async function drainVisitOperations(scope: string, client: FieldTrackMobileApiCl
             ? cause.message
             : "Visit sync failed."
           : null,
+        payload,
         scope,
         row.id
       );

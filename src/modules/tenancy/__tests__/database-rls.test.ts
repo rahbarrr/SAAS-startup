@@ -1135,14 +1135,14 @@ describe("PostgreSQL Schema, Migrations, RLS Policies, and Workflow Triggers", (
     ).rejects.toThrow(/Cannot check in to a stop unless its parent trip is approved/);
 
     for (const source of ["manual", "automatic_geofence"]) {
-      for (const [lat, accuracy, status, age, rejection] of [
-        [null, null, "unavailable", 0, /location is required/],
-        [41.899, 5, "captured_unverified", 0, /outside/],
-        [41.8837, 51, "captured_unverified", 0, /accuracy/],
-        [41.8837, null, "captured_unverified", 0, /accuracy/],
-        [41.8837, 5, "captured_unverified", 61, /timestamp/],
-        [41.8837, 5, "captured_unverified", -11, /timestamp/],
-        [41.8837, 5, "captured_unverified", null, /timestamp/],
+      for (const [lat, accuracy, status, age, detail] of [
+        [null, null, "unavailable", 0, "LOCATION_UNAVAILABLE"],
+        [41.899, 5, "captured_unverified", 0, "LOCATION_OUTSIDE_GEOFENCE"],
+        [41.8837, 51, "captured_unverified", 0, "LOCATION_INACCURATE"],
+        [41.8837, null, "captured_unverified", 0, "LOCATION_INACCURATE"],
+        [41.8837, 5, "captured_unverified", 61, "LOCATION_STALE"],
+        [41.8837, 5, "captured_unverified", -11, "LOCATION_STALE"],
+        [41.8837, 5, "captured_unverified", null, "LOCATION_STALE"],
       ] as const) {
         await expect(
           runAsAuthenticatedUser(FIONA_FIELD_ORG_A, () =>
@@ -1152,7 +1152,7 @@ describe("PostgreSQL Schema, Migrations, RLS Policies, and Workflow Triggers", (
               [ORG_A_ID, FIONA_DRAFT_STOP, lat, accuracy, status, source, age]
             )
           )
-        ).rejects.toThrow(rejection);
+        ).rejects.toMatchObject({ code: "22023", detail });
       }
     }
     await db.query(

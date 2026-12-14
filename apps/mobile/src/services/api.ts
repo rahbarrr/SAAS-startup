@@ -165,7 +165,8 @@ export class MobileConnectionError extends Error {
 export class MobileRequestError extends Error {
   constructor(
     message: string,
-    readonly status: number
+    readonly status: number,
+    readonly locationCode?: string
   ) {
     super(message);
   }
@@ -871,7 +872,10 @@ export class FieldTrackMobileApiClient {
     if (!response.ok) {
       throw new MobileRequestError(
         body?.error?.message ?? `Check-in failed (${response.status})`,
-        response.status
+        response.status,
+        typeof body?.error?.details?.locationCode === "string"
+          ? body.error.details.locationCode
+          : undefined
       );
     }
 
