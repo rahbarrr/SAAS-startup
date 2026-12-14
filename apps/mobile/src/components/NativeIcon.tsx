@@ -19,6 +19,9 @@ const artwork = {
   shield: require("../../assets/icons/shield.png"),
   bell: require("../../assets/icons/bell.png"),
   store: require("../../assets/icons/store.png"),
+  workspace: require("../../assets/icons/workspace.png"),
+  sync: require("../../assets/icons/sync.png"),
+  signOut: require("../../assets/icons/sign-out.png"),
   settings: require("../../assets/icons/settings.png"),
 } as const;
 

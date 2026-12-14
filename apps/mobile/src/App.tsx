@@ -603,6 +603,8 @@ function WorkspaceApp({
               setTab("Trips");
             }}
             onSignOut={handleSignOut}
+            onSwitchWorkspace={() => setWorkspaceOpen(true)}
+            onSync={() => selectWorkspaceTab("Sync")}
             onResumeTrip={(stopId) => {
               setCheckInStopId(stopId);
               setTab("Check In");

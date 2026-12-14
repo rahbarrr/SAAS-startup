@@ -15,7 +15,7 @@ import { OperationsReport } from "../components/OperationsReport";
 import { VisitAction } from "../components/VisitAction";
 import { openStoreDirections, hasStoreCoordinates } from "../services/directions";
 import { WorkspaceHeader } from "../components/WorkspaceHeader";
-import { NativeIcon } from "../components/NativeIcon";
+import { NativeIcon, type NativeIconName } from "../components/NativeIcon";
 import { setWorkspacePush, supportsWorkspacePush } from "../services/workspacePush";
 import { arrivalsEnabled, setArrivalsEnabled } from "../services/arrivalNotifications";
 import { useDeviceLock } from "../components/DeviceLock";
@@ -60,6 +60,8 @@ export function WorkspaceOverview({
   onActivity,
   onNotificationTrip,
   onSignOut,
+  onSwitchWorkspace,
+  onSync,
   onResumeTrip,
   onNotifications,
   onReports,
@@ -81,6 +83,8 @@ export function WorkspaceOverview({
   onActivity: () => void;
   onNotificationTrip: (tripId: string) => void;
   onSignOut: () => void;
+  onSwitchWorkspace: () => void;
+  onSync: () => void;
   onResumeTrip: (checkInStopId?: string) => void;
   onNotifications: () => void;
   onReports: () => void;
@@ -387,7 +391,7 @@ export function WorkspaceOverview({
   useEffect(() => {
     if (
       !session.activeOrgId ||
-      (tab !== "Sync" && tab !== "Activity" && (tab !== "Home" || canManage))
+      (tab !== "Sync" && tab !== "Activity" && tab !== "Profile" && (tab !== "Home" || canManage))
     )
       return;
     let current = true;
@@ -809,98 +813,18 @@ export function WorkspaceOverview({
               ))}
             </View>
           </View>
-          <View style={styles.card}>
-            <Text accessibilityRole="header" style={styles.title}>
-              Workspace
-            </Text>
-            <Action text="Visit history" onPress={onActivity} light full />
-            <Action text="Notifications" onPress={onNotifications} light full />
-            {canManage && (
-              <>
-                <Action
-                  text="Review visits on the web"
-                  onPress={() => openWeb("/visits")}
-                  light
-                  full
-                />
-                <Action
-                  text="Reports on the web"
-                  onPress={() => openWeb("/reports")}
-                  light
-                  full
-                />
-                <Action
-                  text="Stores on the web"
-                  onPress={() => openWeb("/stores")}
-                  light
-                  full
-                />
-              </>
-            )}
-            {isAdmin && (
-              <>
-                <Action
-                  text="People and teams"
-                  onPress={onTeam}
-                  light
-                  full
-                />
-                <Action
-                  text="Audit log"
-                  onPress={onAudit}
-                  light
-                  full
-                />
-                <Action
-                  text="Workspace settings"
-                  onPress={onWorkspaceSettings}
-                  light
-                  full
-                />
-              </>
-            )}
-          </View>
-          <View style={styles.card}>
-            <Text accessibilityRole="header" style={styles.title}>
-              Profile and preferences
-            </Text>
-            <Text style={styles.title}>{session.user.email}</Text>
-            <Text style={styles.text}>
-              {membership?.role.replaceAll("_", " ") ?? "Workspace access pending"}
-            </Text>
-            <Text style={styles.text}>
-              Visit location is captured at check-in and when available at checkout.
-              Nearby store reminders are optional.
-            </Text>
-            {preferenceError && (
-              <Text accessibilityRole="alert" style={styles.error}>
-                {preferenceError}
-              </Text>
-            )}
-            {arrivals === null && !loadingPreferences && (
-              <Action
-                text="Retry loading settings"
-                onPress={() => setPreferenceAttempt((value) => value + 1)}
-              />
-            )}
-            {savingPreference && (
-              <Text accessibilityLiveRegion="polite" style={styles.text}>
-                Saving settings…
-              </Text>
-            )}
-            <Action
-              text={lock.enabled ? "Disable device lock" : "Enable device lock"}
-              disabled={savingPreference}
-              onPress={() => void updatePreference(lock.toggle)}
+          <View>
+            <SettingsRow
+              icon="workspace"
+              title="Workspace"
+              detail={membership ? `${membership.organization.name} · ${isAdmin ? "Admin" : canManage ? "Manager" : "Employee"}` : "Workspace access pending"}
+              onPress={onSwitchWorkspace}
             />
-            <Action
-              text={
-                loadingPreferences
-                  ? "Loading arrival settings…"
-                  : arrivals
-                    ? "Turn off arrival reminders"
-                    : "Turn on arrival reminders"
-              }
+            <SettingsRow
+              icon="bell"
+              title="Arrival reminders"
+              detail={loadingPreferences ? "Loading" : arrivals === null ? "Unavailable" : arrivals ? "Enabled" : "Off"}
+              label={loadingPreferences ? "Loading arrival settings…" : arrivals ? "Turn off arrival reminders" : "Turn on arrival reminders"}
               disabled={savingPreference || loadingPreferences || arrivals === null}
               onPress={() =>
                 void updatePreference(async () => {
@@ -910,38 +834,88 @@ export function WorkspaceOverview({
                 })
               }
             />
-            {supportsWorkspacePush(session) && (
+            {preferenceError && (
+              <Text accessibilityRole="alert" style={styles.error}>
+                {preferenceError}
+              </Text>
+            )}
+            {arrivals === null && !loadingPreferences && (
+              <SettingsRow icon="settings" title="Retry loading settings" onPress={() => setPreferenceAttempt((value) => value + 1)} />
+            )}
+            {savingPreference && (
+              <Text accessibilityLiveRegion="polite" style={styles.text}>
+                Saving settings…
+              </Text>
+            )}
+            <SettingsRow
+              icon="sync"
+              title="Synchronization"
+              detail={queued === null ? "Queue status unavailable" : `${queued.count} pending ${queued.count === 1 ? "action" : "actions"}`}
+              onPress={onSync}
+            />
+            <SettingsRow icon="history" title="Visit history" onPress={onActivity} />
+            <SettingsRow icon="bell" title="Notifications" onPress={onNotifications} />
+            {canManage && (
               <>
-                {([true, false] as const).map((enable) => (
-                  <Action
-                    key={String(enable)}
-                    text={
-                      enable
-                        ? "Enable workspace notifications"
-                        : "Disable workspace notifications"
-                    }
-                    disabled={savingPreference}
-                    onPress={() =>
-                      void updatePreference(async () => {
-                        setPushStatus("");
-                        await setWorkspacePush(session, enable);
-                        setPushStatus(
-                          enable
-                            ? "Workspace notifications enabled."
-                            : "Workspace notifications disabled."
-                        );
-                      })
-                    }
-                  />
-                ))}
-                {pushStatus ? (
-                  <Text accessibilityLiveRegion="polite" style={styles.text}>
-                    {pushStatus}
-                  </Text>
-                ) : null}
+                <SettingsRow icon="visits" title="Review visits on the web" onPress={() => openWeb("/visits")} />
+                <SettingsRow icon="reports" title="Reports on the web" onPress={() => openWeb("/reports")} />
+                <SettingsRow icon="store" title="Stores on the web" onPress={() => openWeb("/stores")} />
               </>
             )}
-            <Action text="Sign out" onPress={onSignOut} light />
+            {isAdmin && (
+              <>
+                <SettingsRow icon="team" title="People and teams" onPress={onTeam} />
+                <SettingsRow icon="history" title="Audit log" onPress={onAudit} />
+                <SettingsRow icon="settings" title="Workspace settings" onPress={onWorkspaceSettings} />
+              </>
+            )}
+          </View>
+          <View style={styles.section}>
+            <Text accessibilityRole="header" style={styles.title}>Account</Text>
+            <Text style={styles.text}>{session.user.email}</Text>
+            <Text style={styles.text}>
+              Visit location is captured at check-in and when available at checkout.
+              Nearby store reminders are optional.
+            </Text>
+            <View>
+              <SettingsRow
+                icon="shield"
+                title="Device lock"
+                detail={lock.enabled ? "Enabled" : "Off"}
+                label={lock.enabled ? "Disable device lock" : "Enable device lock"}
+                disabled={savingPreference}
+                onPress={() => void updatePreference(lock.toggle)}
+              />
+              {supportsWorkspacePush(session) && (
+                <>
+                  {([true, false] as const).map((enable) => (
+                    <SettingsRow
+                      key={String(enable)}
+                      icon="bell"
+                      title={enable ? "Enable workspace notifications" : "Disable workspace notifications"}
+                      disabled={savingPreference}
+                      onPress={() =>
+                        void updatePreference(async () => {
+                          setPushStatus("");
+                          await setWorkspacePush(session, enable);
+                          setPushStatus(
+                            enable
+                              ? "Workspace notifications enabled."
+                              : "Workspace notifications disabled."
+                          );
+                        })
+                      }
+                    />
+                  ))}
+                  {pushStatus ? (
+                    <Text accessibilityLiveRegion="polite" style={styles.text}>
+                      {pushStatus}
+                    </Text>
+                  ) : null}
+                </>
+              )}
+              <SettingsRow icon="signOut" title="Sign out" onPress={onSignOut} />
+            </View>
           </View>
         </>
       ) : (
@@ -1282,6 +1256,45 @@ function VisitHistoryEvidence({
   );
 }
 
+function SettingsRow({
+  icon,
+  title,
+  detail,
+  label,
+  disabled,
+  onPress,
+}: {
+  icon: NativeIconName;
+  title: string;
+  detail?: string;
+  label?: string;
+  disabled?: boolean;
+  onPress: () => void;
+}) {
+  const { styles, theme } = useStyles();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label ?? title}
+      accessibilityHint={detail}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      android_ripple={{ color: theme.colors.primarySoft }}
+      style={[styles.dispatchRow, disabled && styles.settingsRowDisabled]}
+    >
+      <View style={styles.stopMarker}>
+        <NativeIcon name={icon} size={18} color={theme.colors.link} />
+      </View>
+      <View style={styles.stopDescription}>
+        <Text style={styles.storeName}>{title}</Text>
+        {detail && <Text style={styles.dashboardSupporting}>{detail}</Text>}
+      </View>
+      <NativeIcon name="next" size={18} color={theme.colors.link} />
+    </Pressable>
+  );
+}
+
 function Action({
   text,
   onPress,
@@ -1320,6 +1333,7 @@ const useStyles = createThemedStyles((theme) =>
     dashboardHeader: { paddingVertical: 0 },
     dashboardContext: { color: theme.colors.link, fontWeight: "700", fontSize: 11 },
     dashboardTitle: { color: theme.colors.textPrimary, fontWeight: "700", fontSize: theme.type.screen },
+    settingsRowDisabled: { opacity: 0.65 },
     dashboardSupporting: { color: theme.colors.textSecondary, fontSize: theme.type.supporting },
     section: { gap: 8 },
     historyPlaceholderTitle: {
