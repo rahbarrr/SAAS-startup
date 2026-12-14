@@ -32,7 +32,7 @@ async function account(role) {
   return { id: data.user.id, email, password };
 }
 
-async function request(path, status, token, body, method = body ? "POST" : "GET") {
+async function request(path, status, token, body, method = body ? "POST" : "GET", expectedLocationCode) {
   const response = await fetch(app + path, {
     method,
     redirect: "error",
@@ -48,6 +48,7 @@ async function request(path, status, token, body, method = body ? "POST" : "GET"
     status,
     path + " returned " + response.status + " " + (result.error?.code ?? "")
   );
+  if (expectedLocationCode) assert.equal(result.error?.details?.locationCode, expectedLocationCode, path);
   return result.data;
 }
 
@@ -239,22 +240,22 @@ await request(visitsPath, 400, employeeToken, {
   ...checkInRequest,
   idempotencyKey: randomUUID(),
   location: { ...checkInRequest.location, latitude: latitudeAtDistance(101) },
-});
+}, "POST", "LOCATION_OUTSIDE_GEOFENCE");
 await request(visitsPath, 400, employeeToken, {
   ...checkInRequest,
   idempotencyKey: randomUUID(),
   location: { ...checkInRequest.location, accuracyMeters: 50.1 },
-});
+}, "POST", "LOCATION_INACCURATE");
 await request(visitsPath, 400, employeeToken, {
   ...checkInRequest,
   idempotencyKey: randomUUID(),
   deviceRecordedAt: new Date(Date.now() - 70_000).toISOString(),
-});
+}, "POST", "LOCATION_STALE");
 await request(geofencesPath, 200, adminToken, { ...geofence, enabled: false });
 await request(visitsPath, 400, employeeToken, {
   ...checkInRequest,
   idempotencyKey: randomUUID(),
-});
+}, "POST", "GEOFENCE_UNAVAILABLE");
 await request(geofencesPath, 200, adminToken, geofence);
 const checkin = await request(visitsPath, 201, employeeToken, checkInRequest);
 assert.equal(checkin.visit.verificationStatus, "verified");

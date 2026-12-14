@@ -3,7 +3,7 @@ name: Authenticated dashboard and mobile API
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, Bhavesh-sprint-5]
     paths:
       - src/**
       - supabase/**

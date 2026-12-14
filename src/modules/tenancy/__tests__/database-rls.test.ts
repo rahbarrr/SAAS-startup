@@ -1630,6 +1630,18 @@ describe("PostgreSQL Schema, Migrations, RLS Policies, and Workflow Triggers", (
       /Tables without enabled\+forced RLS: __verify_probe/
     );
     await db.exec(`drop table public.__verify_probe;`);
+
+    await db.exec("begin");
+    try {
+      await db.exec(
+        "alter table public.trip_follow_ups disable trigger notify_follow_up_assignment"
+      );
+      await expect(db.exec(verification)).rejects.toThrow(
+        "Required review workflow triggers must be enabled"
+      );
+    } finally {
+      await db.exec("rollback");
+    }
   });
 
   it("serializes invitation replacement and leaves only the newest pending record", async () => {

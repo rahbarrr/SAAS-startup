@@ -187,3 +187,13 @@ The manager-assigned workflow is available on the `Bhavesh-sprint-1` branch. Leg
 5. In a separate active trip, share a location and cancel while a visit is open. Confirm the tracking session ends, the shared point is unavailable, and the employee can check in on another trip.
 
 Remaining release checks are an authenticated staging walkthrough and physical-device checks for permissions, location sharing, and offline behavior. The mobile review and correction screens link to the browser for evidence work. Automated background submission retries, full offline recovery, and final production retention settings remain outside this Sprint 1 implementation. Hosted migrations, deployment and merge require their own approval.
+
+## Sprint 5 release acceptance
+
+The Sprint 5 candidate adds release verification for assigned-trip, checklist,
+evidence, expense and notification database contracts. The authenticated smoke
+script checks stable GPS validation codes, and its isolated Supabase workflow
+runs on the Sprint 5 branch. The PGlite integration suite passed all 34 tests.
+The smoke script passed syntax validation. The hosted workflow, physical-device
+walkthrough, recovery rehearsal and pilot still require their own evidence.
+See the [Sprint 5 release record](SPRINT_5_RELEASE_RECORD.md).
