@@ -47,7 +47,8 @@ export type DbTripAuditEventType =
   | "stop_missed"
   | "stop_delayed"
   | "journey_recorded"
-  | "visit_upcoming";
+  | "visit_upcoming"
+  | "visit_needs_verification";
 
 export interface DbProfileRow {
   id: string;

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { VisitChecklistTemplateForm } from "@/components/settings/VisitChecklistTemplateForm";
 import { SettingsClient } from "@/components/settings/SettingsClient";
@@ -43,6 +44,13 @@ export default async function SettingsPage(): Promise<ReactNode> {
         </div>
       </section>
 
+      {role === "admin" && (
+        <div>
+          <Link className="btn btn-secondary" href="/onboarding/setup">
+            Workspace setup guide
+          </Link>
+        </div>
+      )}
       {/* Interactive Settings Client */}
       <SettingsClient
         activeOrg={{

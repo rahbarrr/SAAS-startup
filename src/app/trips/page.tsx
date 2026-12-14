@@ -72,7 +72,7 @@ export default async function TripsPage(): Promise<ReactNode> {
           </h2>
           <ul>
             {assignedFollowUps.data.map((item) => (
-              <li key={item.id}>
+              <li key={item.id} id={`follow-up-${item.id}`}>
                 {item.description} · Due {item.due_date}
               </li>
             ))}

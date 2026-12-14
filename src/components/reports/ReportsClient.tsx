@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { VisitActivityChart } from "./VisitActivityChart";
 import { TripStatusDistribution } from "./TripStatusDistribution";
@@ -9,6 +10,46 @@ import { formatDurationMinutes } from "@/lib/ux/formatting-and-resilience";
 import { useToast } from "@/components/ui/Toast";
 import { buildManagerReportCsv } from "@/modules/reporting/csv";
 import type { OperationsReportSummary } from "@/modules/reporting/domain";
+
+function OutcomeRate({
+  label,
+  counts,
+}: {
+  label: string;
+  counts: { completed: number; total: number } | null;
+}) {
+  const [baseline, setBaseline] = useState("");
+  const rate = counts?.total ? Math.round((100 * counts.completed) / counts.total) : null;
+  const baselineNumber = Number(baseline);
+  return (
+    <div className="card">
+      <KpiCard
+        title={label}
+        value={rate === null ? "N/A" : `${rate}%`}
+        subtitle={counts ? `${counts.completed} of ${counts.total}` : "Data unavailable"}
+      />
+      <label>
+        Customer baseline (%)
+        <input
+          type="number"
+          min={0}
+          max={100}
+          step="0.1"
+          value={baseline}
+          onChange={(event) => setBaseline(event.target.value)}
+        />
+      </label>
+      {rate !== null &&
+        baseline !== "" &&
+        baselineNumber >= 0 &&
+        baselineNumber <= 100 && (
+          <p className="card-meta">
+            {(rate - baselineNumber).toFixed(1)} percentage points from baseline
+          </p>
+        )}
+    </div>
+  );
+}
 
 export interface ReportsClientProps {
   initialReport: OperationsReportSummary;
@@ -358,6 +399,84 @@ export function ReportsClient({ initialReport, orgId }: ReportsClientProps) {
           subtitle="At least one checklist item flagged"
         />
       </section>
+
+      {report.outcomes && (
+        <section aria-labelledby="report-outcomes">
+          <h2 id="report-outcomes">Visit outcomes</h2>
+          <p className="card-meta">
+            {report.outcomes.completedVisits} completed of {report.outcomes.plannedStops}{" "}
+            planned stops
+            {" · "}Latest server-recorded visit activity:{" "}
+            {report.outcomes.latestVisitActivity ? (
+              <time dateTime={report.outcomes.latestVisitActivity}>
+                {report.outcomes.latestVisitActivity.slice(0, 16).replace("T", " ")} UTC
+              </time>
+            ) : (
+              "No recorded activity"
+            )}
+          </p>
+          <div className="operations-metrics">
+            <OutcomeRate
+              label="Required checklist completion"
+              counts={report.outcomes.requiredAnswers}
+            />
+            <OutcomeRate label="Evidence coverage" counts={report.outcomes.evidence} />
+            <OutcomeRate
+              label="Follow-up resolution"
+              counts={report.outcomes.followUps}
+            />
+            <KpiCard
+              title="Approved spend"
+              value={
+                report.outcomes.approvedSpend?.length
+                  ? report.outcomes.approvedSpend
+                      .map(({ currency, amountMinor }) =>
+                        new Intl.NumberFormat(undefined, {
+                          style: "currency",
+                          currency,
+                        }).format(amountMinor / 100)
+                      )
+                      .join(" · ")
+                  : report.outcomes.approvedSpend
+                    ? "No approved expenses"
+                    : "N/A"
+              }
+              subtitle="Approved visit expenses grouped by currency"
+            />
+          </div>
+        </section>
+      )}
+      <details className="card">
+        <summary>Open visits and trips that need attention</summary>
+        <ul>
+          {report.outcomes?.pendingReviewTrips.map((trip) => (
+            <li key={trip.id}>
+              <Link href={`/trips/${trip.id}`}>{trip.title}</Link> · Awaiting review
+            </li>
+          ))}
+          {report.rows
+            .filter((row) => row.requiresAttention)
+            .map((row) => (
+              <li key={row.tripStopId}>
+                <Link
+                  href={
+                    row.actualVisitId
+                      ? `/visits/${row.actualVisitId}`
+                      : `/trips/${row.tripId}`
+                  }
+                >
+                  {row.storeName} · {row.tripTitle}
+                </Link>
+                {" · "}
+                {row.attentionReasons.join(" · ")}
+              </li>
+            ))}
+        </ul>
+        {!report.rows.some((row) => row.requiresAttention) &&
+          !report.outcomes?.pendingReviewTrips.length && (
+            <p>No matching exceptions or trips awaiting review.</p>
+          )}
+      </details>
 
       {report.rows.length === 0 ? (
         <EmptyState

@@ -69,6 +69,7 @@ class MockTenancyRepo implements TenancyRepository {
 }
 
 class MockReportingRepo implements ReportingRepository {
+  loadReportOutcomes?: ReportingRepository["loadReportOutcomes"];
   public dataset: OrgOperationalDataset = {
     stores: [],
     trips: [],
@@ -350,6 +351,56 @@ describe("Phase 4: Live Reports & Analytics Engine", () => {
     const downtown = report.territorySummary.find((t) => t.territory === "Downtown");
     expect(downtown?.visitedStores).toBe(1);
     expect(downtown?.coveragePercentage).toBe(100);
+  });
+
+  it("calculates outcomes from scoped visits and keeps approved currencies separate", async () => {
+    const { tenancyRepo, reportingRepo } = setupFixture();
+    const [visit] = reportingRepo.dataset.visits;
+    if (!visit) throw new Error("Missing visit fixture");
+    reportingRepo.loadReportOutcomes = async () => ({
+      followUps: [
+        {
+          id: "task",
+          visit_id: visit.id,
+          created_at: "2026-10-20T12:00:00Z",
+          resolved_at: "2026-10-21T12:00:00Z",
+        },
+        {
+          id: "older",
+          visit_id: visit.id,
+          created_at: "2026-08-20T12:00:00Z",
+          resolved_at: null,
+        },
+        {
+          id: "outside",
+          visit_id: "other-visit",
+          created_at: "2026-10-20T12:00:00Z",
+          resolved_at: null,
+        },
+      ],
+      expenses: [
+        { id: "one", visit_id: visit.id, amount_minor: 6400, currency: "INR" },
+        { id: "two", visit_id: visit.id, amount_minor: 800, currency: "USD" },
+        { id: "outside", visit_id: "other-visit", amount_minor: 999999, currency: "USD" },
+      ],
+    });
+    const report = await getOperationsReportForOrg({
+      user: managerUser,
+      candidateOrgId: orgId,
+      rawQuery: { range: "30d" },
+      tenancyRepository: tenancyRepo,
+      reportingRepository: reportingRepo,
+      now: new Date("2026-10-25T12:00:00Z"),
+    });
+    expect(report.outcomes).toMatchObject({
+      followUps: { total: 1, completed: 1 },
+      evidence: { total: 2, completed: 0 },
+      completedVisits: 2,
+      approvedSpend: [
+        { amountMinor: 6400, currency: "INR" },
+        { amountMinor: 800, currency: "USD" },
+      ],
+    });
   });
 
   it("separates overdue work from cancellations, skipped stops, and pending reviews", async () => {

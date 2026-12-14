@@ -79,7 +79,7 @@ function OnboardingContent(): ReactNode {
         }
         setMessage(result.message ?? "Organization created successfully.");
         setTimeout(() => {
-          window.location.assign("/");
+          window.location.assign("/onboarding/setup");
         }, 1000);
       } catch {
         setError(
@@ -473,7 +473,11 @@ function OnboardingContent(): ReactNode {
                     gap: "0.5rem",
                   }}
                 >
-                  <Check size={14} className="text-[#216A85] shrink-0 mt-0.5" aria-hidden="true" />
+                  <Check
+                    size={14}
+                    className="text-[#216A85] shrink-0 mt-0.5"
+                    aria-hidden="true"
+                  />
                   <span>
                     <strong>Admin Privileges:</strong> Full control over trip approvals,
                     checklist templates, store directories, and team member invitations.
@@ -602,7 +606,11 @@ function OnboardingContent(): ReactNode {
                   gap: "0.5rem",
                 }}
               >
-                <Lock size={14} className="text-[#216A85] shrink-0 mt-0.5" aria-hidden="true" />
+                <Lock
+                  size={14}
+                  className="text-[#216A85] shrink-0 mt-0.5"
+                  aria-hidden="true"
+                />
                 <span>
                   <strong>Cryptographic Verification:</strong> Role and organization
                   access are validated server-side. Form tampering cannot elevate

@@ -217,6 +217,16 @@ export interface OperationsReportSummary {
     flaggedVisitsCount?: number;
     checkInOutComplianceRate?: number;
   };
+  outcomes?: {
+    plannedStops: number;
+    completedVisits: number;
+    requiredAnswers: { completed: number; total: number };
+    evidence: { completed: number; total: number };
+    followUps: { completed: number; total: number } | null;
+    approvedSpend: { currency: string; amountMinor: number }[] | null;
+    latestVisitActivity: string | null;
+    pendingReviewTrips: { id: string; title: string }[];
+  };
   tripsByStatus: {
     status: TripStatus;
     label: string;

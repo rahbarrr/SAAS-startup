@@ -22,6 +22,7 @@ export const NOTIFICATION_EVENT_TYPES = [
   "stop_delayed",
   "journey_recorded",
   "visit_upcoming",
+  "visit_needs_verification",
 ] as const;
 
 export type NotificationAuditEventType = (typeof NOTIFICATION_EVENT_TYPES)[number];
@@ -40,15 +41,15 @@ export interface InAppNotification {
   id: string;
   auditEventId: string;
   orgId: string;
-  tripId: string;
+  tripId: string | null;
   tripTitle: string;
   tripTitleTruncated: string;
   tripDateRangeUtcLabel: string;
-  tripStatus: TripStatus;
-  eventType: NotificationAuditEventType;
+  tripStatus: TripStatus | null;
+  eventType: NotificationAuditEventType | "follow_up_assigned";
   category: InAppNotificationCategory;
   recipientUserId: string;
-  actorUserId: string;
+  actorUserId: string | null;
   title: string;
   message: string;
   actionHref: string;
@@ -167,6 +168,7 @@ export function deriveInAppNotificationsFromCommittedEvents(params: {
       Boolean(assignmentTitle) && trip.ownerUserId === params.recipientUserId;
     const progressTitles = {
       visit_upcoming: "Store visit due within 15 minutes",
+      visit_needs_verification: "Visit needs location verification",
       store_checkin: "Verified store check-in",
       store_checkout: "Store visit completed",
       stop_missed: "Missed or skipped store stop",
@@ -181,10 +183,11 @@ export function deriveInAppNotificationsFromCommittedEvents(params: {
       event.eventType === "trip_started" ||
       event.eventType === "trip_completed";
 
-    // Route submission events to managers/admins who are NOT the trip owner
+    const assignedSubmission =
+      assignmentAction === "submit" || assignmentAction === "resubmit";
     const shouldDeliverSubmissionToManager =
-      isSubmissionEvent &&
-      canReviewSubmissions &&
+      ((isSubmissionEvent && canReviewSubmissions) ||
+        (assignedSubmission && params.recipientRole === "manager")) &&
       trip.ownerUserId !== params.recipientUserId;
 
     // Route decision events to the trip owner
@@ -215,7 +218,14 @@ export function deriveInAppNotificationsFromCommittedEvents(params: {
     let category: InAppNotificationCategory = "approval_decision";
     let actionHref = `/trips/${trip.id}`;
 
-    if (assignmentTitle) {
+    if (assignedSubmission) {
+      category = "submission_awaiting_approval";
+      title =
+        assignmentAction === "resubmit"
+          ? "Trip resubmitted for review"
+          : "Trip ready for review";
+      message = truncatedTitle.displayText;
+    } else if (assignmentTitle) {
       category = "workflow_event";
       title = assignmentTitle;
       message = [truncatedTitle.displayText, event.note].filter(Boolean).join(" · ");

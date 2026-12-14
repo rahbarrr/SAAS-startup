@@ -150,7 +150,8 @@ export interface MobileOperationsReport {
 
 export interface MobileNotification {
   auditEventId: string;
-  tripId: string;
+  tripId: string | null;
+  actionHref?: string;
   title: string;
   message: string;
   isRead: boolean;

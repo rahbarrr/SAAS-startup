@@ -855,7 +855,7 @@ export async function getOperationsReportForOrg(params: {
   };
 
   // Filter trips by date range
-  const matchingTrips = orgScopedDataset.trips.filter((trip) => {
+  let matchingTrips = orgScopedDataset.trips.filter((trip) => {
     return trip.startDate >= startDateFrom && trip.startDate <= startDateTo;
   });
 
@@ -872,6 +872,8 @@ export async function getOperationsReportForOrg(params: {
   if (filter.territory && filter.territory !== "all") {
     const term = filter.territory.toLowerCase();
     stopRows = stopRows.filter((row) => row.storeRegion.toLowerCase().includes(term));
+    const visibleTripIds = new Set(stopRows.map((row) => row.tripId));
+    matchingTrips = matchingTrips.filter((trip) => visibleTripIds.has(trip.id));
   }
 
   // Sort rows deterministically
@@ -1191,6 +1193,65 @@ export async function getOperationsReportForOrg(params: {
     };
   });
 
+  const visitIds = new Set(
+    stopRows.flatMap((row) => (row.actualVisitId ? [row.actualVisitId] : []))
+  );
+  const outcomeRows = await params.reportingRepository.loadReportOutcomes?.(
+    context.orgId,
+    [...visitIds]
+  );
+  const followUps = outcomeRows?.followUps.filter(
+    (row) =>
+      visitIds.has(row.visit_id) &&
+      row.created_at.slice(0, 10) >= startDateFrom &&
+      row.created_at.slice(0, 10) <= startDateTo
+  );
+  const approvedSpend = new Map<string, number>();
+  for (const expense of outcomeRows?.expenses ?? []) {
+    if (visitIds.has(expense.visit_id)) {
+      approvedSpend.set(
+        expense.currency,
+        (approvedSpend.get(expense.currency) ?? 0) + expense.amount_minor
+      );
+    }
+  }
+  let latestActivityTime = -Infinity;
+  for (const row of stopRows) {
+    for (const timestamp of [row.checkedInAt, row.checkedOutAt]) {
+      const value = Date.parse(timestamp ?? "");
+      if (value <= reportTime && value > latestActivityTime) latestActivityTime = value;
+    }
+  }
+  const outcomes = {
+    plannedStops: scheduledVisits,
+    completedVisits,
+    requiredAnswers: stopRows.reduce(
+      (counts, row) => ({
+        completed: counts.completed + row.requiredChecklistCompletedCount,
+        total: counts.total + row.requiredChecklistTotalCount,
+      }),
+      { completed: 0, total: 0 }
+    ),
+    evidence: { completed: visitsWithEvidence, total: completedVisits },
+    followUps: followUps
+      ? {
+          completed: followUps.filter((row) => row.resolved_at !== null).length,
+          total: followUps.length,
+        }
+      : null,
+    approvedSpend: outcomeRows
+      ? [...approvedSpend.entries()]
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([currency, amountMinor]) => ({ currency, amountMinor }))
+      : null,
+    latestVisitActivity: Number.isFinite(latestActivityTime)
+      ? new Date(latestActivityTime).toISOString()
+      : null,
+    pendingReviewTrips: matchingTrips
+      .filter((trip) => trip.status === "submitted_for_review")
+      .map((trip) => ({ id: trip.id, title: trip.title })),
+  };
+
   const definitions: Record<string, string> = {
     visitCompletionRate:
       "Percentage of planned store visit stops with verified check-out (completed visits / planned stops * 100).",
@@ -1237,6 +1298,7 @@ export async function getOperationsReportForOrg(params: {
       flaggedVisitsCount,
       checkInOutComplianceRate,
     },
+    outcomes,
     tripsByStatus,
     weeklyVisitsTrend,
     territorySummary,

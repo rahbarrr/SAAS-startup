@@ -1935,6 +1935,19 @@ describe("PostgreSQL Schema, Migrations, RLS Policies, and Workflow Triggers", (
     });
     const followUpId = followUpResult.rows[0]?.id;
     expect(followUpId).toBeTruthy();
+    const readFollowUpNotice = () =>
+      db.query(
+        "select follow_up_id from public.follow_up_notifications where follow_up_id=$1",
+        [followUpId]
+      );
+    expect((await runAsAuthenticatedUser(employee, readFollowUpNotice)).rows).toEqual([
+      { follow_up_id: followUpId },
+    ]);
+    expect((await runAsAuthenticatedUser(manager, readFollowUpNotice)).rows).toEqual([]);
+    expect(
+      (await runAsAuthenticatedUser(BRENDA_MANAGER_ORG_B, readFollowUpNotice)).rows
+    ).toEqual([]);
+
     await expect(
       saveReviewItem(BRENDA_MANAGER_ORG_B, {
         action: "resolve_follow_up",
@@ -1949,6 +1962,8 @@ describe("PostgreSQL Schema, Migrations, RLS Policies, and Workflow Triggers", (
       })
     ).rejects.toMatchObject({ code: "42501" });
     await saveReviewItem(manager, { action: "resolve_follow_up", id: followUpId });
+    expect((await runAsAuthenticatedUser(employee, readFollowUpNotice)).rows).toEqual([]);
+
     expect(
       (
         await db.query("select resolved_by from public.trip_follow_ups where id=$1", [
