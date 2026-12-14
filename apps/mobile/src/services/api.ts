@@ -93,6 +93,11 @@ export interface MobileTeamMember {
   status: MobileOrganizationMembership["status"];
 }
 
+export interface MobileAssignmentSummary {
+  assignedStops: number;
+  activeRoutes: number;
+}
+
 export interface MobileVisitSummary {
   id: string;
   tripStopId: string;
@@ -274,12 +279,18 @@ export class FieldTrackMobileApiClient {
     limit?: number;
     cursor?: string;
     search?: string;
-  }): Promise<{ items: MobileTripSummary[]; nextCursor: string | null }> {
+    includeAssignmentSummary?: boolean;
+  }): Promise<{
+    items: MobileTripSummary[];
+    nextCursor: string | null;
+    assignmentSummary?: MobileAssignmentSummary;
+  }> {
     const query = new URLSearchParams({ limit: String(params?.limit ?? 50) });
     if (params?.status) query.set("status", params.status);
     if (params?.ownerUserId) query.set("ownerUserId", params.ownerUserId);
     if (params?.cursor) query.set("cursor", params.cursor);
     if (params?.search) query.set("search", params.search);
+    if (params?.includeAssignmentSummary) query.set("includeAssignmentSummary", "1");
 
     const response = await fetch(
       `${this.config.baseUrl}/api/orgs/${this.config.orgId}/trips?${query}`,
@@ -295,9 +306,16 @@ export class FieldTrackMobileApiClient {
       );
     }
 
+    const summary = body?.meta?.assignmentSummary;
+    const assignmentSummary =
+      Number.isSafeInteger(summary?.assignedStops) && summary.assignedStops >= 0 &&
+      Number.isSafeInteger(summary?.activeRoutes) && summary.activeRoutes >= 0
+        ? { assignedStops: summary.assignedStops, activeRoutes: summary.activeRoutes }
+        : undefined;
     return {
       items: body?.data ?? [],
       nextCursor: body?.meta?.pagination?.nextCursor ?? null,
+      ...(assignmentSummary && { assignmentSummary }),
     };
   }
 

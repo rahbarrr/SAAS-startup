@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { AppError, decodeCursor, encodeCursor } from "@/lib/http/envelope";
 import type { Store } from "@/modules/stores/domain";
 import type {
@@ -1358,6 +1358,34 @@ describe("Trips workflow: date validation, stop ordering, active stores, status 
       decisionStatus: winnerTrip.status,
       reviewerUserId: winnerTrip.decidedBy,
     });
+  });
+
+  it("only requests assignment counts for the authorized effective trip owner", async () => {
+    const { tenancyRepository, tripsRepository } = setupFixtures();
+    const summary = { assignedStops: 33, activeRoutes: 1 };
+    const list = vi.spyOn(tripsRepository, "listTrips").mockResolvedValue({
+      items: [], pagination: { limit: 1, hasMore: true, nextCursor: "next" }, assignmentSummary: summary,
+    });
+    const query = {
+      candidateOrgId: ORG_A_ID,
+      includeAssignmentSummary: true,
+      rawQuery: { ownerUserId: EMPLOYEE_A1.id, limit: 1 },
+      tenancyRepository,
+      tripsRepository,
+    };
+
+    await expect(listTripsForOrg({ ...query, user: MANAGER_A }))
+      .resolves.toMatchObject({ assignmentSummary: summary, pagination: { hasMore: true } });
+    expect(list).toHaveBeenLastCalledWith(ORG_A_ID, expect.objectContaining({
+      ownerUserId: EMPLOYEE_A1.id, includeAssignmentSummary: true,
+    }));
+    await listTripsForOrg({ ...query, user: EMPLOYEE_A2 });
+    expect(list).toHaveBeenLastCalledWith(ORG_A_ID, expect.objectContaining({
+      ownerUserId: EMPLOYEE_A2.id, includeAssignmentSummary: true,
+    }));
+    await expect(listTripsForOrg({ ...query, user: MANAGER_A, rawQuery: { ownerUserId: ADMIN_A.id } }))
+      .rejects.toMatchObject({ status: 403 });
+    expect(list).toHaveBeenCalledTimes(2);
   });
 
   it("enforces employee visibility scoping, blocks unauthorized edits by other employees or managers, and blocks cross-tenant access", async () => {

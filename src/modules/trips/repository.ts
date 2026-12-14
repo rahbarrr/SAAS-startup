@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   AppError,
+  type ApiMeta,
   type CursorPaginationMeta,
   decodeCursor,
   encodeCursor,
@@ -47,11 +48,13 @@ function mapJourneyMilestone(row: DbJourneyMilestone): TripJourneyMilestone {
 
 export interface ListTripsRepositoryFilter extends ListTripsQuery {
   excludeOwnerUserId?: string;
+  includeAssignmentSummary?: boolean;
 }
 
 export interface PaginatedTripsResult {
   items: Trip[];
   pagination: CursorPaginationMeta;
+  assignmentSummary?: ApiMeta["assignmentSummary"];
 }
 
 export interface CreateAuditEventInput {
@@ -238,7 +241,12 @@ export class SupabaseTripsRepository implements TripsRepository {
       );
     }
 
-    const { data, error } = await builder.returns<DbTripRow[]>();
+    const [{ data, error }, assignmentSummary] = await Promise.all([
+      builder.returns<DbTripRow[]>(),
+      query.includeAssignmentSummary && query.ownerUserId
+        ? this.getAssignmentSummary(orgId, query.ownerUserId)
+        : undefined,
+    ]);
     if (error) {
       throw new AppError("INTERNAL_ERROR", "Failed to list trips", 500);
     }
@@ -251,6 +259,7 @@ export class SupabaseTripsRepository implements TripsRepository {
 
     return {
       items,
+      ...(assignmentSummary && { assignmentSummary }),
       pagination: {
         hasMore,
         limit: pageSize,
@@ -260,6 +269,28 @@ export class SupabaseTripsRepository implements TripsRepository {
             : null,
       },
     };
+  }
+
+  private async getAssignmentSummary(orgId: string, ownerUserId: string) {
+    const [stops, routes] = await Promise.all([
+      this.supabase
+        .from("trip_stops")
+        .select("id,trips!trip_stops_same_org_trip_fk!inner(id)", { count: "exact", head: true })
+        .eq("organization_id", orgId)
+        .eq("trips.owner_user_id", ownerUserId)
+        .in("trips.status", ["approved", "in_progress"])
+        .neq("status", "skipped"),
+      this.supabase
+        .from("trips")
+        .select("id", { count: "exact", head: true })
+        .eq("organization_id", orgId)
+        .eq("owner_user_id", ownerUserId)
+        .eq("status", "in_progress"),
+    ]);
+    if (stops.error || routes.error || stops.count == null || routes.count == null) {
+      throw new AppError("INTERNAL_ERROR", "Failed to load assignment counts", 500);
+    }
+    return { assignedStops: stops.count, activeRoutes: routes.count };
   }
 
   async getTripDetail(orgId: string, tripId: string): Promise<TripDetail | null> {

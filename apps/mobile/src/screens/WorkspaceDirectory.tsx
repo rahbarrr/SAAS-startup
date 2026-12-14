@@ -9,6 +9,7 @@ import {
   ScrollView,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from "react-native";
 import NetInfo from "@react-native-community/netinfo";
@@ -28,6 +29,7 @@ import {
   FieldTrackMobileApiClient,
   MobileConnectionError,
   MobileRequestError,
+  type MobileAssignmentSummary,
   type MobileTeamMember,
   type MobileStoreActivity,
   type RawStoreRecord,
@@ -333,14 +335,17 @@ function DirectoryActivity(props: ActivityProps) {
         ? "Visit history"
         : "Scheduled visits";
   const { styles, theme } = useStyles();
+  const { fontScale } = useWindowDimensions();
   const [page, setPage] = useState<{
     items: (MobileStoreActivity | MobileTripSummary)[];
     nextCursor: string | null;
+    assignmentSummary?: MobileAssignmentSummary;
   } | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [cursor, setCursor] = useState<string>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const assignmentSummary = kind === "routes" ? page?.assignmentSummary : undefined;
 
   useEffect(() => {
     let connected: boolean | null = null;
@@ -378,7 +383,12 @@ function DirectoryActivity(props: ActivityProps) {
       }
       let next;
       if (kind === "routes") {
-        next = await client.listTripsPage({ ownerUserId: ownerId, limit: 30, cursor });
+        next = await client.listTripsPage({
+          ownerUserId: ownerId,
+          limit: 30,
+          cursor,
+          includeAssignmentSummary: !cursor,
+        });
       } else {
         if (!storeId) return;
         const result = await client.getStoreActivity(storeId, kind, Number(cursor ?? 0));
@@ -386,7 +396,7 @@ function DirectoryActivity(props: ActivityProps) {
       }
       if (!active) return;
       setPage((previous) =>
-        cursor && previous ? { ...next, items: [...previous.items, ...next.items] } : next
+        cursor && previous ? { ...previous, ...next, items: [...previous.items, ...next.items] } : next
       );
       if (!cursor) void saveWorkspaceSnapshot(scope, key, next).catch(() => {});
     }
@@ -416,6 +426,37 @@ function DirectoryActivity(props: ActivityProps) {
 
   return (
     <View style={styles.activitySection}>
+      {assignmentSummary && (
+        <View style={[styles.assignmentMetrics, fontScale > 1.35 && styles.assignmentMetricsStacked]}>
+          <View
+            style={styles.assignmentMetric}
+            accessible
+            accessibilityLabel={`${assignmentSummary.assignedStops} assigned ${assignmentSummary.assignedStops === 1 ? "stop" : "stops"}`}
+          >
+            <Text style={styles.assignmentValue}>{assignmentSummary.assignedStops}</Text>
+            <Text style={styles.support}>Assigned stops</Text>
+          </View>
+          <View
+            style={styles.assignmentMetric}
+            accessible
+            accessibilityLabel={`${assignmentSummary.activeRoutes} active ${assignmentSummary.activeRoutes === 1 ? "route" : "routes"}`}
+          >
+            <Text style={styles.assignmentValue}>{assignmentSummary.activeRoutes}</Text>
+            <Text style={styles.support}>Active routes</Text>
+          </View>
+        </View>
+      )}
+      {kind === "routes" && loading && !page && (
+        <View
+          accessible
+          accessibilityLabel="Loading assignment counts"
+          accessibilityState={{ busy: true }}
+          style={[styles.assignmentMetrics, fontScale > 1.35 && styles.assignmentMetricsStacked]}
+        >
+          <View style={styles.assignmentPlaceholder} />
+          <View style={styles.assignmentPlaceholder} />
+        </View>
+      )}
       <Text accessibilityRole="header" style={styles.title}>
         {title}
       </Text>
@@ -785,6 +826,19 @@ const useStyles = createThemedStyles((theme) =>
     header: { paddingBottom: 12, gap: 8 },
     field: { gap: 4 },
     activitySection: { marginTop: 16, gap: 4 },
+    assignmentMetrics: {
+      flexDirection: "row",
+      gap: 12,
+      paddingVertical: 10,
+      marginBottom: 8,
+      borderColor: theme.colors.borderSubtle,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+    },
+    assignmentMetricsStacked: { flexDirection: "column" },
+    assignmentMetric: { flexGrow: 1, flexShrink: 1, minWidth: 0, gap: 2 },
+    assignmentValue: { color: theme.colors.textPrimary, fontSize: 24, fontWeight: "700", fontVariant: ["tabular-nums"] },
+    assignmentPlaceholder: { height: 42, width: 96, backgroundColor: theme.colors.primarySoft, borderRadius: theme.radii.input },
     locationMap: { height: 144, borderRadius: theme.radii.input, marginTop: 10 },
     search: {
       minHeight: 48,

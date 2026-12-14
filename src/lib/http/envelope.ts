@@ -56,6 +56,7 @@ export interface CursorPaginationMeta {
 export interface ApiMeta {
   requestId?: string;
   pagination?: CursorPaginationMeta;
+  assignmentSummary?: { assignedStops: number; activeRoutes: number };
 }
 
 export interface ApiEnvelope<T> {

@@ -78,6 +78,7 @@ export async function listTripsForOrg(params: {
   rawQuery: unknown;
   tenancyRepository: TenancyRepository;
   tripsRepository: TripsRepository;
+  includeAssignmentSummary?: boolean;
 }): Promise<PaginatedTripsResult> {
   const context = await resolveTenantContext({
     user: params.user,
@@ -107,7 +108,12 @@ export async function listTripsForOrg(params: {
       ? { ...parsedQuery, ownerUserId: context.user.id }
       : parsedQuery;
 
-  const result = await params.tripsRepository.listTrips(context.orgId, effectiveQuery);
+  const result = await params.tripsRepository.listTrips(context.orgId, {
+    ...effectiveQuery,
+    ...(params.includeAssignmentSummary && effectiveQuery.ownerUserId && {
+      includeAssignmentSummary: true,
+    }),
+  });
 
   if (context.role === "manager") {
     const scopedItems = [];
@@ -121,10 +127,7 @@ export async function listTripsForOrg(params: {
         scopedItems.push(trip);
       }
     }
-    return {
-      items: scopedItems,
-      pagination: result.pagination,
-    };
+    return { ...result, items: scopedItems };
   }
 
   return result;

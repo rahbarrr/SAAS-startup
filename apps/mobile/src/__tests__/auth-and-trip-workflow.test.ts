@@ -242,6 +242,29 @@ describe("FieldTrack Mobile Auth & Trip Loading Workflow", () => {
     expect(nextUrl.searchParams.get("search")).toBe("Mumbai");
   });
 
+  it("reads opt-in member counts separately from a paginated route list", async () => {
+    const summary = { assignedStops: 33, activeRoutes: 0 };
+    const fetchTrips = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({
+      data: [{ id: "trip-1" }],
+      meta: { pagination: { nextCursor: "next" }, assignmentSummary: summary },
+    }))).mockResolvedValueOnce(new Response(JSON.stringify({
+      data: [], meta: { assignmentSummary: { assignedStops: -1, activeRoutes: 0 } },
+    })));
+    vi.stubGlobal("fetch", fetchTrips);
+    const client = new FieldTrackMobileApiClient({
+      baseUrl: "https://fieldtrack.example", orgId: "org-1", authToken: "mobile-token",
+    });
+
+    await expect(client.listTripsPage({ ownerUserId: "emp-1", includeAssignmentSummary: true }))
+      .resolves.toEqual({ items: [{ id: "trip-1" }], nextCursor: "next", assignmentSummary: summary });
+    await expect(client.listTripsPage({ ownerUserId: "emp-1", cursor: "next" }))
+      .resolves.toEqual({ items: [], nextCursor: null });
+    const firstUrl = new URL(fetchTrips.mock.calls[0]?.[0] ?? "");
+    expect(firstUrl.searchParams.get("ownerUserId")).toBe("emp-1");
+    expect(firstUrl.searchParams.get("includeAssignmentSummary")).toBe("1");
+    expect(new URL(fetchTrips.mock.calls[1]?.[0] ?? "").searchParams.has("includeAssignmentSummary")).toBe(false);
+  });
+
   it("keeps visit history scoped to the employee when following a cursor", async () => {
     const fetchVisits = vi.fn().mockResolvedValue(
       new Response(

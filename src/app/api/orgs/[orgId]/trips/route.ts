@@ -39,10 +39,12 @@ export async function GET(
       rawQuery,
       tenancyRepository,
       tripsRepository,
+      includeAssignmentSummary: searchParams.get("includeAssignmentSummary") === "1",
     });
 
     return jsonSuccess(result.items, 200, {
       pagination: result.pagination,
+      ...(result.assignmentSummary && { assignmentSummary: result.assignmentSummary }),
     });
   } catch (error) {
     return jsonError(error);
