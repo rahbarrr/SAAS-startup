@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
   AppState,
   Alert,
@@ -45,9 +45,14 @@ import {
 } from "../services/storeDirectoryCache";
 import { createThemedStyles } from "../theme";
 import { formatTimestamp } from "../services/formatting";
-import type { MobileAuthSession, MobileTripSummary } from "../types";
+import type { MobileAuthSession, MobileTrip, MobileTripSummary } from "../types";
 
 type Row = RawStoreRecord | MobileTeamMember;
+type SelectTrip = (
+  trip: MobileTrip,
+  client: FieldTrackMobileApiClient,
+  stopId: string
+) => Promise<void>;
 type Props = {
   screen: "Stores" | "Team";
   session: MobileAuthSession;
@@ -55,6 +60,7 @@ type Props = {
   canManage: boolean;
   canManageMembers: boolean;
   openTrip: (tripId: string) => void;
+  onSelectTrip?: SelectTrip;
   navigationRef: NavigationContainerRefWithCurrent<DirectoryRoutes>;
 };
 export type DirectoryRoutes = {
@@ -102,6 +108,7 @@ export function WorkspaceDirectory(props: Props) {
                   session={props.session}
                   scope={props.scope}
                   openTrip={props.openTrip}
+                  onSelectTrip={props.onSelectTrip}
                   goBack={navigation.goBack}
                   editStore={
                     props.canManage && "city" in item
@@ -166,6 +173,7 @@ function DirectoryDetail({
   session,
   scope,
   openTrip,
+  onSelectTrip,
   goBack,
   editStore,
   editMember,
@@ -174,6 +182,7 @@ function DirectoryDetail({
   session: MobileAuthSession;
   scope: DirectoryScope;
   openTrip: (tripId: string) => void;
+  onSelectTrip?: SelectTrip;
   goBack: () => void;
   editStore?: () => void;
   editMember?: () => void;
@@ -291,6 +300,7 @@ function DirectoryDetail({
             openTrip={openTrip}
             storeId={store.id}
             kind="scheduled"
+            checkIn={onSelectTrip ? { userId: session.user.id, onSelectTrip } : undefined}
           />
           <DirectoryActivity
             client={client}
@@ -320,7 +330,9 @@ type ActivityProps = {
   scope: DirectoryScope;
   openTrip: (tripId: string) => void;
 } & (
-  { kind: "scheduled" | "history"; storeId: string } | { kind: "routes"; ownerId: string }
+  | { kind: "scheduled"; storeId: string; checkIn?: { userId: string; onSelectTrip: SelectTrip } }
+  | { kind: "history"; storeId: string }
+  | { kind: "routes"; ownerId: string }
 );
 
 function DirectoryActivity(props: ActivityProps) {
@@ -471,7 +483,7 @@ function DirectoryActivity(props: ActivityProps) {
           ))}
         </View>
       )}
-      {page?.items.map((row) => {
+      {page?.items.map((row, index) => {
         const visit = "tripId" in row ? row : null;
         const time = visit
           ? (visit.checkedOutAt ?? visit.checkedInAt ?? visit.plannedAt)
@@ -487,29 +499,40 @@ function DirectoryActivity(props: ActivityProps) {
               )
             : null;
         return (
-          <Pressable
-            key={row.id}
-            style={styles.row}
-            accessibilityRole="button"
-            android_ripple={{ color: theme.colors.primarySoft }}
-            onPress={() => openTrip("tripId" in row ? row.tripId : row.id)}
-          >
-            <NativeIcon
-              name={
-                kind === "history" ? "history" : kind === "routes" ? "trips" : "visits"
-              }
-              color={theme.colors.link}
-            />
-            <View style={styles.description}>
-              <Text style={styles.title}>{row.title}</Text>
-              <Text style={styles.support}>
-                {time ? formatTimestamp(time) : row.startDate}
-                {"status" in row ? ` · ${row.status.replaceAll("_", " ")}` : ""}
-                {minutes !== null && Number.isFinite(minutes) ? ` · ${minutes} min` : ""}
-              </Text>
-            </View>
-            <NativeIcon name="next" color={theme.colors.textSecondary} size={18} />
-          </Pressable>
+          <Fragment key={row.id}>
+            <Pressable
+              style={styles.row}
+              accessibilityRole="button"
+              android_ripple={{ color: theme.colors.primarySoft }}
+              onPress={() => openTrip("tripId" in row ? row.tripId : row.id)}
+            >
+              <NativeIcon
+                name={
+                  kind === "history" ? "history" : kind === "routes" ? "trips" : "visits"
+                }
+                color={theme.colors.link}
+              />
+              <View style={styles.description}>
+                <Text style={styles.title}>{row.title}</Text>
+                <Text style={styles.support}>
+                  {time ? formatTimestamp(time) : row.startDate}
+                  {"status" in row ? ` · ${row.status.replaceAll("_", " ")}` : ""}
+                  {minutes !== null && Number.isFinite(minutes) ? ` · ${minutes} min` : ""}
+                </Text>
+              </View>
+              <NativeIcon name="next" color={theme.colors.textSecondary} size={18} />
+            </Pressable>
+            {index === 0 && props.kind === "scheduled" && props.checkIn && visit && (
+              <ScheduledVisitCheckIn
+                client={client}
+                visit={visit}
+                storeId={props.storeId}
+                userId={props.checkIn.userId}
+                onSelectTrip={props.checkIn.onSelectTrip}
+                disabled={loading || error !== null}
+              />
+            )}
+          </Fragment>
         );
       })}
       {!error && !loading && page?.items.length === 0 && (
@@ -534,6 +557,68 @@ function DirectoryActivity(props: ActivityProps) {
           title="Load more"
           onPress={() => setCursor(page.nextCursor ?? undefined)}
         />
+      )}
+    </View>
+  );
+}
+
+function ScheduledVisitCheckIn({ client, visit, storeId, userId, onSelectTrip, disabled }: {
+  client: FieldTrackMobileApiClient;
+  visit: MobileStoreActivity;
+  storeId: string;
+  userId: string;
+  onSelectTrip: SelectTrip;
+  disabled: boolean;
+}) {
+  const { styles } = useStyles();
+  const [opening, setOpening] = useState(false);
+  const [message, setMessage] = useState<string>();
+  const request = useRef<symbol | null>(null);
+  useEffect(() => () => { request.current = null; }, []);
+
+  async function open() {
+    if (request.current) return;
+    const current = Symbol();
+    request.current = current;
+    setOpening(true);
+    setMessage(undefined);
+    try {
+      const trip = await client.getExecutableTrip(visit.tripId);
+      if (request.current !== current) return;
+      const assignedStop = trip.stops.find((stop) => stop.id === visit.id);
+      if (
+        trip.orgId !== client.getOrgId() || trip.ownerUserId !== userId ||
+        trip.status === "completed" || assignedStop?.storeId !== storeId ||
+        assignedStop.status !== "planned"
+      ) {
+        setMessage("This visit is no longer available for check-in.");
+        return;
+      }
+      await onSelectTrip(trip, client, visit.id);
+    } catch {
+      if (request.current === current) {
+        setMessage("Could not open check-in. Refresh the visit and try again.");
+      }
+    } finally {
+      if (request.current === current) {
+        request.current = null;
+        setOpening(false);
+      }
+    }
+  }
+
+  return (
+    <View style={styles.checkInAction}>
+      <VisitAction
+        title={opening ? "Opening check-in…" : "Check in"}
+        primary
+        disabled={disabled || opening}
+        onPress={() => void open()}
+      />
+      {message && (
+        <Text accessibilityLiveRegion="polite" style={styles.error}>
+          {message}
+        </Text>
       )}
     </View>
   );
@@ -826,6 +911,7 @@ const useStyles = createThemedStyles((theme) =>
     header: { paddingBottom: 12, gap: 8 },
     field: { gap: 4 },
     activitySection: { marginTop: 16, gap: 4 },
+    checkInAction: { alignSelf: "flex-start", gap: 4, marginTop: 8 },
     assignmentMetrics: {
       flexDirection: "row",
       gap: 12,

@@ -569,6 +569,7 @@ function WorkspaceApp({
               setNotificationTrip({ scope: workspaceScope, tripId });
               setTab("Trips");
             }}
+            onSelectTrip={role === "field_employee" ? handleSelectTrip : undefined}
             screen={screen}
             canManage={role === "admin" || role === "manager"}
             canManageMembers={role === "admin"}
