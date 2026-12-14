@@ -139,10 +139,15 @@ const useStyles = createThemedStyles((theme) =>
       width: 44,
       height: 28,
       borderRadius: 14,
+      borderWidth: 2,
+      borderColor: "transparent",
       justifyContent: "center",
       alignItems: "center",
     },
-    selected: { backgroundColor: theme.colors.primarySoft },
+    selected: {
+      backgroundColor: theme.colors.primarySoft,
+      borderColor: theme.colors.link,
+    },
     pressed: { backgroundColor: theme.colors.primarySoft },
     label: {
       color: theme.colors.textSecondary,
