@@ -52,6 +52,22 @@ export interface ManagerCsvExportResult {
   fileName: string;
 }
 
+function isOverdueStop(
+  row: Pick<
+    PlannedVsActualStopRow,
+    "tripStatus" | "tripEndDate" | "plannedStopStatus" | "actualVisitStatus"
+  >,
+  utcDate: string
+) {
+  return (
+    ["assigned", "approved", "in_progress"].includes(row.tripStatus) &&
+    row.plannedStopStatus === "planned" &&
+    row.tripEndDate < utcDate &&
+    row.actualVisitStatus !== "submitted" &&
+    row.actualVisitStatus !== "reviewed"
+  );
+}
+
 function buildStopRowsForTrip(params: {
   tripId: string;
   dataset: OrgOperationalDataset;
@@ -88,15 +104,22 @@ function buildStopRowsForTrip(params: {
     const actualVisitStatus = visit ? visit.status : "not_started";
     const attentionReasons: string[] = [];
 
-    if (trip.status === "changes_requested" || trip.status === "rejected") {
+    if (
+      ["changes_requested", "corrections_requested", "rejected"].includes(trip.status)
+    ) {
       attentionReasons.push(`Trip status is '${trip.status}'`);
     }
 
     if (
-      (trip.status === "approved" || trip.status === "in_progress") &&
-      trip.endDate < referenceDateUtc &&
-      actualVisitStatus !== "submitted" &&
-      actualVisitStatus !== "reviewed"
+      isOverdueStop(
+        {
+          tripStatus: trip.status,
+          tripEndDate: trip.endDate,
+          plannedStopStatus: stop.status,
+          actualVisitStatus,
+        },
+        referenceDateUtc
+      )
     ) {
       attentionReasons.push(
         `Overdue stop: trip end_date (${trip.endDate} UTC) passed without completed checkout`
@@ -930,11 +953,14 @@ export async function getOperationsReportForOrg(params: {
     completedVisits > 0 ? Math.round((visitsWithEvidence / completedVisits) * 100) : 100;
 
   // Metric: Overdue visits (uncompleted stops where trip end date has passed)
-  const overdueVisitsCount = stopRows.filter(
-    (r) =>
-      r.actualVisitStatus !== "submitted" &&
-      r.actualVisitStatus !== "reviewed" &&
-      r.tripEndDate < referenceDateUtc
+  const overdueVisitsCount = stopRows.filter((row) =>
+    isOverdueStop(row, referenceDateUtc)
+  ).length;
+  const pendingReviewCount = matchingTrips.filter(
+    (trip) => trip.status === "submitted_for_review"
+  ).length;
+  const flaggedVisitsCount = stopRows.filter(
+    (row) => row.flaggedChecklistCount > 0
   ).length;
 
   // Metric: Check-in/out compliance rate (% completed visits with both timestamps)
@@ -1110,11 +1136,8 @@ export async function getOperationsReportForOrg(params: {
     }
 
     const outstandingAssignments = Math.max(0, userRows.length - userCompleted);
-    const overdueStops = userRows.filter(
-      (r) =>
-        r.actualVisitStatus !== "submitted" &&
-        r.actualVisitStatus !== "reviewed" &&
-        r.tripEndDate < referenceDateUtc
+    const overdueStops = userRows.filter((row) =>
+      isOverdueStop(row, referenceDateUtc)
     ).length;
 
     const profile = profiles[userId];
@@ -1184,7 +1207,9 @@ export async function getOperationsReportForOrg(params: {
     evidenceCompletionRate:
       "Percentage of completed store visits with at least one visual or signature evidence item uploaded.",
     overdueVisitsCount:
-      "Count of planned stops where the trip deadline has passed without a submitted or reviewed checkout.",
+      "Unfinished planned stops on assigned, approved, or in-progress trips whose end date passed in UTC.",
+    pendingReviewCount: "Trips currently submitted for completed-work review.",
+    flaggedVisitsCount: "Visits with at least one flagged checklist item.",
     checkInOutComplianceRate:
       "Percentage of completed visits with both check-in and check-out server timestamps.",
   };
@@ -1208,6 +1233,8 @@ export async function getOperationsReportForOrg(params: {
       activeStoresCount,
       evidenceCompletionRate,
       overdueVisitsCount,
+      pendingReviewCount,
+      flaggedVisitsCount,
       checkInOutComplianceRate,
     },
     tripsByStatus,

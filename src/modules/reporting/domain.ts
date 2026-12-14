@@ -213,6 +213,8 @@ export interface OperationsReportSummary {
     activeStoresCount: number;
     evidenceCompletionRate?: number;
     overdueVisitsCount?: number;
+    pendingReviewCount?: number;
+    flaggedVisitsCount?: number;
     checkInOutComplianceRate?: number;
   };
   tripsByStatus: {

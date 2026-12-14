@@ -337,6 +337,28 @@ export function ReportsClient({ initialReport, orgId }: ReportsClientProps) {
         />
       </section>
 
+      <section
+        className="operations-metrics"
+        aria-label="Review and exceptions"
+        aria-busy={isLoading}
+      >
+        <KpiCard
+          title="Overdue stops"
+          value={report.kpis.overdueVisitsCount ?? "N/A"}
+          subtitle="Unfinished planned stops past the trip end date"
+        />
+        <KpiCard
+          title="Trips awaiting review"
+          value={report.kpis.pendingReviewCount ?? "N/A"}
+          subtitle="Submitted for completed-work review"
+        />
+        <KpiCard
+          title="Flagged visits"
+          value={report.kpis.flaggedVisitsCount ?? "N/A"}
+          subtitle="At least one checklist item flagged"
+        />
+      </section>
+
       {report.rows.length === 0 ? (
         <EmptyState
           title="No operational records for this period"

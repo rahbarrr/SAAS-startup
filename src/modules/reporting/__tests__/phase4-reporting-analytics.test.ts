@@ -352,6 +352,49 @@ describe("Phase 4: Live Reports & Analytics Engine", () => {
     expect(downtown?.coveragePercentage).toBe(100);
   });
 
+  it("separates overdue work from cancellations, skipped stops, and pending reviews", async () => {
+    const { tenancyRepo, reportingRepo } = setupFixture();
+    const [trip] = reportingRepo.dataset.trips;
+    const [stop] = reportingRepo.dataset.tripStops;
+    if (!trip || !stop) throw new Error("Missing trip fixture");
+    for (const status of ["assigned", "cancelled", "submitted_for_review"] as const) {
+      reportingRepo.dataset.trips.push({ ...trip, id: status, status });
+      reportingRepo.dataset.tripStops.push({
+        ...stop,
+        tripId: status,
+        id: `stop-${status}`,
+        status: "planned",
+      });
+    }
+    reportingRepo.dataset.tripStops.push({
+      ...stop,
+      tripId: "assigned",
+      id: "skip",
+      status: "skipped",
+    });
+    const report = await getOperationsReportForOrg({
+      user: managerUser,
+      candidateOrgId: orgId,
+      rawQuery: { range: "30d" },
+      tenancyRepository: tenancyRepo,
+      reportingRepository: reportingRepo,
+      now: new Date("2026-10-25T12:00:00Z"),
+    });
+    expect(report.kpis).toMatchObject({
+      overdueVisitsCount: 1,
+      pendingReviewCount: 1,
+      flaggedVisitsCount: 1,
+    });
+    expect(report.repPerformance[0]?.overdueStops).toBe(1);
+    expect(
+      report.rows
+        .filter((row) =>
+          row.attentionReasons.some((reason) => reason.startsWith("Overdue stop"))
+        )
+        .map((row) => row.tripStopId)
+    ).toEqual(["stop-assigned"]);
+  });
+
   it.each([
     null,
     "invalid",
