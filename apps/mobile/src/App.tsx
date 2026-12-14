@@ -2,7 +2,7 @@ import { WorkspaceHeader } from "./components/WorkspaceHeader";
 import { VisitAction } from "./components/VisitAction";
 import { useNavigationContainerRef } from "@react-navigation/native";
 import type { DirectoryRoutes } from "./screens/WorkspaceDirectory";
-import { setWorkspacePush } from "./services/workspacePush";
+import { setWorkspacePush, watchWorkspacePushToken } from "./services/workspacePush";
 import { DeviceLock } from "./components/DeviceLock";
 import {
   clearLastNotificationResponse,
@@ -203,6 +203,11 @@ function WorkspaceApp({
     notificationTrip?.scope === workspaceScope ? notificationTrip.tripId : undefined;
 
   const notificationResponse = useLastNotificationResponse();
+  useEffect(() => {
+    if (isRestoringSession || !session) return;
+    return watchWorkspacePushToken(session);
+  }, [isRestoringSession, session]);
+
   useEffect(() => {
     if (isRestoringSession || !notificationResponse) return;
     const data = notificationResponse.notification.request.content.data;

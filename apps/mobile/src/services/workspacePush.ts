@@ -6,42 +6,101 @@ import { FieldTrackMobileApiClient } from "./api";
 import type { MobileAuthSession } from "../types";
 
 const key = "fieldtrack_workspace_push_device";
+let pendingUpdate: Promise<void> = Promise.resolve();
+
+function queueUpdate(update: () => Promise<void>) {
+  const result = pendingUpdate.then(update);
+  pendingUpdate = result.catch(() => {});
+  return result;
+}
+
+async function readRegistration() {
+  const stored = await SecureStore.getItemAsync(key);
+  if (!stored) return null;
+  try {
+    const value: unknown = JSON.parse(stored);
+    if (
+      value && typeof value === "object" &&
+      "token" in value && typeof value.token === "string" &&
+      "orgId" in value && typeof value.orgId === "string" &&
+      "userId" in value && typeof value.userId === "string"
+    ) {
+      return { token: value.token, orgId: value.orgId, userId: value.userId };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function pushClient(session: MobileAuthSession, orgId: string) {
+  return new FieldTrackMobileApiClient({
+    baseUrl: session.baseUrl, orgId, authToken: session.accessToken,
+  });
+}
+
+async function registerToken(
+  session: MobileAuthSession,
+  orgId: string,
+  previous: Awaited<ReturnType<typeof readRegistration>>,
+  devicePushToken?: Notifications.DevicePushToken,
+) {
+  const { data: token } = await Notifications.getExpoPushTokenAsync({
+    projectId: appConfig.expo.extra.eas.projectId,
+    devicePushToken,
+  });
+  if (previous?.userId === session.user.id && previous.orgId === orgId && previous.token !== token) {
+    await pushClient(session, orgId).updatePushDevice(previous.token, false);
+  }
+  // Keep the token available for revocation even if the PUT response is lost.
+  await SecureStore.setItemAsync(key, JSON.stringify({ token, orgId, userId: session.user.id }));
+  await pushClient(session, orgId).updatePushDevice(token, true);
+}
+
 export function supportsWorkspacePush(session: MobileAuthSession) {
   return process.env.EXPO_PUBLIC_WORKSPACE_PUSH_ENABLED === "true" &&
     session.baseUrl.replace(/\/+$/, "") === process.env.EXPO_PUBLIC_API_BASE_URL?.replace(/\/+$/, "") &&
     !!session.activeOrgId;
 }
 
-export async function setWorkspacePush(session: MobileAuthSession, enabled: boolean) {
-  if (!supportsWorkspacePush(session) || !session.activeOrgId) return;
-  const client = new FieldTrackMobileApiClient({
-    baseUrl: session.baseUrl, orgId: session.activeOrgId, authToken: session.accessToken,
-  });
-  if (!enabled) {
-    const stored = await SecureStore.getItemAsync(key);
-    if (stored) {
-      const registration = JSON.parse(stored) as { token: string; orgId: string; userId: string };
-      if (registration.userId !== session.user.id) return;
-      const registeredClient = new FieldTrackMobileApiClient({
-        baseUrl: session.baseUrl, orgId: registration.orgId, authToken: session.accessToken,
-      });
-      await registeredClient.updatePushDevice(registration.token, false);
+export function setWorkspacePush(session: MobileAuthSession, enabled: boolean) {
+  const orgId = session.activeOrgId;
+  if (!supportsWorkspacePush(session) || !orgId) return Promise.resolve();
+  return queueUpdate(async () => {
+    const registration = await readRegistration();
+    if (!enabled) {
+      if (registration?.userId !== session.user.id) return;
+      await pushClient(session, registration.orgId).updatePushDevice(registration.token, false);
       await SecureStore.deleteItemAsync(key);
+      return;
     }
-    return;
-  }
-  if (Platform.OS === "android") {
-    await Notifications.setNotificationChannelAsync("workspace", {
-      name: "Workspace updates", importance: Notifications.AndroidImportance.DEFAULT,
-    });
-  }
-  if (!(await Notifications.requestPermissionsAsync()).granted) {
-    throw new Error("Allow notifications in device settings to receive workspace updates.");
-  }
-  const { data: token } = await Notifications.getExpoPushTokenAsync({
-    projectId: appConfig.expo.extra.eas.projectId,
+    if (Platform.OS === "android") {
+      await Notifications.setNotificationChannelAsync("workspace", {
+        name: "Workspace updates", importance: Notifications.AndroidImportance.DEFAULT,
+      });
+    }
+    if (!(await Notifications.requestPermissionsAsync()).granted) {
+      throw new Error("Allow notifications in device settings to receive workspace updates.");
+    }
+    await registerToken(session, orgId, registration);
   });
-  // Persist first so a request whose response is lost can still be revoked.
-  await SecureStore.setItemAsync(key, JSON.stringify({ token, orgId: session.activeOrgId, userId: session.user.id }));
-  await client.updatePushDevice(token, true);
+}
+
+export function watchWorkspacePushToken(session: MobileAuthSession) {
+  const orgId = session.activeOrgId;
+  if (!supportsWorkspacePush(session) || !orgId) return;
+  let disposed = false;
+  const subscription = Notifications.addPushTokenListener((devicePushToken) => {
+    void queueUpdate(async () => {
+      if (disposed) return;
+      const registration = await readRegistration();
+      if (registration?.orgId !== orgId || registration.userId !== session.user.id) return;
+      if (!(await Notifications.getPermissionsAsync()).granted || disposed) return;
+      await registerToken(session, orgId, registration, devicePushToken);
+    }).catch(() => {});
+  });
+  return () => {
+    disposed = true;
+    subscription.remove();
+  };
 }
