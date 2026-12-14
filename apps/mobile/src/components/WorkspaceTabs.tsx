@@ -70,7 +70,6 @@ export const WorkspaceTabs = memo(function WorkspaceTabs({
         const visibleLabel = compactLabels && label === "Approvals"
           ? "Review"
           : compactLabels && label === "Overview" ? "Home" : label;
-        const fitSettings = compactLabels && screen === "Profile";
         return (
           <Pressable
             key={screen}
@@ -92,10 +91,10 @@ export const WorkspaceTabs = memo(function WorkspaceTabs({
               />
             </View>
             <Text
-              adjustsFontSizeToFit={fitSettings}
-              minimumFontScale={fitSettings ? 0.8 : undefined}
-              numberOfLines={fitSettings ? 1 : undefined}
-              style={[styles.label, active && styles.selectedLabel]}
+              adjustsFontSizeToFit={compactLabels}
+              minimumFontScale={compactLabels ? 0.8 : undefined}
+              numberOfLines={rail ? undefined : 1}
+              style={[styles.label, !rail && styles.bottomLabel, active && styles.selectedLabel]}
             >
               {visibleLabel}
             </Text>
@@ -151,6 +150,7 @@ const useStyles = createThemedStyles((theme) =>
       fontSize: 12,
       textAlign: "center",
     },
+    bottomLabel: { width: "100%" },
     selectedLabel: { color: theme.colors.link },
   })
 );
