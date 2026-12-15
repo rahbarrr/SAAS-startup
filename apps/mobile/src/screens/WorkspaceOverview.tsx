@@ -500,8 +500,8 @@ export function WorkspaceOverview({
     <View style={[styles.header, managementDashboard && styles.dashboardHeader]}>
       {managementDashboard ? (
         <>
-          <Text style={styles.dashboardContext}>{isAdmin ? "Organization" : "Assigned team"}</Text>
-          <Text accessibilityRole="header" style={styles.dashboardTitle}>
+          <Text style={[styles.dashboardContext, compactNumbers && styles.largeTextCaption]}>{isAdmin ? "Organization" : "Assigned team"}</Text>
+          <Text accessibilityRole="header" style={[styles.dashboardTitle, compactNumbers && styles.largeTextHeading]}>
             {isAdmin ? "Operations overview" : "Team dispatch"}
           </Text>
         </>
@@ -1130,11 +1130,11 @@ export function WorkspaceOverview({
               )}
               {!isAdmin && metrics && metrics.exceptionsRequiringAttention > 0 && (
                 <View style={styles.dispatchFocus}>
-                  <Text style={styles.focusLabel}>ATTENTION REQUIRED</Text>
-                  <Text style={styles.focusTitle}>
+                  <Text style={[styles.focusLabel, compactNumbers && styles.largeTextCaption]}>ATTENTION REQUIRED</Text>
+                  <Text style={[styles.focusTitle, compactNumbers && styles.largeTextTitle]}>
                     {metrics.exceptionPreview?.storeName ?? (metrics.exceptionsRequiringAttention + (metrics.exceptionsRequiringAttention === 1 ? " visit exception" : " visit exceptions"))}
                   </Text>
-                  {metrics.exceptionPreview && <Text style={styles.focusText}>{metrics.exceptionPreview.reason}</Text>}
+                  {metrics.exceptionPreview && <Text style={[styles.focusText, compactNumbers && styles.largeTextBody]}>{metrics.exceptionPreview.reason}</Text>}
                   <Pressable
                     accessibilityRole="button"
                     style={styles.dispatchAction}
@@ -1144,12 +1144,12 @@ export function WorkspaceOverview({
                       else onTrips();
                     }}
                   >
-                    <Text style={styles.dispatchActionLabel}>Review assignments</Text>
+                    <Text style={[styles.dispatchActionLabel, compactNumbers && styles.largeTextBody]}>Review assignments</Text>
                   </Pressable>
                 </View>
               )}
               {isAdmin && metrics?.dailyCompletions && <DailyVisitChart days={metrics.dailyCompletions} />}
-              {!isAdmin && <Text accessibilityRole="header" style={styles.title}>Decision queue</Text>}
+              {!isAdmin && <Text accessibilityRole="header" style={[styles.title, compactNumbers && styles.largeTextTitle]}>Decision queue</Text>}
               {(isAdmin ? [
                 { icon: "calendar", label: "Territory performance", detail: "Compare weekly visit totals", open: onReports },
                 { icon: "team", label: "Team directory", detail: "Review organization coverage", open: onTeam },
@@ -1162,8 +1162,8 @@ export function WorkspaceOverview({
                     <NativeIcon name={row.icon} size={18} color={theme.colors.link} />
                   </View>
                   <View style={styles.stopDescription}>
-                    <Text style={styles.storeName}>{row.label}</Text>
-                    <Text style={styles.dashboardSupporting}>{row.detail}</Text>
+                    <Text style={[styles.storeName, compactNumbers && styles.largeTextBody]}>{row.label}</Text>
+                    <Text style={[styles.dashboardSupporting, compactNumbers && styles.largeTextCaption]}>{row.detail}</Text>
                   </View>
                   <NativeIcon name="next" color={theme.colors.link} />
                 </Pressable>
@@ -1339,6 +1339,12 @@ const useStyles = createThemedStyles((theme) =>
     },
     header: { gap: 4, paddingVertical: 8 },
     dashboardHeader: { paddingVertical: 0 },
+    // A distinct type scale forces fresh Android text measurements when the
+    // dashboard changes to stacked rows. System font scaling stays enabled.
+    largeTextHeading: { fontSize: 24 },
+    largeTextTitle: { fontSize: 19 },
+    largeTextBody: { fontSize: theme.type.body },
+    largeTextCaption: { fontSize: 12 },
     dashboardContext: { color: theme.colors.link, fontWeight: "700", fontSize: 11 },
     dashboardTitle: { color: theme.colors.textPrimary, fontWeight: "700", fontSize: theme.type.screen },
     dashboardSupporting: { color: theme.colors.textSecondary, fontSize: theme.type.supporting },
