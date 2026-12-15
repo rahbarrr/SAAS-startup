@@ -1,18 +1,16 @@
 import * as Location from "expo-location";
 import { AppState } from "react-native";
 
-function isUsable(position: Location.LocationObject) {
-  const accuracy = position.coords.accuracy;
-  return (
-    !position.mocked &&
-    accuracy != null &&
-    accuracy > 0 &&
-    accuracy <= 50 &&
-    Math.abs(Date.now() - position.timestamp) <= 5_000
-  );
+import { usableFix } from "./locationFix";
+
+export function captureCheckoutLocation() {
+  return foregroundFix(4_000, (position) => usableFix(position, 5_000));
 }
 
-export async function captureCheckoutLocation(): Promise<Location.LocationObject | null> {
+export async function foregroundFix(
+  timeoutMs: number,
+  accept: (position: Location.LocationObject) => boolean
+): Promise<Location.LocationObject | null> {
   if (AppState.currentState !== "active") return null;
 
   const granted = await Location.getForegroundPermissionsAsync()
@@ -36,7 +34,7 @@ export async function captureCheckoutLocation(): Promise<Location.LocationObject
     const foreground = AppState.addEventListener("change", (state) => {
       if (state !== "active") finish(null);
     });
-    const timeout = setTimeout(() => finish(null), 4_000);
+    const timeout = setTimeout(() => finish(null), timeoutMs);
 
     void Location.watchPositionAsync(
       {
@@ -46,7 +44,7 @@ export async function captureCheckoutLocation(): Promise<Location.LocationObject
         mayShowUserSettingsDialog: false,
       },
       (position) => {
-        if (isUsable(position)) finish(position);
+        if (accept(position)) finish(position);
       }
     ).then(
       (activeSubscription) => {

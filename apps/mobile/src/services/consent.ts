@@ -1,14 +1,28 @@
 import * as Location from "expo-location";
 import * as SecureStore from "expo-secure-store";
 import type { GeofenceConsentState } from "../types";
+import { GEOFENCE_CONSENT_KEY, MobileAuthService } from "./auth";
 
-const CONSENT_STORAGE_KEY = "fieldtrack_geofence_consent_v1";
+function defaultState(): GeofenceConsentState {
+  return {
+    consented: false,
+    consentedAt: null,
+    revokedAt: null,
+    foregroundGranted: false,
+    backgroundGranted: false,
+  };
+}
 
 type RevocationListener = () => Promise<void> | void;
 
 export class ConsentManager {
-  private static cachedState: GeofenceConsentState | null = null;
   private static revocationListeners: Set<RevocationListener> = new Set();
+  private static revocation = 0;
+
+  /** Discard any in-flight permission reads when the runtime is reset. */
+  static resetMemoryCache(): void {
+    this.revocation++;
+  }
 
   /**
    * Registers a callback invoked immediately whenever consent is revoked
@@ -22,40 +36,33 @@ export class ConsentManager {
   }
 
   /**
-   * Clears in-memory state to simulate an app restart / cold start.
-   */
-  static resetMemoryCache(): void {
-    this.cachedState = null;
-  }
-
-  /**
    * Loads the current employee consent state from persistent secure storage
    * and synchronizes live OS foreground/background permission states.
    */
-  static async getConsentState(): Promise<GeofenceConsentState> {
-    if (!this.cachedState) {
-      try {
-        const stored = await SecureStore.getItemAsync(CONSENT_STORAGE_KEY);
-        if (stored) {
-          this.cachedState = JSON.parse(stored) as GeofenceConsentState;
-        }
-      } catch {
-        // Fallback if secure store is unavailable
+  static async getConsentState(expectedScope?: string | null): Promise<GeofenceConsentState> {
+    const revision = this.revocation;
+    const context = await MobileAuthService.getLocationContext();
+    if (context?.role !== "field_employee" ||
+        (expectedScope !== undefined && expectedScope !== context.scope)) return defaultState();
+    const state = defaultState();
+    try {
+      const raw = await SecureStore.getItemAsync(GEOFENCE_CONSENT_KEY);
+      const saved = raw && JSON.parse(raw);
+      // An unscoped legacy opt-in cannot be attributed to the current employee.
+      if (saved?.scope === context.scope) {
+        state.consentedAt = typeof saved.consentedAt === "string" ? saved.consentedAt : null;
+        state.revokedAt = typeof saved.revokedAt === "string" ? saved.revokedAt : null;
+        state.consented = saved.consented === true && saved.revokedAt === null &&
+          state.consentedAt !== null && Number.isFinite(Date.parse(state.consentedAt));
       }
+    } catch {
+      return defaultState();
     }
-
-    if (!this.cachedState) {
-      this.cachedState = {
-        consented: false,
-        consentedAt: null,
-        revokedAt: null,
-        foregroundGranted: false,
-        backgroundGranted: false,
-      };
-    }
-
-    await this.syncOsPermissions(this.cachedState);
-    return { ...this.cachedState };
+    await this.syncOsPermissions(state);
+    const current = await MobileAuthService.getLocationContext();
+    return revision === this.revocation &&
+      current?.scope === context.scope && current.revision === context.revision
+      ? state : defaultState();
   }
 
   /**
@@ -88,13 +95,13 @@ export class ConsentManager {
    * Step 1: Employee grants explicit consent in the app UI.
    */
   static async grantConsent(): Promise<GeofenceConsentState> {
-    const state = await this.getConsentState();
-    state.consented = true;
-    state.consentedAt = new Date().toISOString();
-    state.revokedAt = null;
-
-    await this.persist(state);
-    return { ...state };
+    const context = await MobileAuthService.getLocationContext();
+    if (context?.role !== "field_employee")
+      throw new Error("An active employee workspace is required for nearby reminders.");
+    await SecureStore.setItemAsync(GEOFENCE_CONSENT_KEY, JSON.stringify({
+      scope: context.scope, consented: true, consentedAt: new Date().toISOString(), revokedAt: null,
+    }));
+    return this.getConsentState(context.scope);
   }
 
   /**
@@ -112,12 +119,8 @@ export class ConsentManager {
     const fg = await Location.requestForegroundPermissionsAsync();
     const hasPreciseAccuracy =
       fg?.ios?.accuracy !== "reduced" && fg?.android?.accuracy !== "coarse";
-    state.foregroundGranted = fg.status === "granted" && hasPreciseAccuracy;
-    if (!state.foregroundGranted) {
-      state.backgroundGranted = false;
-    }
-    await this.persist(state);
-    return state.foregroundGranted;
+    // Android permissions are device-wide. Never write an old opt-in back after a dialog.
+    return fg.status === "granted" && hasPreciseAccuracy && (await this.getConsentState()).consented;
   }
 
   /**
@@ -138,9 +141,7 @@ export class ConsentManager {
     }
 
     const { status } = await Location.requestBackgroundPermissionsAsync();
-    state.backgroundGranted = status === "granted";
-    await this.persist(state);
-    return state.backgroundGranted;
+    return status === "granted" && (await this.isGeofencingAuthorized());
   }
 
   /**
@@ -149,17 +150,25 @@ export class ConsentManager {
    * revocation listeners to stop active geofence monitoring.
    */
   static async revokeConsent(): Promise<GeofenceConsentState> {
-    const state = await this.getConsentState();
-    state.consented = false;
+    this.revocation++;
+    const state = defaultState();
     state.revokedAt = new Date().toISOString();
-
-    await this.persist(state);
-
-    for (const listener of this.revocationListeners) {
-      try {
-        await listener();
-      } catch {
-        // Non-blocking listener cleanup
+    try {
+      const context = await MobileAuthService.getLocationContext();
+      if (context) {
+        await SecureStore.setItemAsync(GEOFENCE_CONSENT_KEY, JSON.stringify({
+          scope: context.scope, consented: false, revokedAt: state.revokedAt,
+        })).catch(() => SecureStore.deleteItemAsync(GEOFENCE_CONSENT_KEY));
+      } else {
+        await SecureStore.deleteItemAsync(GEOFENCE_CONSENT_KEY);
+      }
+    } finally {
+      for (const listener of this.revocationListeners) {
+        try {
+          await listener();
+        } catch {
+          // Continue stopping the other location tasks.
+        }
       }
     }
 
@@ -169,17 +178,8 @@ export class ConsentManager {
   /**
    * Verifies if geofencing is fully authorized (consent + foreground + background).
    */
-  static async isGeofencingAuthorized(): Promise<boolean> {
-    const state = await this.getConsentState();
+  static async isGeofencingAuthorized(expectedScope?: string | null): Promise<boolean> {
+    const state = await this.getConsentState(expectedScope);
     return state.consented && state.foregroundGranted && state.backgroundGranted;
-  }
-
-  private static async persist(state: GeofenceConsentState): Promise<void> {
-    this.cachedState = { ...state };
-    try {
-      await SecureStore.setItemAsync(CONSENT_STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      // Storage failure non-blocking
-    }
   }
 }

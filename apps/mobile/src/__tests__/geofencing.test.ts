@@ -1,6 +1,8 @@
 import * as Location from "expo-location";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ConsentManager } from "../services/consent";
+import { MobileAuthService } from "../services/auth";
+import { locationSession } from "./locationSession";
 import { EventQueueManager } from "../services/eventQueue";
 import {
   buildRegionIdentifier,
@@ -64,19 +66,29 @@ describe("FieldTrack Mobile Geofencing Manager", () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     native.appState.currentState = "active";
-    store = {
-      fieldtrack_geofence_consent_v1: JSON.stringify({
-        consented: true,
-        consentedAt: "2026-10-28T00:00:00.000Z",
-        revokedAt: null,
-        foregroundGranted: true,
-        backgroundGranted: true,
-      }),
-    };
-    ConsentManager.resetMemoryCache();
+    store = {};
+    MobileAuthService.resetMemoryCache();
+    await MobileAuthService.saveSession(locationSession);
+    await ConsentManager.grantConsent();
     EventQueueManager.resetMemoryCache();
     await EventQueueManager.clearQueue();
     await GeofenceManager.stopGeofencing();
+  });
+
+  it("blocks another workspace or trip owner even without an explicit scope from the caller", async () => {
+    const trip: MobileTrip = {
+      id: "trip-1", orgId: "org-2", title: "Switched trip", ownerUserId: "emp-1",
+      status: "approved", stops: [],
+    };
+    await expect(GeofenceManager.registerTripGeofences(trip)).rejects.toThrow(/assigned trip owner/);
+    await expect(GeofenceManager.registerTripGeofences({
+      ...trip, orgId: "org-1", ownerUserId: "emp-2",
+    })).rejects.toThrow(/assigned trip owner/);
+    await expect(GeofenceManager.registerTripGeofences({
+      ...trip, orgId: "org-1",
+    }, { scope: JSON.stringify(["https://other.test", "org-1", "emp-1"]) }))
+      .rejects.toThrow(/employee consent/);
+    expect(Location.startGeofencingAsync).not.toHaveBeenCalled();
   });
 
   it("fits Android's ID limit with real UUIDs and parses legacy iOS registrations", () => {

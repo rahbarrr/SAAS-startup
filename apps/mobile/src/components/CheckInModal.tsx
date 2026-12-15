@@ -1,4 +1,6 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
+import type { LocationObject } from "expo-location";
+import { assessCheckIn, checkInMaxAge } from "../services/locationFix";
 import { StyleSheet, Text, View } from "react-native";
 import { ActionSheet } from "./ActionSheet";
 import { VisitAction } from "./VisitAction";
@@ -8,12 +10,7 @@ import { createThemedStyles } from "../theme";
 export interface CheckInModalProps {
   visible: boolean;
   stop: MobileTripStop | null;
-  currentCoords: {
-    latitude: number | null;
-    longitude: number | null;
-    accuracyMeters: number | null;
-  } | null;
-  distanceMeters: number | null;
+  currentCoords: LocationObject | null | undefined;
   isSubmitting: boolean;
   onConfirm: () => void;
   onCancel: () => void;
@@ -24,22 +21,31 @@ export function CheckInModal({
   visible,
   stop,
   currentCoords,
-  distanceMeters,
   isSubmitting,
   onConfirm,
   onCancel,
   onRetryGps,
 }: CheckInModalProps): React.JSX.Element | null {
   const { styles } = useStyles();
+  const [, expire] = useState(0);
+  useEffect(() => {
+    if (!visible || !currentCoords) return;
+    const remaining = currentCoords.timestamp + checkInMaxAge - Date.now();
+    if (!(remaining >= 0 && remaining <= checkInMaxAge + 10_000)) return;
+    const timer = setTimeout(() => expire((value) => value + 1), remaining + 1);
+    return () => clearTimeout(timer);
+  }, [visible, currentCoords]);
   if (!visible || !stop) return null;
 
-  const accuracy = currentCoords?.accuracyMeters;
-  const isAccuracyPoor = accuracy !== null && accuracy !== undefined && accuracy > 50;
-  const isReading = currentCoords === null;
-  const hasCoords = currentCoords?.latitude != null && currentCoords?.longitude != null;
-
-  const confirmDisabled =
-    isSubmitting || !hasCoords || accuracy == null || isAccuracyPoor;
+  const {
+    issue,
+    distance: distanceMeters,
+    radius,
+  } = assessCheckIn(stop, currentCoords ?? null);
+  const accuracy = currentCoords?.coords.accuracy;
+  const isAccuracyPoor = accuracy == null || !(accuracy > 0 && accuracy <= 50);
+  const isReading = currentCoords === undefined;
+  const confirmDisabled = isSubmitting || isReading || !!issue;
 
   return (
     <ActionSheet
@@ -78,7 +84,7 @@ export function CheckInModal({
                 (isAccuracyPoor ? styles.warningText : styles.successText),
             ]}
           >
-            {accuracy !== null && accuracy !== undefined
+            {accuracy != null && Number.isFinite(accuracy) && accuracy > 0
               ? `±${Math.round(accuracy)}m`
               : isReading
                 ? "Locating…"
@@ -87,22 +93,16 @@ export function CheckInModal({
         </View>
 
         <Text style={styles.label}>
-          Check in from inside the store’s configured geofence using a fresh GPS reading.
+          {stop.geofence?.enabled !== false && Number.isFinite(radius) && radius > 0
+            ? `Check in within ${radius} m of the store using a fresh GPS reading.`
+            : "Check-in requires an active store geofence."}
         </Text>
       </View>
 
-      {isAccuracyPoor && (
+      {!isReading && !!issue && (
         <View style={styles.alertBanner}>
-          <Text style={styles.alertText}>
-            The GPS reading must be accurate to within 50 m. Move outdoors and try again.
-          </Text>
-        </View>
-      )}
-
-      {!isReading && !hasCoords && (
-        <View style={styles.alertBanner}>
-          <Text style={styles.alertText}>
-            Device location is unavailable. Enable precise location and retry.
+          <Text accessibilityRole="alert" style={styles.alertText}>
+            {issue}
           </Text>
         </View>
       )}

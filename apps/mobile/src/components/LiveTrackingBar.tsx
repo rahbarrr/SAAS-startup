@@ -1,142 +1,121 @@
-import React from "react";
-import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
-import type { LiveTrackingState } from "../types";
+import { useEffect, useRef, useState } from "react";
+import { Alert, StyleSheet, Text, View } from "react-native";
+import type { MobileTrip } from "../types";
+import type { FieldTrackMobileApiClient } from "../services/api";
+import { LiveTrackingManager } from "../services/liveTracking";
+import { captureCheckoutLocation } from "../services/checkoutLocation";
+import { formatTimestamp } from "../services/formatting";
 import { createThemedStyles } from "../theme";
-
-export interface LiveTrackingBarProps {
-  trackingState: LiveTrackingState;
-  onToggleTracking: () => void;
-  isLoading?: boolean;
-}
+import { VisitAction } from "./VisitAction";
 
 export function LiveTrackingBar({
-  trackingState,
-  onToggleTracking,
-  isLoading,
-}: LiveTrackingBarProps): React.JSX.Element {
+  trip,
+  client,
+  employeeId,
+}: {
+  trip: MobileTrip;
+  client: FieldTrackMobileApiClient;
+  employeeId: string;
+}) {
   const { styles } = useStyles();
-  const isTracking = trackingState.isTracking;
-
+  const [state, setState] = useState(LiveTrackingManager.getState);
+  const [pending, setPending] = useState(false);
+  const [message, setMessage] = useState("");
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    const unsubscribe = LiveTrackingManager.subscribeState(setState);
+    return () => {
+      mounted.current = false;
+      unsubscribe();
+      void LiveTrackingManager.stopTracking(undefined, "Left active trip");
+    };
+  }, []);
+  async function enable() {
+    if (!mounted.current || pending) return;
+    setPending(true);
+    setMessage("");
+    try {
+      await LiveTrackingManager.startTracking(trip, client, employeeId);
+      const fix = await captureCheckoutLocation();
+      if (fix && mounted.current) await LiveTrackingManager.recordForegroundFix(fix);
+    } catch (error) {
+      setMessage(
+        error instanceof Error
+          ? error.message
+          : "Could not start GPS. Check permissions and try again."
+      );
+    } finally {
+      setPending(false);
+    }
+  }
+  async function stop() {
+    const stopped = await LiveTrackingManager.stopTracking(
+      undefined,
+      "Employee stopped GPS"
+    );
+    setMessage(
+      stopped
+        ? "Trip GPS stopped."
+        : "Recording stopped. Reopen the app online to confirm session closure."
+    );
+  }
+  const recording = state.isTracking && state.activeTripId === trip.id;
+  const detail =
+    state.syncStatus === "offline"
+      ? "Latest update could not sync."
+      : state.lastUpdateAt
+        ? "Last confirmed " + formatTimestamp(state.lastUpdateAt)
+        : "Waiting for a fresh GPS reading.";
   return (
-    <View style={[styles.bar, isTracking ? styles.barActive : styles.barInactive]}>
-      <View style={styles.left}>
-        <View style={[styles.dot, isTracking ? styles.dotPulse : styles.dotInactive]} />
-        <View>
-          <Text style={styles.statusTitle}>
-            {isTracking ? "Live GPS Location Sharing Active" : "Location Sharing Paused"}
-          </Text>
-          <Text style={styles.statusSubtitle}>
-            {isTracking
-              ? `Sync: ${trackingState.syncStatus} • Acc: ${
-                  trackingState.accuracyMeters
-                    ? `±${Math.round(trackingState.accuracyMeters)}m`
-                    : "n/a"
-                }`
-              : "Starts when authorized trip tracking is active"}
-          </Text>
-        </View>
-      </View>
-
-      <TouchableOpacity
-        style={[
-          styles.button,
-          isTracking ? styles.buttonStop : styles.buttonStart,
-          isLoading && styles.buttonDisabled,
-        ]}
-        onPress={onToggleTracking}
-        disabled={isLoading}
-      >
-        <Text
-          style={[
-            styles.buttonText,
-            isTracking ? styles.buttonStopText : styles.buttonStartText,
-          ]}
-        >
-          {isLoading ? "..." : isTracking ? "Stop" : "Start Tracking"}
+    <View style={styles.row}>
+      <View style={styles.text}>
+        <Text style={styles.title}>
+          {recording ? "Trip GPS is on" : "Private trip GPS"}
         </Text>
-      </TouchableOpacity>
+        <Text style={styles.detail} accessibilityLiveRegion="polite">
+          {recording
+            ? detail
+            : message || "Optional for this trip. Stops when you leave this screen."}
+        </Text>
+      </View>
+      <VisitAction
+        title={recording ? "Stop GPS" : pending ? "Starting…" : "Start GPS"}
+        disabled={pending && !recording}
+        onPress={() => {
+          if (recording) void stop();
+          else
+            Alert.alert(
+              "Record location for this trip?",
+              "FieldTrack will send your precise location to your workspace about once a minute while moving, including in the background. Android may delay updates. Only you can view your GPS samples in FieldTrack. Managers see visit milestones. The retention policy is 90 days. Stop GPS here or leave this trip screen at any time. Nearby reminders are a separate choice.",
+              [
+                { text: "Cancel", style: "cancel" },
+                { text: "Allow trip GPS", onPress: () => void enable() },
+              ]
+            );
+        }}
+      />
     </View>
   );
 }
 
 const useStyles = createThemedStyles((theme) =>
   StyleSheet.create({
-    bar: {
+    row: {
       flexDirection: "row",
+      flexWrap: "wrap",
+      gap: 12,
       alignItems: "center",
-      justifyContent: "space-between",
-      paddingHorizontal: 14,
       paddingVertical: 12,
-      borderRadius: 16,
-      marginBottom: 10,
-      borderWidth: 1,
-    },
-    barActive: {
-      backgroundColor: theme.colors.primarySoft,
-      borderColor: theme.colors.borderStrong,
-    },
-    barInactive: {
-      backgroundColor: theme.colors.surfaceCard,
+      borderTopWidth: StyleSheet.hairlineWidth,
       borderColor: theme.colors.borderSubtle,
     },
-    left: {
-      flexDirection: "row",
-      alignItems: "center",
-      flex: 1,
-      marginRight: 10,
-    },
-    dot: {
-      width: 10,
-      height: 10,
-      borderRadius: 5,
-      marginRight: 10,
-    },
-    dotPulse: {
-      backgroundColor: theme.colors.emeraldLive,
-    },
-    dotInactive: {
-      backgroundColor: theme.colors.periwinkle,
-    },
-    statusTitle: {
-      fontSize: 13,
-      fontWeight: "600",
+    text: { flexGrow: 1, flexShrink: 1, flexBasis: 160, gap: 3 },
+    title: {
+      fontSize: theme.type.body,
       color: theme.colors.textPrimary,
-    },
-    statusSubtitle: {
-      fontSize: 13,
-      color: theme.colors.textSecondary,
-      marginTop: 2,
-    },
-    button: {
-      paddingVertical: 7,
-      paddingHorizontal: 14,
-      borderRadius: 999,
-      borderWidth: 1,
-    },
-    buttonStart: {
-      backgroundColor: theme.colors.primary,
-      borderColor: theme.colors.primary,
-    },
-    buttonStartText: {
-      color: theme.colors.onPrimary,
-      fontWeight: "600",
-      fontSize: 13,
-    },
-    buttonStop: {
-      backgroundColor: theme.colors.surfaceCard,
-      borderColor: theme.colors.dangerText,
-    },
-    buttonStopText: {
-      color: theme.colors.dangerText,
-      fontWeight: "600",
-      fontSize: 13,
-    },
-    buttonDisabled: {
-      opacity: 0.5,
-    },
-    buttonText: {
-      fontSize: 13,
       fontWeight: "600",
     },
+    detail: { fontSize: theme.type.supporting, color: theme.colors.textSecondary },
   })
 );

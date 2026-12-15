@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import * as Location from "expo-location";
 import { ConsentManager } from "../services/consent";
+import { GEOFENCE_CONSENT_KEY, MobileAuthService, MOBILE_SESSION_STORAGE_KEY } from "../services/auth";
+import { locationSession } from "./locationSession";
 import { calculateBackoffDelayMs, EventQueueManager } from "../services/eventQueue";
 
 let store: Record<string, string> = {};
@@ -50,7 +53,8 @@ describe("FieldTrack Mobile Consent and Event Queue", () => {
     foregroundGranted = false;
     backgroundGranted = false;
     iosAccuracy = "full";
-    ConsentManager.resetMemoryCache();
+    MobileAuthService.resetMemoryCache();
+    await MobileAuthService.saveSession(locationSession);
     EventQueueManager.resetMemoryCache();
     await EventQueueManager.clearQueue();
     await ConsentManager.revokeConsent();
@@ -95,14 +99,62 @@ describe("FieldTrack Mobile Consent and Event Queue", () => {
     expect(await ConsentManager.isGeofencingAuthorized()).toBe(true);
 
     // Simulate cold app restart
-    ConsentManager.resetMemoryCache();
+    MobileAuthService.resetMemoryCache();
     expect(await ConsentManager.isGeofencingAuthorized()).toBe(true);
 
     const revoked = await ConsentManager.revokeConsent();
     expect(revoked.consented).toBe(false);
     expect(revoked.revokedAt).toBeDefined();
 
-    ConsentManager.resetMemoryCache();
+    MobileAuthService.resetMemoryCache();
+    expect(await ConsentManager.isGeofencingAuthorized()).toBe(false);
+  });
+
+  it("declines legacy consent, other servers, workspaces, users and non-employee sessions on cold start", async () => {
+    foregroundGranted = backgroundGranted = true;
+    store[GEOFENCE_CONSENT_KEY] = JSON.stringify({
+      consented: true, consentedAt: new Date().toISOString(), revokedAt: null,
+    });
+    expect(await ConsentManager.isGeofencingAuthorized()).toBe(false);
+    await ConsentManager.grantConsent();
+    for (const change of [
+      { baseUrl: "https://other.test" }, { activeOrgId: "org-2" },
+      { user: { id: "emp-2" } }, { expiresAt: 1 }, { organizations: [] },
+      { organizations: locationSession.organizations.map((org) => ({ ...org, role: "manager" })) },
+    ]) {
+      store[MOBILE_SESSION_STORAGE_KEY] = JSON.stringify({ ...locationSession, ...change });
+      MobileAuthService.resetMemoryCache();
+      expect(await ConsentManager.isGeofencingAuthorized()).toBe(false);
+      await expect(ConsentManager.requestForegroundPermission()).rejects.toThrow(/Explicit employee consent/);
+    }
+    await MobileAuthService.clearSession();
+    await expect(ConsentManager.grantConsent()).rejects.toThrow(/employee workspace/);
+  });
+
+  it("retains consent through token refresh but discards it after workspace changes and sign-out", async () => {
+    foregroundGranted = backgroundGranted = true;
+    await ConsentManager.grantConsent();
+    await MobileAuthService.saveSession({ ...locationSession, accessToken: "refreshed" });
+    expect(await ConsentManager.isGeofencingAuthorized()).toBe(true);
+    await MobileAuthService.updateActiveSelection({ activeOrgId: "org-2" });
+    await MobileAuthService.updateActiveSelection({ activeOrgId: "org-1" });
+    expect(await ConsentManager.isGeofencingAuthorized()).toBe(false);
+    await ConsentManager.grantConsent();
+    await MobileAuthService.clearSession();
+    await MobileAuthService.saveSession(locationSession);
+    expect(await ConsentManager.isGeofencingAuthorized()).toBe(false);
+  });
+
+  it("does not restore a revoked grant when an Android permission prompt completes late", async () => {
+    await ConsentManager.grantConsent();
+    vi.mocked(Location.requestForegroundPermissionsAsync).mockImplementationOnce(async () => {
+      await MobileAuthService.clearSession();
+      await MobileAuthService.saveSession(locationSession);
+      foregroundGranted = backgroundGranted = true;
+      return Location.getForegroundPermissionsAsync();
+    });
+    expect(await ConsentManager.requestForegroundPermission()).toBe(false);
+    MobileAuthService.resetMemoryCache();
     expect(await ConsentManager.isGeofencingAuthorized()).toBe(false);
   });
 

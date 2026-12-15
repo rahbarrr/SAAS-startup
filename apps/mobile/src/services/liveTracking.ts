@@ -1,15 +1,21 @@
+import * as Crypto from "expo-crypto";
 import * as Location from "expo-location";
+import * as SecureStore from "expo-secure-store";
 import * as TaskManager from "expo-task-manager";
-import type { LiveTrackingState } from "../types";
+import type { LiveTrackingState, MobileTrip } from "../types";
 import { FieldTrackMobileApiClient, MobileRequestError } from "./api";
 import { MobileAuthService } from "./auth";
 import { ConsentManager } from "./consent";
+import { usableFix } from "./locationFix";
 
 export const FIELDTRACK_LIVE_TRACKING_TASK = "FIELDTRACK_LIVE_LOCATION_TASK";
-
-let activeClient: FieldTrackMobileApiClient | undefined;
-
-let currentLiveState: LiveTrackingState = {
+async function closureKey(scope: string) {
+  return (
+    "fieldtrack_gps_close_v1_" +
+    (await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, scope))
+  );
+}
+const initial: LiveTrackingState = {
   isTracking: false,
   activeTripId: null,
   sessionId: null,
@@ -19,241 +25,267 @@ let currentLiveState: LiveTrackingState = {
   accuracyMeters: null,
   syncStatus: "offline",
 };
-
 type TrackingStateListener = (state: LiveTrackingState) => void;
-const stateListeners = new Set<TrackingStateListener>();
+const listeners = new Set<TrackingStateListener>();
+let state = initial;
+let generation = 0;
+let opening = false;
+let stopping: Promise<boolean> | undefined;
+let active:
+  { scope: string; tripId: string; since: number; revision: number } | undefined;
+function publish(next: LiveTrackingState) {
+  state = next;
+  for (const listener of listeners) listener({ ...state });
+}
 
-function notifyListeners(): void {
-  for (const listener of stateListeners) {
-    try {
-      listener({ ...currentLiveState });
-    } catch {
-      // Non-blocking
-    }
+async function currentEmployee(scope: string, tripId: string) {
+  const context = await MobileAuthService.getLocationContext();
+  const session = await MobileAuthService.getSavedSession();
+  if (
+    !context ||
+    context.role !== "field_employee" ||
+    context.scope !== scope ||
+    !session?.activeOrgId ||
+    session.activeTripId !== tripId ||
+    JSON.stringify([session.baseUrl, session.activeOrgId, session.user.id]) !== scope
+  )
+    return;
+  return {
+    revision: context.revision,
+    client: new FieldTrackMobileApiClient({
+      baseUrl: session.baseUrl,
+      orgId: session.activeOrgId,
+      authToken: session.accessToken,
+    }),
+  };
+}
+
+async function stopDeviceUpdates() {
+  try {
+    if (await Location.hasStartedLocationUpdatesAsync(FIELDTRACK_LIVE_TRACKING_TASK))
+      await Location.stopLocationUpdatesAsync(FIELDTRACK_LIVE_TRACKING_TASK);
+    return true;
+  } catch {
+    return false;
   }
 }
 
-/**
- * TaskManager background location executor.
- */
-TaskManager.defineTask(FIELDTRACK_LIVE_TRACKING_TASK, async ({ data, error }) => {
-  if (error) {
-    console.warn("[FieldTrack Live Tracking] Location task error:", error.message);
-    return;
-  }
-
-  if (
-    !currentLiveState.activeTripId ||
-    !(await ConsentManager.isGeofencingAuthorized())
-  ) {
-    await LiveTrackingManager.stopTracking();
-    return;
-  }
-  if (!data) return;
-
-  const { locations } = data as { locations: Location.LocationObject[] };
-  if (!locations || locations.length === 0) return;
-
-  const latest = locations[locations.length - 1];
-  if (!latest?.coords || latest.mocked) return;
-
-  const { latitude, longitude, accuracy, speed, heading } = latest.coords;
-  const recordedAt = new Date(latest.timestamp).toISOString();
-
-  currentLiveState = {
-    ...currentLiveState,
-    lastUpdateAt: recordedAt,
-    lastLatitude: latitude,
-    lastLongitude: longitude,
-    accuracyMeters: accuracy,
-    syncStatus: "pending",
-  };
-  notifyListeners();
-
-  const tripId = currentLiveState.activeTripId;
-  if (!tripId) return;
-
+// Only a closure request survives a process death. Never persist fixes or restart collection.
+async function closeSession(reason: string): Promise<boolean> {
   try {
-    const session = await MobileAuthService.getSavedSession();
-    if (
-      session?.activeOrgId &&
-      session.activeTripId === tripId &&
-      currentLiveState.activeTripId === tripId
-    ) {
-      const client = new FieldTrackMobileApiClient({
-        baseUrl: session.baseUrl,
-        authToken: session.accessToken,
-        orgId: session.activeOrgId,
-      });
+    const saved = await MobileAuthService.getSavedSession();
+    if (!saved?.activeOrgId) return true;
+    const scope = JSON.stringify([saved.baseUrl, saved.activeOrgId, saved.user.id]);
+    const stopKey = await closureKey(scope);
+    const marker = await SecureStore.getItemAsync(stopKey);
+    if (!marker) return true;
+    const { tripId } = JSON.parse(marker);
+    const client = new FieldTrackMobileApiClient({
+      baseUrl: saved.baseUrl,
+      orgId: saved.activeOrgId,
+      authToken: saved.accessToken,
+    });
+    await client.stopTrackingSession({ tripId, reason });
+    if ((await SecureStore.getItemAsync(stopKey)) === marker)
+      await SecureStore.deleteItemAsync(stopKey);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
-      await client.sendLocationEvent({
-        tripId,
-        latitude,
-        longitude,
-        accuracyM: accuracy,
-        speedMps: speed,
-        heading: heading,
-        recordedAt,
-        source: "mobile_background",
+async function record(
+  position: Location.LocationObject,
+  source: "mobile_background" | "mobile_foreground"
+) {
+  const session = active;
+  if (
+    !session ||
+    !position?.coords ||
+    !usableFix(position, 60_000) ||
+    position.timestamp < session.since ||
+    position.timestamp <= Date.parse(state.lastUpdateAt ?? "")
+  )
+    return;
+  const employee = await currentEmployee(session.scope, session.tripId);
+  const fg = await Location.getForegroundPermissionsAsync();
+  const bg = await Location.getBackgroundPermissionsAsync();
+  if (active !== session) return;
+  if (
+    !employee ||
+    employee.revision !== session.revision ||
+    !fg.granted ||
+    fg.android?.accuracy === "coarse" ||
+    !bg.granted
+  ) {
+    await LiveTrackingManager.stopTracking(undefined, "Location access changed");
+    return;
+  }
+  const { latitude, longitude, accuracy } = position.coords;
+  const recordedAt = new Date(position.timestamp).toISOString();
+  publish({ ...state, syncStatus: "pending" });
+  try {
+    await employee.client.sendLocationEvent({
+      tripId: session.tripId,
+      latitude,
+      longitude,
+      accuracyM: accuracy,
+      recordedAt,
+      source,
+    });
+    if (active === session)
+      publish({
+        ...state,
+        lastUpdateAt: recordedAt,
+        accuracyMeters: accuracy,
+        syncStatus: "synced",
       });
-
-      currentLiveState.syncStatus = "synced";
-      notifyListeners();
-    }
   } catch (cause) {
+    if (active !== session) return;
     if (
       cause instanceof MobileRequestError &&
       [401, 403, 404, 409].includes(cause.status)
     ) {
-      await LiveTrackingManager.stopTracking();
-      return;
-    }
-    currentLiveState.syncStatus = "offline";
-    notifyListeners();
-  }
-});
-
-export class LiveTrackingManager {
-  static subscribeState(listener: TrackingStateListener): () => void {
-    stateListeners.add(listener);
-    listener({ ...currentLiveState });
-    return () => {
-      stateListeners.delete(listener);
-    };
-  }
-
-  static getState(): LiveTrackingState {
-    return { ...currentLiveState };
-  }
-
-  /**
-   * Starts live location tracking for an authorized work trip.
-   */
-  static async startTracking(
-    tripId: string,
-    client: FieldTrackMobileApiClient
-  ): Promise<LiveTrackingState> {
-    const isAuthorized = await ConsentManager.isGeofencingAuthorized();
-    if (!isAuthorized) {
-      throw new Error(
-        "Location tracking requires employee consent and granted permissions."
-      );
-    }
-
-    // Register tracking session on backend
-    const sessionResult = await client.startTrackingSession({
-      tripId,
-      consentRecordedAt: new Date().toISOString(),
-    });
-
-    activeClient = client;
-    // Start background location updates with balanced power/distance configuration
-    try {
-      await Location.startLocationUpdatesAsync(FIELDTRACK_LIVE_TRACKING_TASK, {
-        accuracy: Location.Accuracy.Balanced,
-        timeInterval: 60_000, // Every 60s when moving
-        distanceInterval: 25, // Or every 25 meters
-        showsBackgroundLocationIndicator: true, // iOS blue bar / Android persistent indicator
-        foregroundService: {
-          notificationTitle: "FieldTrack Live Tracking Active",
-          notificationBody: "Sharing trip location during authorized work hours.",
-          notificationColor: "#0F5132",
-        },
-        pausesUpdatesAutomatically: true,
-      });
-    } catch (cause) {
-      await client
-        .stopTrackingSession({ tripId, reason: "Device tracking could not start" })
-        .catch(() => {});
-      throw cause;
-    }
-
-    currentLiveState = {
-      isTracking: true,
-      activeTripId: tripId,
-      sessionId: sessionResult.id,
-      lastUpdateAt: null,
-      lastLatitude: null,
-      lastLongitude: null,
-      accuracyMeters: null,
-      syncStatus: "synced",
-    };
-    notifyListeners();
-
-    // Trigger an immediate reading
-    try {
-      const current = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.High,
-      });
-      if (current?.coords && !current.mocked && currentLiveState.activeTripId === tripId) {
-        currentLiveState.lastLatitude = current.coords.latitude;
-        currentLiveState.lastLongitude = current.coords.longitude;
-        currentLiveState.accuracyMeters = current.coords.accuracy;
-        await client.sendLocationEvent({
-          tripId,
-          latitude: current.coords.latitude,
-          longitude: current.coords.longitude,
-          accuracyM: current.coords.accuracy,
-          speedMps: current.coords.speed,
-          heading: current.coords.heading,
-          recordedAt: new Date(current.timestamp).toISOString(),
-          source: "mobile_foreground",
-        });
-      }
-    } catch {
-      // Non-blocking initial fix
-    }
-
-    notifyListeners();
-    return currentLiveState;
-  }
-
-  /**
-   * Stops live location tracking.
-   */
-  static async stopTracking(
-    client: FieldTrackMobileApiClient | undefined = activeClient,
-    reason?: string
-  ): Promise<void> {
-    const tripId = currentLiveState.activeTripId;
-    activeClient = undefined;
-    currentLiveState = { ...currentLiveState, isTracking: false, activeTripId: null };
-    try {
-      const isRunning = await Location.hasStartedLocationUpdatesAsync(
-        FIELDTRACK_LIVE_TRACKING_TASK
-      );
-      if (isRunning) {
-        await Location.stopLocationUpdatesAsync(FIELDTRACK_LIVE_TRACKING_TASK);
-      }
-    } catch {
-      // Non-blocking
-    }
-
-    if (tripId && client) {
-      try {
-        await client.stopTrackingSession({
-          tripId,
-          reason: reason ?? "Trip ended or user stopped tracking",
-        });
-      } catch {
-        // Non-blocking backend session cleanup
-      }
-    }
-
-    currentLiveState = {
-      isTracking: false,
-      activeTripId: null,
-      sessionId: null,
-      lastUpdateAt: null,
-      lastLatitude: null,
-      lastLongitude: null,
-      accuracyMeters: null,
-      syncStatus: "offline",
-    };
-    notifyListeners();
+      await LiveTrackingManager.stopTracking(undefined, "Trip access changed");
+    } else publish({ ...state, syncStatus: "offline" });
   }
 }
 
-ConsentManager.onConsentRevoked(() =>
-  LiveTrackingManager.stopTracking(activeClient, "Consent revoked")
-);
+TaskManager.defineTask(FIELDTRACK_LIVE_TRACKING_TASK, async ({ data, error }) => {
+  if (!active) {
+    if (!opening) await LiveTrackingManager.stopTracking(undefined, "App restarted");
+    return;
+  }
+  if (error) {
+    await LiveTrackingManager.stopTracking(undefined, "Location service stopped");
+    return;
+  }
+  const latest = (
+    data as { locations?: Location.LocationObject[] } | undefined
+  )?.locations?.at(-1);
+  if (latest) await record(latest, "mobile_background");
+});
+
+export class LiveTrackingManager {
+  static subscribeState(listener: TrackingStateListener) {
+    listeners.add(listener);
+    listener({ ...state });
+    return () => {
+      listeners.delete(listener);
+    };
+  }
+  static getState() {
+    return { ...state };
+  }
+
+  static async startTracking(
+    trip: MobileTrip,
+    client: FieldTrackMobileApiClient,
+    employeeId: string
+  ) {
+    if (
+      active ||
+      opening ||
+      trip.status !== "in_progress" ||
+      trip.ownerUserId !== employeeId ||
+      trip.orgId !== client.getOrgId()
+    )
+      throw new Error("Open your own trip in progress.");
+    opening = true;
+    const attempt = ++generation;
+    const scope = JSON.stringify([client.getBaseUrl(), trip.orgId, employeeId]);
+    const tripId = trip.id;
+    let requested = false;
+    try {
+      await stopping;
+      const employee = await currentEmployee(scope, tripId);
+      if (!employee || attempt !== generation)
+        throw new Error("Reopen your active trip.");
+      const fg = await Location.requestForegroundPermissionsAsync();
+      if (!fg.granted || fg.android?.accuracy === "coarse" || attempt !== generation)
+        throw new Error("Precise location is required for trip GPS.");
+      const bg = await Location.requestBackgroundPermissionsAsync();
+      if (!bg.granted)
+        throw new Error("Allow background location for this optional session.");
+      const current = await currentEmployee(scope, tripId);
+      if (attempt !== generation || current?.revision !== employee.revision)
+        throw new Error("The active trip or workspace changed.");
+      if (!(await closeSession("Close previous session")))
+        throw new Error("Reconnect to close the previous GPS session first.");
+      if (attempt !== generation) throw new Error("GPS request cancelled.");
+      await SecureStore.setItemAsync(await closureKey(scope), JSON.stringify({ tripId }));
+      requested = true;
+      const since = Date.now();
+      if (attempt !== generation) throw new Error("GPS request cancelled.");
+      const result = await current.client.startTrackingSession({
+        tripId,
+        consentRecordedAt: new Date(since).toISOString(),
+      });
+      if (
+        result.status !== "active" ||
+        !result.id ||
+        attempt !== generation ||
+        (await currentEmployee(scope, tripId))?.revision !== employee.revision
+      )
+        throw new Error("The GPS session could not be confirmed.");
+      await Location.startLocationUpdatesAsync(FIELDTRACK_LIVE_TRACKING_TASK, {
+        accuracy: Location.Accuracy.High,
+        timeInterval: 60_000,
+        distanceInterval: 25,
+        showsBackgroundLocationIndicator: true,
+        pausesUpdatesAutomatically: true,
+        foregroundService: {
+          notificationTitle: "FieldTrack trip GPS is on",
+          notificationBody: "Return to this trip to stop recording location.",
+          killServiceOnDestroy: true,
+        },
+      });
+      if (attempt !== generation) throw new Error("GPS request cancelled.");
+      active = { scope, tripId, since, revision: employee.revision };
+      publish({
+        ...initial,
+        isTracking: true,
+        activeTripId: tripId,
+        sessionId: result.id,
+        syncStatus: "pending",
+      });
+    } catch (error) {
+      if (requested) {
+        await stopDeviceUpdates();
+        await closeSession("GPS start cancelled or failed");
+      }
+      throw error;
+    } finally {
+      opening = false;
+    }
+  }
+
+  static async recordForegroundFix(fix: Location.LocationObject) {
+    if (active) await record(fix, "mobile_foreground");
+  }
+
+  static async retryPendingStop() {
+    if (active || opening || stopping) return;
+    stopping = closeSession("Close interrupted GPS session").finally(() => {
+      stopping = undefined;
+    });
+    await stopping;
+  }
+
+  static stopTracking(_client?: FieldTrackMobileApiClient, reason = "Trip GPS stopped") {
+    generation++;
+    active = undefined;
+    publish(initial);
+    if (stopping) return stopping;
+    stopping = Promise.all([stopDeviceUpdates(), closeSession(reason)])
+      .then(([device, server]) => device && server)
+      .finally(() => {
+        stopping = undefined;
+      });
+    return stopping;
+  }
+}
+
+ConsentManager.onConsentRevoked(async () => {
+  await LiveTrackingManager.stopTracking(undefined, "Consent revoked");
+});

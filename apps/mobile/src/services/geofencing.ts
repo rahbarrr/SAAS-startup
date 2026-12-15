@@ -9,36 +9,14 @@ import { ConsentManager } from "./consent";
 import { loadActiveVisitSnapshot } from "./visitDrafts";
 
 export const FIELDTRACK_GEOFENCE_TASK = "FIELDTRACK_BACKGROUND_GEOFENCE_TASK";
-export const DEFAULT_GEOFENCE_RADIUS_METERS = 150;
+import { DEFAULT_GEOFENCE_RADIUS_METERS, calculateDistanceMeters } from "./locationFix";
+export { DEFAULT_GEOFENCE_RADIUS_METERS, calculateDistanceMeters } from "./locationFix";
 export const MIN_GEOFENCE_RADIUS_METERS = 50;
 export const MAX_GEOFENCE_RADIUS_METERS = 500;
 export const MAX_CONCURRENT_REGIONS = 20;
 
 let activeMonitoredTrip: MobileTrip | null = null;
-const promptedStops = new Set<string>();
 let arrivalListener: ((stop: MobileTripStop) => void) | undefined;
-
-/**
- * Calculates Haversine distance in meters between two WGS84 coordinates.
- */
-export function calculateDistanceMeters(
-  lat1: number,
-  lon1: number,
-  lat2: number,
-  lon2: number
-): number {
-  const earthRadiusMeters = 6_371_000;
-  const dLat = ((lat2 - lat1) * Math.PI) / 180;
-  const dLon = ((lon2 - lon1) * Math.PI) / 180;
-  const a =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos((lat1 * Math.PI) / 180) *
-      Math.cos((lat2 * Math.PI) / 180) *
-      Math.sin(dLon / 2) *
-      Math.sin(dLon / 2);
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a)));
-  return Math.round(earthRadiusMeters * c);
-}
 
 /** Accept the previous iOS registration format until existing regions are replaced. */
 export function parseRegionIdentifier(identifier: string): {
@@ -110,14 +88,14 @@ async function matchesSession({ scope, tripId }: ArrivalRegistration): Promise<b
     session.activeTripId === tripId &&
     (!session.expiresAt || session.expiresAt * 1000 > Date.now()) &&
     JSON.stringify([session.baseUrl, session.activeOrgId, session.user.id]) === scope &&
-    session.organizations.some(({ organization, status }) =>
-      organization.id === session.activeOrgId && organization.status === "active" && status === "active"
+    session.organizations?.some(({ organization, status, role }) =>
+      organization.id === session.activeOrgId && organization.status === "active" &&
+      status === "active" && role === "field_employee"
     ));
 }
 
 async function clearGeofencing(): Promise<void> {
   activeMonitoredTrip = null;
-  promptedStops.clear();
   await SecureStore.deleteItemAsync(registrationKey).catch(() => {});
   try {
     if (await Location.hasStartedGeofencingAsync(FIELDTRACK_GEOFENCE_TASK))
@@ -136,11 +114,11 @@ export function handleGeofenceTaskEvent(payload: GeofenceTaskPayload): Promise<v
     if (!parsed) return;
 
     const registration = await readRegistration();
-    if (registration && (
+    if (!registration ||
       registration.tripId !== parsed.tripId ||
       !Object.hasOwn(registration.stops, parsed.tripStopId) ||
       !(await matchesSession(registration))
-    )) return;
+    ) return;
 
     const trip = activeMonitoredTrip;
     const stop = trip?.id === parsed.tripId
@@ -149,18 +127,9 @@ export function handleGeofenceTaskEvent(payload: GeofenceTaskPayload): Promise<v
           (parsed.storeId === undefined || item.storeId === parsed.storeId) &&
           item.status === "planned")
       : undefined;
-    if (!registration && (!stop || !arrivalListener || AppState.currentState !== "active"))
-      return;
-
     const recordPrompt = async (prompted: boolean) => {
-      if (registration) {
-        registration.stops[parsed.tripStopId] = prompted;
-        await SecureStore.setItemAsync(registrationKey, JSON.stringify(registration));
-      } else if (prompted) {
-        promptedStops.add(parsed.tripStopId);
-      } else {
-        promptedStops.delete(parsed.tripStopId);
-      }
+      registration.stops[parsed.tripStopId] = prompted;
+      await SecureStore.setItemAsync(registrationKey, JSON.stringify(registration));
     };
 
     if (data.eventType === Location.GeofencingEventType.Exit) {
@@ -168,10 +137,10 @@ export function handleGeofenceTaskEvent(payload: GeofenceTaskPayload): Promise<v
       return;
     }
     if (data.eventType !== Location.GeofencingEventType.Enter ||
-        (registration?.stops[parsed.tripStopId] ?? promptedStops.has(parsed.tripStopId)))
+        registration.stops[parsed.tripStopId])
       return;
 
-    if (!(await ConsentManager.isGeofencingAuthorized())) {
+    if (!(await ConsentManager.isGeofencingAuthorized(registration.scope))) {
       await clearGeofencing();
       return;
     }
@@ -191,11 +160,11 @@ export function handleGeofenceTaskEvent(payload: GeofenceTaskPayload): Promise<v
         calculateDistanceMeters(point.latitude, point.longitude, center.latitude, center.longitude) > radius)
       return;
 
-    if (registration && !(await matchesSession(registration))) return;
+    if (!(await matchesSession(registration))) return;
     if (stop && arrivalListener && AppState.currentState === "active") {
       await recordPrompt(true);
       arrivalListener?.(stop);
-    } else if (registration) {
+    } else {
       if (await loadActiveVisitSnapshot(registration.scope, registration.tripId)) return;
       if (!(await matchesSession(registration))) return;
       await recordPrompt(true);
@@ -237,14 +206,16 @@ export class GeofenceManager {
     overlappingRegionWarnings: string[];
   }> {
     return serialize(async () => {
-      const isAuthorized = await ConsentManager.isGeofencingAuthorized();
+      const session = await MobileAuthService.getSavedSession();
+      const isAuthorized = await ConsentManager.isGeofencingAuthorized(options?.scope);
       if (!isAuthorized) {
         throw new Error(
           "Cannot start geofencing: employee consent and both foreground & background location permissions are required."
         );
       }
 
-      if (options?.currentUserId && trip.ownerUserId !== options.currentUserId) {
+      if (session?.activeOrgId !== trip.orgId || session.user.id !== trip.ownerUserId ||
+          (options?.currentUserId && trip.ownerUserId !== options.currentUserId)) {
         throw new Error(
           "Cannot start geofencing: only the assigned trip owner can register geofences for this trip."
         );
@@ -291,18 +262,16 @@ export class GeofenceManager {
       }));
 
       const previous = await readRegistration();
-      const registration = options?.scope ? {
-        scope: options.scope,
+      const scope = JSON.stringify([session.baseUrl, session.activeOrgId, session.user.id]);
+      const registration = {
+        scope,
         tripId: trip.id,
         stops: Object.fromEntries(validStops.map(({ id }) => [
-          id, previous?.scope === options.scope && previous?.tripId === trip.id &&
+          id, previous?.scope === scope && previous.tripId === trip.id &&
             previous?.stops[id] === true,
         ])),
-      } : null;
-      if (registration)
-        await SecureStore.setItemAsync(registrationKey, JSON.stringify(registration));
-      else
-        await SecureStore.deleteItemAsync(registrationKey);
+      };
+      await SecureStore.setItemAsync(registrationKey, JSON.stringify(registration));
 
       try {
         await Location.startGeofencingAsync(FIELDTRACK_GEOFENCE_TASK, regions);
@@ -310,7 +279,6 @@ export class GeofenceManager {
         await clearGeofencing();
         throw error;
       }
-      if (activeMonitoredTrip?.id !== trip.id) promptedStops.clear();
       activeMonitoredTrip = trip;
 
       return {

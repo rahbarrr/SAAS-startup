@@ -6,7 +6,8 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { hasStoreCoordinates, openStoreDirections } from "../services/directions";
 import { TripMap } from "../components/TripMap";
 import * as Location from "expo-location";
-import { captureCheckoutLocation } from "../services/checkoutLocation";
+import { assessCheckIn } from "../services/locationFix";
+import { captureCheckoutLocation, foregroundFix } from "../services/checkoutLocation";
 import { VisitDuration } from "../components/VisitDuration";
 import { VisitAction } from "../components/VisitAction";
 import NetInfo from "@react-native-community/netinfo";
@@ -34,6 +35,7 @@ import {
 } from "react-native";
 import { GeofenceConsentModal } from "../components/GeofenceConsentModal";
 import { GeofenceStatusBanner } from "../components/GeofenceStatusBanner";
+import { LiveTrackingBar } from "../components/LiveTrackingBar";
 import { CheckInModal } from "../components/CheckInModal";
 import { VisitChecklist } from "../components/VisitChecklist";
 import {
@@ -44,7 +46,7 @@ import {
 } from "../services/api";
 import { observeOriginDeparture } from "../services/originDeparture";
 import { ConsentManager } from "../services/consent";
-import { calculateDistanceMeters, GeofenceManager } from "../services/geofencing";
+import { GeofenceManager } from "../services/geofencing";
 import { LiveTrackingManager } from "../services/liveTracking";
 import {
   discardFailedVisitOperation,
@@ -74,6 +76,7 @@ export interface ActiveTripScreenProps {
   trip: MobileTrip;
   apiClient: FieldTrackMobileApiClient;
   currentUserId?: string;
+  employeeWorkspace?: boolean;
   usingCachedTrip?: boolean;
   checkInStopId?: string;
   onCheckInRequestHandled?: () => void;
@@ -86,6 +89,7 @@ export function ActiveTripScreen({
   trip,
   apiClient,
   currentUserId,
+  employeeWorkspace = false,
   usingCachedTrip = false,
   checkInStopId,
   onCheckInRequestHandled,
@@ -376,19 +380,15 @@ export function ActiveTripScreen({
   // GPS Check-in Modal state
   const [selectedStopForCheckIn, setSelectedStopForCheckIn] =
     useState<MobileTripStop | null>(null);
-  const [checkInCoords, setCheckInCoords] = useState<{
-    latitude: number | null;
-    longitude: number | null;
-    accuracyMeters: number | null;
-    recordedAt?: string;
-  } | null>(null);
-  const [distanceToStore, setDistanceToStore] = useState<number | null>(null);
+  const [checkInCoords, setCheckInCoords] = useState<Location.LocationObject | null | undefined>();
+  const gpsRequest = useRef(0);
+  useEffect(() => () => { gpsRequest.current += 1; }, []);
 
   useEffect(() => {
     let mounted = true;
 
     async function init() {
-      const state = await ConsentManager.getConsentState();
+      const state = await ConsentManager.getConsentState(scope);
       if (!mounted || usingCachedTrip) return;
       setConsentState(state);
 
@@ -518,7 +518,7 @@ export function ActiveTripScreen({
   const handleRevokeConsent = async () => {
     Alert.alert(
       "Revoke location consent?",
-      "Nearby store reminders will be turned off.",
+      "Nearby store reminders and any active trip GPS session will be turned off.",
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -537,55 +537,20 @@ export function ActiveTripScreen({
     );
   };
 
-  const getCurrentDeviceCoords = useCallback(async (): Promise<{
-    latitude: number | null;
-    longitude: number | null;
-    accuracyMeters: number | null;
-    recordedAt?: string;
-  }> => {
+  const handleOpenCheckInModal = useCallback(async (stop: MobileTripStop) => {
+    const request = ++gpsRequest.current;
+    setCheckInCoords(undefined);
+    setSelectedStopForCheckIn(stop);
+    let fix: Location.LocationObject | null = null;
     try {
-      const pos = await Location.getLastKnownPositionAsync({ maxAge: 30_000 });
-      if (pos?.coords) {
-        return {
-          latitude: pos.coords.latitude,
-          longitude: pos.coords.longitude,
-          accuracyMeters: pos.coords.accuracy ?? null,
-          recordedAt: new Date(pos.timestamp).toISOString(),
-        };
+      if (await Location.hasServicesEnabledAsync()) {
+        fix = await Location.getLastKnownPositionAsync({ maxAge: 30_000 });
       }
     } catch {
-      // Non-blocking fallback
+      // A missing fix leaves Retry GPS available without prompting on entry.
     }
-    return { latitude: null, longitude: null, accuracyMeters: null };
+    if (request === gpsRequest.current) setCheckInCoords(fix);
   }, []);
-
-  const handleOpenCheckInModal = useCallback(
-    async (stop: MobileTripStop) => {
-      setCheckInCoords(null);
-      setDistanceToStore(null);
-      setSelectedStopForCheckIn(stop);
-      const coords = await getCurrentDeviceCoords();
-      setCheckInCoords(coords);
-
-      if (
-        coords.latitude !== null &&
-        coords.longitude !== null &&
-        stop.latitude !== null &&
-        stop.longitude !== null
-      ) {
-        const dist = calculateDistanceMeters(
-          coords.latitude,
-          coords.longitude,
-          stop.latitude,
-          stop.longitude
-        );
-        setDistanceToStore(dist);
-      } else {
-        setDistanceToStore(null);
-      }
-    },
-    [getCurrentDeviceCoords]
-  );
 
   useEffect(() => {
     if (!checkInStopId || isLoadingVisit) return;
@@ -618,61 +583,53 @@ export function ActiveTripScreen({
 
   const handleRefreshGpsReading = async () => {
     if (!selectedStopForCheckIn) return;
-    setCheckInCoords(null);
-    setDistanceToStore(null);
+    const request = ++gpsRequest.current;
+    setCheckInCoords(undefined);
     try {
       const permission = await Location.requestForegroundPermissionsAsync();
-      if (!permission.granted) {
-        setCheckInCoords({ latitude: null, longitude: null, accuracyMeters: null });
-        Alert.alert(
-          "Location permission denied",
-          "Enable precise location in device settings, then tap Retry GPS."
-        );
+      if (request !== gpsRequest.current) return;
+      if (!permission.granted || permission.android?.accuracy === "coarse") {
+        setCheckInCoords(null);
+        Alert.alert("Location permission denied", "Enable precise location in device settings, then tap Retry GPS.");
         return;
       }
-      const pos = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.High,
-        mayShowUserSettingsDialog: false,
-      });
-      if (pos?.coords) {
-        const coords = {
-          latitude: pos.coords.latitude,
-          longitude: pos.coords.longitude,
-          accuracyMeters: pos.coords.accuracy ?? null,
-          recordedAt: new Date(pos.timestamp).toISOString(),
-        };
-        setCheckInCoords(coords);
-        if (
-          selectedStopForCheckIn.latitude !== null &&
-          selectedStopForCheckIn.longitude !== null
-        ) {
-          const dist = calculateDistanceMeters(
-            coords.latitude,
-            coords.longitude,
-            selectedStopForCheckIn.latitude,
-            selectedStopForCheckIn.longitude
-          );
-          setDistanceToStore(dist);
-        }
-      }
+      const fix = await foregroundFix(10_000, (position) =>
+        Number.isFinite(position.timestamp) && Math.abs(Date.now() - position.timestamp) <= 5_000
+      );
+      if (request !== gpsRequest.current) return;
+      setCheckInCoords(fix);
+      if (!fix) Alert.alert("GPS unavailable", "No fresh location arrived. Move to an open area and retry GPS.");
     } catch {
-      setCheckInCoords({ latitude: null, longitude: null, accuracyMeters: null });
-      setDistanceToStore(null);
+      if (request !== gpsRequest.current) return;
+      setCheckInCoords(null);
       Alert.alert("GPS unavailable", "Move to an open area and tap Retry GPS.");
     }
   };
 
   const handleConfirmGpsCheckIn = async () => {
-    if (!selectedStopForCheckIn || isProcessingManual) return;
+    if (!selectedStopForCheckIn || !checkInCoords || isProcessingManual ||
+        activeVisitId || pending.length || trip.status === "completed" ||
+        trip.ownerUserId !== currentUserId || visitLookupError || isLoadingVisit) return;
     setIsProcessingManual(true);
     try {
+      const permission = await Location.getForegroundPermissionsAsync();
+      if (!permission.granted || permission.android?.accuracy === "coarse" ||
+          AppState.currentState !== "active" || !(await Location.hasServicesEnabledAsync())) {
+        setCheckInCoords(null);
+        return;
+      }
+      const issue = assessCheckIn(selectedStopForCheckIn, checkInCoords).issue;
+      if (issue) {
+        Alert.alert("Check-in unavailable", issue);
+        return;
+      }
       const params = {
         tripStopId: selectedStopForCheckIn.id,
-        latitude: checkInCoords?.latitude,
-        longitude: checkInCoords?.longitude,
-        accuracyMeters: checkInCoords?.accuracyMeters,
+        latitude: checkInCoords.coords.latitude,
+        longitude: checkInCoords.coords.longitude,
+        accuracyMeters: checkInCoords.coords.accuracy,
         idempotencyKey: `checkin:${selectedStopForCheckIn.id}`,
-        deviceRecordedAt: checkInCoords?.recordedAt,
+        deviceRecordedAt: new Date(checkInCoords.timestamp).toISOString(),
       };
       if (scope) {
         await queueVisitOperation(scope, params.idempotencyKey, trip.id, {
@@ -1131,6 +1088,10 @@ export function ActiveTripScreen({
         )}
         ListFooterComponent={
           <>
+            {Platform.OS === "android" && employeeWorkspace && currentUserId &&
+              trip.ownerUserId === currentUserId && trip.status === "in_progress" && !usingCachedTrip && (
+                <LiveTrackingBar trip={trip} client={apiClient} employeeId={currentUserId} />
+              )}
             {!usingCachedTrip && trip.status !== "completed" && (
               <GeofenceStatusBanner
                 isMonitoring={isMonitoring}
@@ -1178,10 +1139,9 @@ export function ActiveTripScreen({
         visible={Boolean(selectedStopForCheckIn)}
         stop={selectedStopForCheckIn}
         currentCoords={checkInCoords}
-        distanceMeters={distanceToStore}
         isSubmitting={isProcessingManual}
         onConfirm={handleConfirmGpsCheckIn}
-        onCancel={() => setSelectedStopForCheckIn(null)}
+        onCancel={() => { gpsRequest.current += 1; setSelectedStopForCheckIn(null); }}
         onRetryGps={handleRefreshGpsReading}
       />
 

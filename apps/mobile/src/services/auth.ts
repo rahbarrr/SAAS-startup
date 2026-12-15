@@ -3,6 +3,46 @@ import type { MobileAuthSession, MobileOrganizationMembership } from "../types";
 
 export const MOBILE_SESSION_STORAGE_KEY = "fieldtrack_mobile_auth_session_v1";
 
+/** Accept raw server-issued codes and the links used by email and Android sharing. */
+export function invitationToken(input: string, baseUrl: string): string {
+  const value = input.trim();
+  const validToken = /^[A-Za-z0-9_-]{16,256}$/;
+  if (validToken.test(value)) return value;
+  const invalid = new Error("Paste an invitation link or token from this FieldTrack server.");
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw invalid;
+  }
+  if (url.origin !== new URL(baseUrl).origin || url.username || url.password || url.hash)
+    throw invalid;
+  const direct = /^\/invite\/([A-Za-z0-9_-]{16,256})\/?$/.exec(url.pathname);
+  if (direct && !url.search) return direct[1]!;
+  const param = url.pathname === "/signup" ? "invite_token"
+    : url.pathname === "/onboarding" ? "token" : null;
+  const token = param && url.searchParams.get(param);
+  if (!param || !token || !validToken.test(token) || [...url.searchParams].length !== 1)
+    throw invalid;
+  return token;
+}
+
+export const GEOFENCE_CONSENT_KEY = "fieldtrack_geofence_consent_v1";
+export const ARRIVAL_NOTIFICATIONS_KEY = "fieldtrack_arrival_notifications";
+
+function locationContext(session: MobileAuthSession | null) {
+  if (!session?.activeOrgId || !session.baseUrl || !session.user?.id || !session.accessToken)
+    return null;
+  const membership = session.organizations?.find(({ organization, status }) =>
+    organization.id === session.activeOrgId && organization.status === "active" && status === "active"
+  );
+  if (!membership) return null;
+  return {
+    scope: JSON.stringify([session.baseUrl, session.activeOrgId, session.user.id]),
+    role: membership.role,
+  };
+}
+
 /**
  * Normalizes backend organization membership payloads into `MobileOrganizationMembership[]`.
  * Supports both the canonical backend `UserOrganizationSummary` shape:
@@ -138,6 +178,25 @@ export function resolveDefaultApiBaseUrl(options?: {
 
 export class MobileAuthService {
   private static cachedSession: MobileAuthSession | null = null;
+  private static locationRevision = 0;
+
+  static async getLocationContext() {
+    const revision = this.locationRevision;
+    const session = await this.getSavedSession();
+    if (revision !== this.locationRevision) return null;
+    if (session?.expiresAt != null && session.expiresAt * 1000 <= Date.now()) return null;
+    const context = locationContext(session);
+    return context && { ...context, revision };
+  }
+
+  private static async clearLocationPreferences() {
+    // Invalidate pending Android permission dialogs even on a return to the same workspace.
+    this.locationRevision++;
+    await Promise.all([
+      SecureStore.deleteItemAsync(GEOFENCE_CONSENT_KEY),
+      SecureStore.deleteItemAsync(ARRIVAL_NOTIFICATIONS_KEY),
+    ]);
+  }
 
   private static readonly refreshInFlight = new Map<
     string,
@@ -152,8 +211,11 @@ export class MobileAuthService {
     const session = await this.getSavedSession();
     if (!session?.expiresAt || session.expiresAt * 1000 > Date.now() + 120_000)
       return session;
-    if (!session.refreshToken)
-      return session.expiresAt * 1000 > Date.now() ? session : null;
+    if (!session.refreshToken) {
+      if (session.expiresAt * 1000 > Date.now()) return session;
+      await this.clearSession();
+      return null;
+    }
     const scope = this.refreshScope(session);
     const pending = this.refreshInFlight.get(scope);
     if (pending) return pending;
@@ -219,7 +281,11 @@ export class MobileAuthService {
     return null;
   }
 
-  static async saveSession(session: MobileAuthSession): Promise<void> {
+  static async saveSession(session: MobileAuthSession, newLogin = false): Promise<void> {
+    const previous = locationContext(this.cachedSession);
+    const next = locationContext(session);
+    if (newLogin || previous?.scope !== next?.scope || previous?.role !== next?.role)
+      await this.clearLocationPreferences();
     this.cachedSession = { ...session };
     try {
       await SecureStore.setItemAsync(MOBILE_SESSION_STORAGE_KEY, JSON.stringify(session));
@@ -230,11 +296,10 @@ export class MobileAuthService {
 
   static async clearSession(): Promise<void> {
     this.cachedSession = null;
-    try {
-      await SecureStore.deleteItemAsync(MOBILE_SESSION_STORAGE_KEY);
-    } catch {
-      // Non-blocking
-    }
+    await Promise.all([
+      this.clearLocationPreferences(),
+      SecureStore.deleteItemAsync(MOBILE_SESSION_STORAGE_KEY),
+    ]);
   }
 
   /**
@@ -311,7 +376,7 @@ export class MobileAuthService {
       activeTripId: null,
     };
 
-    await this.saveSession(session);
+    await this.saveSession(session, true);
     return session;
   }
 
@@ -320,7 +385,8 @@ export class MobileAuthService {
    * and updates the persisted session. Self-heals cached sessions after workspace onboarding.
    */
   static async refreshOrganizations(
-    session?: MobileAuthSession | null
+    session?: MobileAuthSession | null,
+    joinedOrgId?: string
   ): Promise<MobileAuthSession | null> {
     const current = session ?? (await this.getSavedSession());
     if (!current) return null;
@@ -341,17 +407,24 @@ export class MobileAuthService {
     }
 
     const activeOrgs = normalizeOrganizationMemberships(body?.data);
+    // A token is single use. A failed refresh should retry the read, never the POST.
+    const latest = joinedOrgId ? await this.getSavedSession() : current;
+    if (!latest || latest.baseUrl !== current.baseUrl || latest.user.id !== current.user.id)
+      return null;
+    if (joinedOrgId && !activeOrgs.some(({ organization }) => organization.id === joinedOrgId))
+      throw new Error("The joined workspace is not available yet.");
     const hasCurrentActiveOrg = activeOrgs.some(
-      (item) => item.organization.id === current.activeOrgId
+      (item) => item.organization.id === latest.activeOrgId
     );
     const nextActiveOrgId = hasCurrentActiveOrg
-      ? current.activeOrgId
-      : (activeOrgs[0]?.organization.id ?? null);
+      ? latest.activeOrgId
+      : (joinedOrgId ?? activeOrgs[0]?.organization.id ?? null);
 
     const updated: MobileAuthSession = {
-      ...current,
+      ...latest,
       organizations: activeOrgs,
       activeOrgId: nextActiveOrgId,
+      activeTripId: hasCurrentActiveOrg ? latest.activeTripId : null,
     };
 
     await this.saveSession(updated);
