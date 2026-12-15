@@ -44,6 +44,19 @@ export interface GeofenceTaskPayload {
 
 const registrationKey = "fieldtrack_arrival_regions_v1";
 
+// Expo confirms task registration but cannot confirm Play services accepted the zones.
+export async function reminderProviderWarning(): Promise<string | null> {
+  try {
+    const status = await Location.getProviderStatusAsync();
+    if (!status.locationServicesEnabled) return "Device location is off.";
+    if (status.networkAvailable === false)
+      return "Network location is off. Nearby reminders may not arrive.";
+    return null;
+  } catch {
+    return "Could not verify location services.";
+  }
+}
+
 type ArrivalRegistration = {
   scope: string;
   tripId: string;

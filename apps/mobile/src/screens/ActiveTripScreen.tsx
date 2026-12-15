@@ -46,7 +46,7 @@ import {
 } from "../services/api";
 import { observeOriginDeparture } from "../services/originDeparture";
 import { ConsentManager } from "../services/consent";
-import { GeofenceManager } from "../services/geofencing";
+import { GeofenceManager, reminderProviderWarning } from "../services/geofencing";
 import { LiveTrackingManager } from "../services/liveTracking";
 import {
   discardFailedVisitOperation,
@@ -210,6 +210,34 @@ export function ActiveTripScreen({
   });
   const [isMonitoring, setIsMonitoring] = useState(false);
   const [monitoredCount, setMonitoredCount] = useState(0);
+  const scope = currentUserId ? outboxScope(apiClient, currentUserId) : null;
+  const [providerWarning, setProviderWarning] = useState<string | null>(null);
+  const [reminderRevision, setReminderRevision] = useState(0);
+  useEffect(() => {
+    if (!isMonitoring || usingCachedTrip) {
+      setProviderWarning(null);
+      return;
+    }
+    let request = 0;
+    let unavailable = false;
+    async function checkProvider() {
+      const generation = ++request;
+      const warning = await reminderProviderWarning();
+      if (generation !== request) return;
+      setProviderWarning(warning);
+      // A request made while the provider was off may have been discarded.
+      if (unavailable && !warning) setReminderRevision((value) => value + 1);
+      unavailable = !!warning;
+    }
+    void checkProvider();
+    const listener = AppState.addEventListener("change", (state) => {
+      if (state === "active") void checkProvider();
+    });
+    return () => {
+      request++;
+      listener.remove();
+    };
+  }, [isMonitoring, usingCachedTrip, scope, trip.id]);
   const [modalVisible, setModalVisible] = useState(false);
   const [confirmedVisitId, setActiveVisitId] = useState<string | null>(null);
   const [acceptedVisit, setAcceptedVisit] = useState<MobileVisitSummary | null>(null);
@@ -218,7 +246,6 @@ export function ActiveTripScreen({
   const [visitLookupError, setVisitLookupError] = useState<string | null>(null);
   const [isLoadingVisit, setIsLoadingVisit] = useState(Boolean(currentUserId));
 
-  const scope = currentUserId ? outboxScope(apiClient, currentUserId) : null;
   const [pending, setPending] = useState<VisitOutboxRow[]>([]);
   const localCheckIn = pending.find(
     (row) => row.trip_id === trip.id && !row.failure && row.id.startsWith("checkin:")
@@ -410,6 +437,9 @@ export function ActiveTripScreen({
         } catch {
           if (mounted) setIsMonitoring(false);
         }
+      } else if (mounted) {
+        setIsMonitoring(false);
+        setMonitoredCount(0);
       }
     }
 
@@ -418,7 +448,7 @@ export function ActiveTripScreen({
     return () => {
       mounted = false;
     };
-  }, [trip, usingCachedTrip, currentUserId, scope]);
+  }, [trip, usingCachedTrip, currentUserId, scope, reminderRevision]);
 
   const applyVisit = useEffectEvent((visit: MobileVisitSummary | null) => {
     setAcceptedVisit(visit);
@@ -1096,6 +1126,7 @@ export function ActiveTripScreen({
               <GeofenceStatusBanner
                 isMonitoring={isMonitoring}
                 monitoredRegionsCount={monitoredCount}
+                providerWarning={providerWarning}
                 consentState={consentState}
                 onOpenSettings={() => setModalVisible(true)}
                 onRevokeConsent={handleRevokeConsent}

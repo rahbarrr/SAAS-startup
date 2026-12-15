@@ -12,6 +12,7 @@ import {
   handleGeofenceTaskEvent,
   MAX_CONCURRENT_REGIONS,
   parseRegionIdentifier,
+  reminderProviderWarning,
 } from "../services/geofencing";
 import type { MobileTrip, MobileTripStop } from "../types";
 
@@ -26,6 +27,7 @@ vi.mock("../services/visitDrafts", () => ({ loadActiveVisitSnapshot: native.acti
 
 // Mock expo-location
 vi.mock("expo-location", () => ({
+  getProviderStatusAsync: vi.fn(),
   startGeofencingAsync: vi.fn().mockResolvedValue(undefined),
   stopGeofencingAsync: vi.fn().mockResolvedValue(undefined),
   hasStartedGeofencingAsync: vi.fn().mockResolvedValue(true),
@@ -61,6 +63,28 @@ vi.mock("expo-secure-store", () => ({
     return Promise.resolve();
   }),
 }));
+
+describe("Nearby reminder availability", () => {
+  it("distinguishes GPS-only Android from a recovered network provider", async () => {
+    const provider = { locationServicesEnabled: true, gpsAvailable: true, backgroundModeEnabled: true };
+    vi.mocked(Location.getProviderStatusAsync)
+      .mockResolvedValueOnce({ ...provider, networkAvailable: false })
+      .mockResolvedValueOnce({ ...provider, networkAvailable: true })
+      .mockResolvedValueOnce(provider);
+    expect(await reminderProviderWarning()).toMatch(/Network location is off/);
+    expect(await reminderProviderWarning()).toBeNull();
+    expect(await reminderProviderWarning()).toBeNull();
+  });
+
+  it("reports disabled services and failed checks without requesting consent", async () => {
+    vi.mocked(Location.getProviderStatusAsync)
+      .mockResolvedValueOnce({ locationServicesEnabled: false, backgroundModeEnabled: false })
+      .mockRejectedValueOnce(new Error("Unavailable"));
+    expect(await reminderProviderWarning()).toBe("Device location is off.");
+    expect(await reminderProviderWarning()).toMatch(/Could not verify/);
+    expect(Location.requestBackgroundPermissionsAsync).not.toHaveBeenCalled();
+  });
+});
 
 describe("FieldTrack Mobile Geofencing Manager", () => {
   beforeEach(async () => {

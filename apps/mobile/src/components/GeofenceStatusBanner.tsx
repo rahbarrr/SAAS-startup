@@ -7,6 +7,7 @@ import { createThemedStyles } from "../theme";
 export interface GeofenceStatusBannerProps {
   isMonitoring: boolean;
   monitoredRegionsCount: number;
+  providerWarning: string | null;
   consentState: GeofenceConsentState;
   onOpenSettings: () => void;
   onRevokeConsent: () => void;
@@ -15,6 +16,7 @@ export interface GeofenceStatusBannerProps {
 export function GeofenceStatusBanner({
   isMonitoring,
   monitoredRegionsCount,
+  providerWarning,
   consentState,
   onOpenSettings,
   onRevokeConsent,
@@ -23,10 +25,10 @@ export function GeofenceStatusBanner({
   const missingPermission =
     consentState.consented &&
     (!consentState.foregroundGranted || !consentState.backgroundGranted);
-  const label = isMonitoring
-    ? `Nearby reminders · ${monitoredRegionsCount} stops`
-    : missingPermission
-      ? "Location permissions needed"
+  const label = missingPermission
+    ? "Location permissions needed"
+    : isMonitoring
+      ? providerWarning ?? `Reminders requested · ${monitoredRegionsCount} ${monitoredRegionsCount === 1 ? "stop" : "stops"}`
       : consentState.consented
         ? "Nearby reminders paused"
         : "Nearby reminders off";
@@ -34,12 +36,11 @@ export function GeofenceStatusBanner({
     <View
       style={[
         styles.banner,
-        isMonitoring && styles.active,
-        missingPermission && styles.warning,
+        (missingPermission || (isMonitoring && !!providerWarning)) && styles.warning,
       ]}
     >
       <NativeIcon name="settings" color={theme.colors.textSecondary} size={18} />
-      <Text style={styles.title}>{label}</Text>
+      <Text accessibilityLiveRegion="polite" style={styles.title}>{label}</Text>
       <TouchableOpacity
         accessibilityRole="button"
         style={styles.action}
@@ -67,9 +68,9 @@ const useStyles = createThemedStyles((theme) =>
       borderWidth: 1,
       borderColor: theme.colors.borderSubtle,
     },
-    active: { backgroundColor: theme.colors.emeraldSoft },
     warning: { backgroundColor: theme.colors.warningSoft },
     title: {
+      paddingVertical: 8,
       flex: 1,
       minWidth: 0,
       color: theme.colors.textPrimary,
