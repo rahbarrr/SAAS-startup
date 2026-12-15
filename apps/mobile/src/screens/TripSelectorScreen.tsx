@@ -6,6 +6,7 @@ import {
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { formatTripDates, formatTripStatus } from "../services/formatting";
 import { WorkspaceHeader } from "../components/WorkspaceHeader";
+import { JoinWorkspace } from "../components/JoinWorkspace";
 import { NativeIcon } from "../components/NativeIcon";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -58,6 +59,7 @@ export function TripSelectorScreen({
   const [trips, setTrips] = useState<MobileTripSummary[]>([]);
   const [searchText, setSearchText] = useState("");
   const [search, setSearch] = useState("");
+  const [progressOnly, setProgressOnly] = useState(false);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [pageError, setPageError] = useState<string | null>(null);
@@ -68,7 +70,6 @@ export function TripSelectorScreen({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [orgNameInput, setOrgNameInput] = useState("");
   const [orgSlugInput, setOrgSlugInput] = useState("");
-  const [inviteTokenInput, setInviteTokenInput] = useState("");
   const [isOnboardingSubmitting, setIsOnboardingSubmitting] = useState(false);
 
   const activeOrgId =
@@ -85,6 +86,7 @@ export function TripSelectorScreen({
   )?.role;
   const canReview = role === "admin" || role === "manager";
   const reviewing = approvalQueue && canReview;
+  const inProgress = canReview && !reviewing && progressOnly;
   useEffect(() => {
     if (!onBack || request || notificationTripId) return;
     const listener = BackHandler.addEventListener("hardwareBackPress", () => {
@@ -119,7 +121,7 @@ export function TripSelectorScreen({
         setErrorMessage(null);
       }
       setPageError(null);
-      const resource = (reviewing ? "approvals:" : "trips:") + role;
+      const resource = (reviewing ? "approvals:" : inProgress ? "progress:" : "trips:") + role;
       const cacheFirstPage = !cursor && !search && cacheScope;
       try {
         if (cacheFirstPage) {
@@ -141,6 +143,8 @@ export function TripSelectorScreen({
           ? await reviewClient.listApprovalsPage({ cursor, search })
           : await reviewClient.listTripsPage({
               ownerUserId: canReview ? undefined : session.user.id,
+              status: inProgress ? "in_progress" : undefined,
+              includeOwnerName: inProgress,
               cursor,
               search,
             });
@@ -173,7 +177,7 @@ export function TripSelectorScreen({
         }
       }
     },
-    [cacheScope, canReview, onSessionUpdated, reviewClient, reviewing, role, search, session]
+    [cacheScope, canReview, inProgress, onSessionUpdated, reviewClient, reviewing, role, search, session]
   );
 
   useEffect(() => {
@@ -236,36 +240,6 @@ export function TripSelectorScreen({
       setOrgSlugInput("");
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : "Failed to create workspace.");
-    } finally {
-      setIsOnboardingSubmitting(false);
-    }
-  };
-
-  const handleAcceptInviteToken = async () => {
-    const token = inviteTokenInput.trim();
-    if (!token) {
-      setErrorMessage("Please paste your workspace invitation token.");
-      return;
-    }
-
-    setIsOnboardingSubmitting(true);
-    setErrorMessage(null);
-    try {
-      const client = new FieldTrackMobileApiClient({
-        baseUrl: session.baseUrl,
-        authToken: session.accessToken,
-        orgId: "",
-      });
-      await client.acceptInvitation({ token });
-      const refreshed = await MobileAuthService.refreshOrganizations(session);
-      if (refreshed) {
-        onSessionUpdated?.(refreshed);
-      }
-      setInviteTokenInput("");
-    } catch (err) {
-      setErrorMessage(
-        err instanceof Error ? err.message : "Failed to accept invitation."
-      );
     } finally {
       setIsOnboardingSubmitting(false);
     }
@@ -425,29 +399,12 @@ export function TripSelectorScreen({
                               </Text>
                             </TouchableOpacity>
 
-                            <Text style={[styles.onboardingTitle, { marginTop: 10 }]}>
-                              Join with an invitation
-                            </Text>
-                            <TextInput
-                              style={styles.onboardingInput}
-                              accessibilityLabel="Invitation token"
-                              autoCorrect={false}
-                              value={inviteTokenInput}
-                              onChangeText={setInviteTokenInput}
-                              placeholder="Paste invitation token"
-                              placeholderTextColor={theme.colors.textMuted}
-                              autoCapitalize="none"
-                              editable={!isOnboardingSubmitting}
+                            <JoinWorkspace
+                              session={session}
+                              busy={isOnboardingSubmitting}
+                              setBusy={setIsOnboardingSubmitting}
+                              onJoined={onSessionUpdated}
                             />
-                            <TouchableOpacity
-                              style={styles.onboardingSecondaryBtn}
-                              onPress={handleAcceptInviteToken}
-                              disabled={isOnboardingSubmitting}
-                            >
-                              <Text style={styles.onboardingSecondaryBtnText}>
-                                Accept invitation
-                              </Text>
-                            </TouchableOpacity>
                           </View>
                         </View>
                       )}
@@ -463,7 +420,7 @@ export function TripSelectorScreen({
 
                       <View style={styles.sectionHeader}>
                         <Text style={styles.sectionTitle}>
-                          {reviewing ? "Approval queue" : "Trip list"}
+                          {reviewing ? "Approval queue" : inProgress ? "Trip progress" : "Trip list"}
                         </Text>
                         <TouchableOpacity
                           style={styles.refreshBtn}
@@ -476,6 +433,26 @@ export function TripSelectorScreen({
                         </TouchableOpacity>
                       </View>
 
+                      {canReview && !reviewing && (
+                        <View accessibilityRole="radiogroup" style={styles.orgPills}>
+                          {[false, true].map((activeOnly) => (
+                            <VisitAction key={String(activeOnly)}
+                              title={activeOnly ? "In progress" : "All trips"}
+                              checked={inProgress === activeOnly}
+                              onPress={() => {
+                                if (inProgress === activeOnly) return;
+                                requestVersion.current += 1;
+                                lastPage.current = null;
+                                setTrips([]);
+                                setNextCursor(null);
+                                setCached(false);
+                                setIsLoading(true);
+                                setProgressOnly(activeOnly);
+                              }}
+                            />
+                          ))}
+                        </View>
+                      )}
                       <View style={styles.tripSearch}>
                         <TextInput
                           accessibilityLabel="Search trips"
@@ -538,13 +515,14 @@ export function TripSelectorScreen({
                       0 ? (
                       <View style={styles.emptyCard}>
                         <Text style={styles.emptyTitle}>
-                          {reviewing ? "No approvals found" : "No trips found"}
+                          {reviewing ? "No approvals found" : inProgress ? "No trips in progress" : "No trips found"}
                         </Text>
                         <Text style={styles.emptySubtitle}>
                           {search
                             ? "Try a different search or clear the filter."
                             : reviewing
                               ? "Submitted trips will appear here."
+                              : inProgress ? "Switch to All trips to see planned and completed trips."
                               : "Create a trip request with store stops to get started."}
                         </Text>
                       </View>
@@ -577,6 +555,11 @@ export function TripSelectorScreen({
                   }
                   renderItem={({ item }) => {
                     const isOpening = loadingTripId === item.id;
+                    const assignment = inProgress
+                      ? [item.ownerName || "Assigned employee",
+                          [item.startLocation, item.destinationCity].filter(Boolean).join(" → ")]
+                        .filter(Boolean).join(" · ")
+                      : "";
                     const canExecute =
                       item.ownerUserId === session.user.id &&
                       (item.status === "approved" || item.status === "in_progress");
@@ -585,7 +568,7 @@ export function TripSelectorScreen({
                         style={styles.tripCard}
                         accessibilityRole="button"
                         accessibilityLabel={
-                          item.title + ", " + formatTripStatus(item.status)
+                          [item.title, formatTripStatus(item.status), assignment].filter(Boolean).join(", ")
                         }
                         onPress={() => {
                           if (canExecute) {
@@ -614,7 +597,9 @@ export function TripSelectorScreen({
                         <Text style={styles.tripDates}>
                           {isOpening ? "Opening trip…" : formatTripDates(item.startDate, item.endDate)}
                         </Text>
-                        {item.purpose ? (
+                        {assignment ? (
+                          <Text style={styles.tripPurpose}>{assignment}</Text>
+                        ) : item.purpose ? (
                           <Text style={styles.tripPurpose} numberOfLines={2}>
                             {item.purpose}
                           </Text>
@@ -788,19 +773,6 @@ const useStyles = createThemedStyles((theme) =>
     },
     onboardingBtnText: {
       color: theme.colors.onPrimary,
-      fontSize: 14,
-      fontWeight: "600",
-    },
-    onboardingSecondaryBtn: {
-      minHeight: theme.control.target,
-      justifyContent: "center",
-      backgroundColor: theme.colors.canvasBg,
-      borderRadius: theme.radii.pill,
-      paddingVertical: 9,
-      alignItems: "center",
-    },
-    onboardingSecondaryBtnText: {
-      color: theme.colors.textPrimary,
       fontSize: 14,
       fontWeight: "600",
     },

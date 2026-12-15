@@ -1,4 +1,5 @@
 import { WorkspaceHeader } from "./components/WorkspaceHeader";
+import { JoinWorkspace } from "./components/JoinWorkspace";
 import { ActionRow } from "./components/ActionRow";
 import { useNavigationContainerRef } from "@react-navigation/native";
 import type { DirectoryRoutes } from "./screens/WorkspaceDirectory";
@@ -59,6 +60,7 @@ import { clearPendingEvidence } from "./services/pendingEvidence";
 import { EventQueueManager } from "./services/eventQueue";
 import { ActiveTripScreen, type ActiveTripScreenProps } from "./screens/ActiveTripScreen";
 import { WorkspaceSettingsScreen } from "./screens/WorkspaceSettingsScreen";
+import { BriefingScreen } from "./screens/BriefingScreen";
 import { AuditScreen } from "./screens/AuditScreen";
 import { SignInScreen } from "./screens/SignInScreen";
 import { TripSelectorScreen } from "./screens/TripSelectorScreen";
@@ -267,7 +269,10 @@ function WorkspaceApp({
     };
     const subscription = AppState.addEventListener("change", sync);
     const removeNetworkListener = NetInfo.addEventListener((state) => {
-      if (state.isConnected) sync();
+      if (state.isConnected) {
+        sync();
+        void LiveTrackingManager.retryPendingStop();
+      }
     });
     const timer = setInterval(sync, 5_000);
     sync();
@@ -406,6 +411,7 @@ function WorkspaceApp({
     setSelectedApiClient(null);
     setTab("Trips");
     void GeofenceManager.stopGeofencing().catch(() => {});
+    void LiveTrackingManager.stopTracking(undefined, "Trip unavailable");
     void MobileAuthService.updateActiveSelection({ activeTripId: null }).catch(() => {});
     Alert.alert(
       "Trip unavailable",
@@ -537,6 +543,7 @@ function WorkspaceApp({
             trip={selectedTrip}
             apiClient={selectedApiClient}
             currentUserId={session?.user.id}
+            employeeWorkspace={role === "field_employee"}
             usingCachedTrip={usingCachedTrip}
             checkInStopId={checkInStopId}
             onCheckInRequestHandled={clearCheckInRequest}
@@ -584,6 +591,8 @@ function WorkspaceApp({
             canManage={role === "admin" || role === "manager"}
             canManageMembers={role === "admin"}
           />
+        ) : session && directoryScope && role === "admin" && screen === "Briefing" ? (
+          <BriefingScreen key={workspaceScope} session={session} scope={directoryScope} onBack={handleBackToHome} />
         ) : session && directoryScope && role === "admin" && screen === "Audit" ? (
           <AuditScreen key={workspaceScope} session={session} scope={directoryScope} onBack={() => setTab("Profile")} />
         ) : session && directoryScope && role === "admin" && screen === "Workspace settings" && activeMembership ? (
@@ -594,6 +603,7 @@ function WorkspaceApp({
             onAudit={() => selectWorkspaceTab("Audit")} />
         ) : session &&
           screen !== "Workspace settings" &&
+          screen !== "Briefing" &&
           screen !== "Audit" &&
           screen !== "Trips" &&
           screen !== "Approvals" &&
@@ -689,7 +699,7 @@ function WorkspaceApp({
         {workspaceOpen && session && (
           <Modal animationType="none" onRequestClose={() => { if (!switchingWorkspace) setWorkspaceOpen(false); }}>
             <SafeAreaView style={styles.safeArea}>
-              <ScrollView contentContainerStyle={styles.workspaceList}>
+              <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.workspaceList}>
                 <WorkspaceHeader title="Select workspace" onBack={switchingWorkspace ? undefined : () => setWorkspaceOpen(false)} backLabel="Back to workspace" />
                 {session.organizations.filter(({ status, organization }) => status === "active" && organization.status !== "suspended").map(({ organization, role }) => (
                   <ActionRow key={organization.id}
@@ -710,6 +720,12 @@ function WorkspaceApp({
                     }}
                   />
                 ))}
+                <JoinWorkspace
+                  session={session}
+                  busy={switchingWorkspace}
+                  setBusy={setSwitchingWorkspace}
+                  onJoined={setSession}
+                />
               </ScrollView>
             </SafeAreaView>
           </Modal>

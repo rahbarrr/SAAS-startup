@@ -87,6 +87,24 @@ describe("trip review cache", () => {
     ).rejects.toBeInstanceOf(MobileConnectionError);
   });
 
+  it("retains visit timestamps and milestones without caching location fixes", async () => {
+    const progress = {
+      completed: 0, remaining: 1, skipped: 0, estimatedFinish: null, nextStopId: null,
+      rows: [{ id: "stop-1", state: "active", schedule: "On time", checkedInAt: "2026-04-01T03:15:00Z" }],
+    };
+    const point = {
+      id: "departure", actorUserId: "employee", kind: "departure", source: "self_reported",
+      placeLabel: "Office", occurredAt: "2026-04-01T03:00:00Z",
+    };
+    const client = { getTripReview: vi.fn()
+      .mockResolvedValueOnce({ ...detail, progress, journeyMilestones: [{ ...point, latitude: 28.6 }] })
+      .mockRejectedValueOnce(new MobileConnectionError()) };
+    await loadTripReview(client, scope, "trip-1", signal());
+    const saved = await loadTripReview(client, scope, "trip-1", signal());
+    expect(saved.detail.progress).toEqual(progress);
+    expect(saved.detail.journeyMilestones).toEqual([point]);
+  });
+
   it.each([401, 403, 404])(
     "evicts a saved trip after an HTTP %s response",
     async (status) => {

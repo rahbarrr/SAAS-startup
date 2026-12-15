@@ -51,6 +51,7 @@ export function WorkspaceDrawer({
           ["Team", "Team", "team"],
           ["Reports", role === "field_employee" ? "My reports" : "Reports", "reports"],
           ["Audit", "Audit log", "history"],
+          ["Briefing", "Daily briefing", "overview"],
           ["Notifications", "Notifications", "bell"],
           ["Sync", "Synchronization", "history"],
           ["Profile", "Settings and profile", "settings"],

@@ -39,6 +39,12 @@ export async function loadTripReview(
         trip,
         stops: detail.stops,
         executionStores,
+        progress: detail.progress,
+        journeyMilestones: detail.journeyMilestones?.map(
+          ({ id, kind, placeLabel, occurredAt, source, actorUserId }) => ({
+            id, kind, placeLabel, occurredAt, source, actorUserId,
+          })
+        ),
         auditEvents: detail.auditEvents,
       }).catch(() => {});
     }

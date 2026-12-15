@@ -24,6 +24,14 @@ describe("Android workspace navigation", () => {
     expect(canOpenWorkspaceTab("admin", "Audit")).toBe(true);
   });
 
+  it("restricts the daily briefing and its link to administrators", () => {
+    expect(workspaceLink("fieldtrack://workspace/briefing")).toBe("Briefing");
+    expect(canOpenWorkspaceTab("admin", "Briefing")).toBe(true);
+    expect(canOpenWorkspaceTab("manager", "Briefing")).toBe(false);
+    expect(canOpenWorkspaceTab("field_employee", "Briefing")).toBe(false);
+    expect(canOpenWorkspaceTab(undefined, "Briefing")).toBe(false);
+  });
+
   it("restricts workspace configuration to administrators", () => {
     expect(workspaceLink("fieldtrack://workspace/configuration")).toBe(
       "Workspace settings"

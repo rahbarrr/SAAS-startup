@@ -661,9 +661,12 @@ export function WorkspaceOverview({
                 Loading visit history…
               </Text>
               {[0, 1, 2].map((row) => (
-                <View key={row} style={styles.card} accessible={false}>
-                  <View style={styles.historyPlaceholderTitle} />
-                  <View style={styles.historyPlaceholderDetail} />
+                <View key={row} style={styles.dispatchRow} accessible={false}>
+                  <View style={styles.stopMarker} />
+                  <View style={styles.stopDescription}>
+                    <View style={styles.historyPlaceholderTitle} />
+                    <View style={styles.historyPlaceholderDetail} />
+                  </View>
                 </View>
               ))}
             </View>
@@ -671,31 +674,51 @@ export function WorkspaceOverview({
             <Text style={styles.text}>No visits recorded yet.</Text>
           ) : undefined
         }
-        renderItem={({ item }) => (
-          <View style={styles.notificationRow}>
-            <View style={styles.tripSummary}>
-              <View style={styles.stopMarker}>
-                <NativeIcon name="history" size={18} color={theme.colors.link} />
-              </View>
-              <Text style={styles.storeName}>{visitStatusLabel(item.status)}</Text>
+        renderItem={({ item }) => {
+          const expanded = evidenceVisitId === item.id;
+          const status = visitStatusLabel(item.status);
+          const elapsed =
+            item.checkedInAt && item.checkedOutAt
+              ? Date.parse(item.checkedOutAt) - Date.parse(item.checkedInAt)
+              : NaN;
+          return (
+            <View style={styles.section}>
+              <Pressable
+                style={styles.dispatchRow}
+                accessibilityRole="button"
+                accessibilityState={{ expanded }}
+                accessibilityHint={expanded ? "Hide details" : "Show visit details and evidence"}
+                android_ripple={{ color: theme.colors.primarySoft }}
+                onPress={() => setEvidenceVisitId(expanded ? null : item.id)}
+              >
+                <View style={styles.stopMarker}>
+                  <NativeIcon name="store" size={18} color={theme.colors.link} />
+                </View>
+                <View style={styles.stopDescription}>
+                  <Text style={styles.storeName}>{item.storeName || status}</Text>
+                  <Text style={styles.dashboardSupporting}>
+                    {formatTimestamp(item.checkedInAt)}
+                    {item.storeName ? ` · ${status}` : ""}
+                    {elapsed > 0
+                      ? elapsed < 60_000 ? " · <1 min" : ` · ${Math.floor(elapsed / 60_000)} min`
+                      : ""}
+                  </Text>
+                </View>
+                <View style={expanded && styles.historyExpanded}>
+                  <NativeIcon name="next" size={18} color={theme.colors.link} />
+                </View>
+              </Pressable>
+              {expanded && (
+                <View style={styles.section}>
+                  <Text style={styles.text}>Check-in {formatTimestamp(item.checkedInAt)}</Text>
+                  <Text style={styles.text}>Check-out {formatTimestamp(item.checkedOutAt)}</Text>
+                  {item.notes ? <Text style={styles.text}>{item.notes}</Text> : null}
+                  <VisitHistoryEvidence visitId={item.id} createClient={createClient} />
+                </View>
+              )}
             </View>
-            <Text style={styles.text}>Check-in {formatTimestamp(item.checkedInAt)}</Text>
-            <Text style={styles.text}>
-              Check-out {formatTimestamp(item.checkedOutAt)}
-            </Text>
-            {item.notes ? <Text style={styles.text}>{item.notes}</Text> : null}
-            <Action
-              text={evidenceVisitId === item.id ? "Hide evidence" : "View evidence"}
-              light
-              onPress={() =>
-                setEvidenceVisitId((current) => (current === item.id ? null : item.id))
-              }
-            />
-            {evidenceVisitId === item.id && (
-              <VisitHistoryEvidence visitId={item.id} createClient={createClient} />
-            )}
-          </View>
-        )}
+          );
+        }}
       />
     );
   }
@@ -1350,6 +1373,7 @@ const useStyles = createThemedStyles((theme) =>
     dashboardTitle: { color: theme.colors.textPrimary, fontWeight: "700", fontSize: theme.type.screen },
     dashboardSupporting: { color: theme.colors.textSecondary, fontSize: theme.type.supporting },
     section: { gap: 8 },
+    historyExpanded: { transform: [{ rotate: "90deg" }] },
     historyPlaceholderTitle: {
       width: "38%", height: 14, borderRadius: 4, backgroundColor: theme.colors.primarySoft,
     },

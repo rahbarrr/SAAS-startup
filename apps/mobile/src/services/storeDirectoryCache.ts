@@ -114,6 +114,21 @@ export async function readWorkspaceSnapshot<T>(scope: DirectoryScope, resource: 
   return row && !inactiveScopes.has(scope) ? (JSON.parse(row.payload) as T) : null;
 }
 
+export function operationsReportKey(admin: boolean, range: string, territory: string) {
+  const key = `report:${admin ? "admin" : "manager"}:${range}`;
+  return territory ? `${key}:${encodeURIComponent(territory)}` : key;
+}
+
+export async function clearOperationsReports(scope: DirectoryScope) {
+  const db = await getDatabase();
+  if (!inactiveScopes.has(scope)) {
+    await db.runAsync(
+      "DELETE FROM workspace_read_cache WHERE scope = ? AND resource LIKE 'report:%'",
+      scope.key
+    );
+  }
+}
+
 export async function saveWorkspaceSnapshot<T>(
   scope: DirectoryScope,
   resource: string,

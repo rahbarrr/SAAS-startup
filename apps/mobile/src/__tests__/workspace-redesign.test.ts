@@ -86,6 +86,83 @@ describe("Android workspace redesign", () => {
       search: "market & point",
     });
   });
+  it("checks the workspace on briefing reads and propagates denied access", async () => {
+    const { signal } = new AbortController();
+    const briefing = {
+      orgId: "active-org",
+      metrics: {},
+      dataCompleteness: {},
+      recommendedActions: [],
+      criticalExceptions: [],
+      workloadImbalances: [],
+    };
+    const fetcher = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(Response.json({ data: briefing }))
+      .mockResolvedValueOnce(Response.json({ data: { ...briefing, orgId: "other-org" } }))
+      .mockResolvedValueOnce(Response.json({ error: {} }, { status: 401 }))
+      .mockResolvedValueOnce(Response.json({ data: { orgId: "active-org" } }));
+    await expect(client.getDailyBriefing(signal)).resolves.toEqual(briefing);
+    expect(fetcher).toHaveBeenCalledWith(
+      "https://fieldtrack.example/api/orgs/active-org/ai/briefing",
+      expect.objectContaining({
+        method: "GET",
+        signal,
+        headers: expect.objectContaining({ Authorization: "Bearer qa-session" }),
+      })
+    );
+    await expect(client.getDailyBriefing(signal)).rejects.toMatchObject({ status: 403 });
+    await expect(client.getDailyBriefing(signal)).rejects.toMatchObject({ status: 401 });
+    await expect(client.getDailyBriefing(signal)).rejects.toThrow("Incomplete briefing");
+  });
+
+  it("requires a matching audit acknowledgement for each briefing decision", async () => {
+    const decision = { actionId: "review-visit", status: "dismissed" } as const;
+    const fetcher = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(Response.json({ data: { ...decision, actionId: "other" } }))
+      .mockResolvedValueOnce(Response.json({ data: { ...decision, status: "accepted" } }))
+      .mockResolvedValueOnce(Response.json({ data: decision }));
+    const submit = () => client.reviewBriefingAction(decision.actionId, decision.status);
+    await expect(submit()).rejects.toThrow("not confirmed");
+    await expect(submit()).rejects.toThrow("not confirmed");
+    await expect(submit()).resolves.toBeUndefined();
+    expect(fetcher).toHaveBeenCalledWith(
+      "https://fieldtrack.example/api/orgs/active-org/ai/briefing/action",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify(decision),
+        headers: expect.objectContaining({ Authorization: "Bearer qa-session" }),
+      })
+    );
+  });
+
+  it("keeps the in-progress filter on team searches and paginated results", async () => {
+    const fetcher = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        Response.json({ data: [], meta: { pagination: { nextCursor: "page3" } } })
+      );
+    const params = { status: "in_progress", search: "Market & Co", cursor: "page+2" };
+    expect((await client.listTripsPage({ ...params, includeOwnerName: true })).nextCursor).toBe("page3");
+    const url = new URL(String(fetcher.mock.calls[0]![0]));
+    expect(url.pathname).toBe("/api/orgs/active-org/trips");
+    expect(Object.fromEntries(url.searchParams)).toEqual({ ...params, limit: "50", includeOwnerName: "1" });
+  });
+
+  it("requests store names only for visit history, preserving the active visit query", async () => {
+    const fetcher = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(Response.json({ data: [{ storeName: "Market" }] }))
+      .mockResolvedValueOnce(Response.json({ data: [] }));
+    expect((await client.listVisitsPage("employee")).items[0]?.storeName).toBe("Market");
+    await client.listVisits("employee", "in_progress");
+    const urls = fetcher.mock.calls.map(([url]) => new URL(String(url)).searchParams);
+    expect(urls[0]!.get("include")).toBe("store");
+    expect(urls[1]!.has("include")).toBe(false);
+    expect(urls[1]!.get("status")).toBe("in_progress");
+  });
+
   it("lets a superseded store search cancel its HTTP request", async () => {
     const request = new AbortController();
     const fetcher = vi

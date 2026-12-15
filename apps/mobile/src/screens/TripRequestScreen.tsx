@@ -411,11 +411,37 @@ export function TripRequestScreen({
                       <Text style={styles.body}>{trip.decisionNote}</Text>
                     ) : null}
                   </View>
+                  {detail.progress && (trip.status === "in_progress" || trip.status === "completed") && (
+                    <View style={styles.group}>
+                      <Text accessibilityRole="header" style={styles.sectionTitle}>
+                        Visit progress
+                      </Text>
+                      <Text style={styles.bodyStrong}>
+                        {detail.progress.completed} completed · {detail.progress.remaining} remaining · {detail.progress.skipped} skipped
+                      </Text>
+                      {!!detail.progress.asOf && (
+                        <Text style={styles.meta}>Updated {formatTimestamp(detail.progress.asOf)}</Text>
+                      )}
+                      {detail.journeyMilestones?.map((point) => (
+                        <View key={point.id}>
+                          <Text style={styles.bodyStrong}>
+                            {point.kind === "departure" ? "Departure" : "Arrival"} · {point.placeLabel}
+                          </Text>
+                          <Text style={styles.meta}>
+                            {formatTimestamp(point.occurredAt)} · {point.source === "self_reported" ? "Self-reported" : "Verified"}
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+                  )}
                   <View>
                     <Text accessibilityRole="header" style={styles.sectionTitle}>
                       {reviewing ? "Requested stops" : "Itinerary"}
                     </Text>
                     {detail.stops.map((stop) => {
+                      const progress = trip.status === "in_progress" || trip.status === "completed"
+                        ? detail.progress?.rows.find((row) => row.id === stop.id)
+                        : undefined;
                       const store = detail.executionStores?.find(
                         (item) => item.id === stop.storeId
                       );
@@ -438,10 +464,22 @@ export function TripRequestScreen({
                                 `Stop ${stop.sequenceNumber}`}
                             </Text>
                             <Text style={styles.meta}>
-                              {[location, reviewing ? null : stop.status]
+                              {[location, reviewing ? null : progress?.state ?? stop.status]
                                 .filter(Boolean)
                                 .join(" · ") || "Location unavailable"}
                             </Text>
+                            {progress && (
+                              <Text style={styles.meta}>
+                                {[progress.schedule, progress.elapsedMinutes != null && progress.elapsedMinutes + " min"]
+                                  .filter(Boolean).join(" · ")}
+                              </Text>
+                            )}
+                            {!!progress?.checkedInAt && (
+                              <Text style={styles.body}>Checked in {formatTimestamp(progress.checkedInAt)}</Text>
+                            )}
+                            {!!progress?.checkedOutAt && (
+                              <Text style={styles.body}>Checked out {formatTimestamp(progress.checkedOutAt)}</Text>
+                            )}
                             {!!(stop.plannedAt || stop.serviceMinutes) && (
                               <Text style={styles.meta}>
                                 {[

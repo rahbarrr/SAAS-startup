@@ -35,7 +35,14 @@ export interface MobileTrip {
     asOf?: string;
     estimatedTravelMinutes?: number | null;
     estimateSource?: "schedule" | "road" | "straight_line" | null;
-    rows: { id: string; schedule: string }[];
+    rows: {
+      id: string;
+      schedule: string;
+      state?: "pending" | "active" | "completed" | "missed" | "skipped";
+      checkedInAt?: string | null;
+      checkedOutAt?: string | null;
+      elapsedMinutes?: number | null;
+    }[];
   };
   id: string;
   orgId: string;
@@ -66,6 +73,9 @@ export interface MobileTripSummary {
   id: string;
   orgId: string;
   ownerUserId: string;
+  ownerName?: string;
+  startLocation?: string | null;
+  destinationCity?: string | null;
   title: string;
   startDate: string;
   endDate: string;

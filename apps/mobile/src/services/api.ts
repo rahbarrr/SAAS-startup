@@ -7,7 +7,8 @@ import type {
   MobileTripSummary,
   QueuedGeofenceEvent,
 } from "../types";
-import { normalizeOrganizationMemberships } from "./auth";
+import { invitationToken, normalizeOrganizationMemberships } from "./auth";
+import type { ManagerDailyBriefing } from "../../../../src/modules/ai-intelligence/domain";
 
 export interface MobileApiConfig {
   baseUrl: string;
@@ -101,6 +102,7 @@ export interface MobileAssignmentSummary {
 export interface MobileVisitSummary {
   id: string;
   tripStopId: string;
+  storeName?: string;
   checkedInAt: string | null;
   checkInDeviceTimestamp?: string | null;
   verificationStatus?: "verified" | "pending_review" | "manual_override";
@@ -148,6 +150,14 @@ export interface MobileOperationsReport {
   kpis: { overdueVisitsCount: number; activeStoresCount: number };
   tripsByStatus: { status: string; label: string; count: number }[];
   weeklyVisitsTrend: { week: string; visits: number; target: number }[];
+  territorySummary?: {
+    territory: string;
+    storeCount: number;
+    visitedStores: number;
+    scheduledVisits: number;
+    completedVisits: number;
+    coveragePercentage: number;
+  }[];
 }
 
 export interface MobileNotification {
@@ -255,12 +265,12 @@ export class FieldTrackMobileApiClient {
       method: "POST",
       headers: this.getAuthHeaders(),
       body: JSON.stringify({
-        token: params.token.trim(),
+        token: invitationToken(params.token, this.config.baseUrl),
       }),
     });
 
     const body = await response.json();
-    if (!response.ok || !body?.data?.orgId) {
+    if (!response.ok || typeof body?.data?.orgId !== "string" || !body.data.orgId) {
       throw new Error(
         body?.error?.message ?? `Failed to accept invitation (${response.status})`
       );
@@ -280,6 +290,7 @@ export class FieldTrackMobileApiClient {
     cursor?: string;
     search?: string;
     includeAssignmentSummary?: boolean;
+    includeOwnerName?: boolean;
   }): Promise<{
     items: MobileTripSummary[];
     nextCursor: string | null;
@@ -291,6 +302,7 @@ export class FieldTrackMobileApiClient {
     if (params?.cursor) query.set("cursor", params.cursor);
     if (params?.search) query.set("search", params.search);
     if (params?.includeAssignmentSummary) query.set("includeAssignmentSummary", "1");
+    if (params?.includeOwnerName) query.set("includeOwnerName", "1");
 
     const response = await fetch(
       `${this.config.baseUrl}/api/orgs/${this.config.orgId}/trips?${query}`,
@@ -371,6 +383,29 @@ export class FieldTrackMobileApiClient {
     return result;
   }
 
+  async getDailyBriefing(signal: AbortSignal) {
+    const { data } = await this.requestEnvelope<ManagerDailyBriefing>(
+      "ai/briefing", undefined, "GET", signal
+    );
+    if (data?.orgId !== this.config.orgId) {
+      throw new MobileRequestError("Briefing unavailable for this workspace.", 403);
+    }
+    if (!data.metrics || !data.dataCompleteness || !Array.isArray(data.recommendedActions)
+        || !Array.isArray(data.criticalExceptions) || !Array.isArray(data.workloadImbalances)) {
+      throw new Error("Incomplete briefing.");
+    }
+    return data;
+  }
+
+  async reviewBriefingAction(actionId: string, status: "accepted" | "dismissed") {
+    const result = await this.request<{ actionId: string; status: string }>(
+      "ai/briefing/action", { actionId, status }
+    );
+    if (result?.actionId !== actionId || result.status !== status) {
+      throw new Error("The decision was not confirmed.");
+    }
+  }
+
   async getDashboardMetrics() {
     const result = await this.request<{ metrics: MobileDashboardMetrics }>(
       "dashboard?limit=1&mobile=1"
@@ -382,8 +417,15 @@ export class FieldTrackMobileApiClient {
     return this.request<{ days: { date: string; count: number }[] }>("reports?scope=personal");
   }
 
-  getOperationsReport(range: "7d" | "30d" | "quarter") {
-    return this.request<MobileOperationsReport>(`reports?range=${range}`);
+  async getOperationsReport(range: "7d" | "30d" | "quarter", territory?: string, signal?: AbortSignal) {
+    const query = new URLSearchParams({ range });
+    if (territory) query.set("territory", territory);
+    const { data } = await this.requestEnvelope<MobileOperationsReport>(
+      `reports?${query}`, undefined, "GET", signal
+    );
+    // Keep employee profiles and store-level exports out of the mobile report cache.
+    const { timeWindow, kpis, tripsByStatus, weeklyVisitsTrend, territorySummary } = data;
+    return { timeWindow, kpis, tripsByStatus, weeklyVisitsTrend, territorySummary };
   }
 
   updatePushDevice(token: string, enabled: boolean) {
@@ -420,6 +462,7 @@ export class FieldTrackMobileApiClient {
   ) {
     const query = new URLSearchParams({ employeeUserId, limit: "50" });
     if (options?.status) query.set("status", options.status);
+    else query.set("include", "store");
     if (options?.cursor) query.set("cursor", options.cursor);
     const result = await this.requestEnvelope<MobileVisitSummary[]>(`visits?${query}`);
     return {
