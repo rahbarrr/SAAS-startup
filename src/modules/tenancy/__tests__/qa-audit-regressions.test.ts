@@ -330,6 +330,15 @@ describe("QA Audit Regressions — Manager Team Scope Enforcement", () => {
             status: "submitted",
             submittedAt: "2026-04-30T11:00:00Z",
           },
+          ...[TEAM_REP_ID, OTHER_TEAM_REP_ID].map((ownerUserId) => ({
+            id: `approved-${ownerUserId}`,
+            orgId: ORG_ID,
+            ownerUserId,
+            title: "Approved store run",
+            startDate: "2026-05-01",
+            endDate: "2026-05-01",
+            status: "approved",
+          })),
         ],
         tripStops: [
           {
@@ -346,6 +355,13 @@ describe("QA Audit Regressions — Manager Team Scope Enforcement", () => {
             status: "planned",
             plannedAt: null,
           },
+          ...[TEAM_REP_ID, OTHER_TEAM_REP_ID].map((ownerUserId) => ({
+            id: `stop-approved-${ownerUserId}`,
+            tripId: `approved-${ownerUserId}`,
+            storeId: STORE_1_ID,
+            status: "planned",
+            plannedAt: null,
+          })),
         ],
         visits: [],
         checklistItems: [],
@@ -366,6 +382,10 @@ describe("QA Audit Regressions — Manager Team Scope Enforcement", () => {
     expect(briefing.metrics.visitsScheduledToday).toBe(1);
     expect(briefing.metrics.pendingApprovalsCount).toBe(1);
     expect(briefing.workloadImbalances.map((w) => w.repUserId)).toEqual([TEAM_REP_ID]);
+    expect(briefing.workloadImbalances[0]?.plannedStopsCount).toBe(1);
+    expect(briefing.recommendedActions.map((a) => a.targetEntityId)).toEqual([
+      "trip-team",
+    ]);
   });
 
   it("blocks manager from accessing or reviewing AI visit report drafts for an unassigned employee", async () => {

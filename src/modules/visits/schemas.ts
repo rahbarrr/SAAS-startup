@@ -210,6 +210,7 @@ export const checkOutVisitInputSchema = z
 export type CheckOutVisitInput = z.infer<typeof checkOutVisitInputSchema>;
 
 export const listVisitsQuerySchema = cursorPaginationQuerySchema.extend({
+  include: z.literal("store").optional(),
   status: z.enum(VISIT_STATUSES).optional(),
   tripStopId: z.string().uuid().optional(),
   employeeUserId: z.string().uuid().optional(),

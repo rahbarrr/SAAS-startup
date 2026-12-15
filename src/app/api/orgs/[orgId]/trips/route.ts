@@ -40,6 +40,7 @@ export async function GET(
       tenancyRepository,
       tripsRepository,
       includeAssignmentSummary: searchParams.get("includeAssignmentSummary") === "1",
+      includeOwnerName: searchParams.get("includeOwnerName") === "1",
     });
 
     return jsonSuccess(result.items, 200, {

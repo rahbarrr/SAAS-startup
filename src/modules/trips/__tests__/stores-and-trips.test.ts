@@ -1360,6 +1360,32 @@ describe("Trips workflow: date validation, stop ordering, active stores, status 
     });
   });
 
+  it("only resolves names for visible progress rows and never returns profile emails", async () => {
+    const { tenancyRepository, tripsRepository } = setupFixtures();
+    const profiles = vi.fn().mockResolvedValue({
+      [EMPLOYEE_A1.id]: { fullName: "Fiona", email: "private@example.test" },
+    });
+    Object.assign(tenancyRepository, { getProfilesByUserIds: profiles });
+    const trip = (ownerUserId: string): Trip => ({
+      ownerUserId, id: ownerUserId, orgId: ORG_A_ID, title: "Inspection",
+      status: "in_progress", startDate: "2026-10-23", endDate: "2026-10-23",
+      purpose: "Inspect shelves", submittedAt: null, decidedAt: null, decidedBy: null,
+      decisionNote: null, createdAt: "2026-10-23T10:00:00Z", updatedAt: "2026-10-23T10:00:00Z",
+    });
+    tripsRepository.trips.push(trip(EMPLOYEE_A1.id), trip(ADMIN_A.id));
+    const request = {
+      user: MANAGER_A, candidateOrgId: ORG_A_ID, rawQuery: { status: "in_progress" },
+      tenancyRepository, tripsRepository, includeOwnerName: true,
+    };
+    const { items } = await listTripsForOrg(request);
+    expect(profiles).toHaveBeenCalledExactlyOnceWith([EMPLOYEE_A1.id]);
+    expect(items).toEqual([{ ...trip(EMPLOYEE_A1.id), ownerName: "Fiona" }]);
+    await listTripsForOrg({ ...request, user: EMPLOYEE_A1 });
+    await listTripsForOrg({ ...request, includeOwnerName: false });
+    await listTripsForOrg({ ...request, rawQuery: {} });
+    expect(profiles).toHaveBeenCalledTimes(1);
+  });
+
   it("only requests assignment counts for the authorized effective trip owner", async () => {
     const { tenancyRepository, tripsRepository } = setupFixtures();
     const summary = { assignedStops: 33, activeRoutes: 1 };

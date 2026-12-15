@@ -19,7 +19,8 @@ import type {
   UserOrganizationSummary,
 } from "@/modules/tenancy/domain";
 import type { TenancyRepository } from "@/modules/tenancy/repository";
-import type { TripStatus, TripStop } from "@/modules/trips/domain";
+import { TRIP_STATUSES, type TripStatus, type TripStop } from "@/modules/trips/domain";
+import { buildUnverifiedDeviceLocation } from "@/modules/visits/domain";
 import type {
   ListTripsRepositoryFilter,
   PaginatedTripsResult,
@@ -752,6 +753,76 @@ describe("Phase 8: AI-Powered Field Intelligence", () => {
   });
 
   describe("Manager Daily Briefing Workflow (Service Level)", () => {
+    it("separates approved schedules, open check-ins, completed checkouts and pending decisions", async () => {
+      const tenancyRepository = new MockTenancyRepo();
+      tenancyRepository.memberships.push({
+        id: "admin", orgId, userId: managerUser.id, role: "admin",
+        status: "active", managerUserId: null, createdAt: "", updatedAt: "",
+      });
+      const reportingRepository = new MockReportingRepo();
+      const dataset = reportingRepository.dataset;
+      dataset.trips = TRIP_STATUSES.map((status) => ({
+        id: status, orgId, ownerUserId: repUser.id, title: status, purpose: "",
+        startDate: "2026-10-31", endDate: "2026-11-02", status,
+        submittedAt: null, decidedBy: null, decidedAt: null, decisionNote: null,
+        createdAt: "", updatedAt: "",
+      }));
+      dataset.tripStops = dataset.trips.map((trip) => ({
+        id: trip.id, orgId, tripId: trip.id, storeId: "shop", sequenceNumber: 1,
+        plannedAt: "2026-11-01T08:00:00Z",
+        status: trip.status === "completed" ? "visited" : "planned",
+        createdAt: "", updatedAt: "",
+      }));
+      const stop = dataset.tripStops.find((s) => s.id === "approved");
+      if (!stop) throw new Error("Missing approved stop fixture");
+      dataset.tripStops.push(
+        { ...stop, id: "tomorrow", sequenceNumber: 2, plannedAt: "2026-11-02T08:00:00Z" },
+        { ...stop, id: "skipped", sequenceNumber: 3, status: "skipped" }
+      );
+      const location = buildUnverifiedDeviceLocation({
+        lat: null, lng: null, accuracyMeters: null, status: "unavailable",
+      });
+      const visit = {
+        orgId, employeeUserId: repUser.id, checkInLocation: location,
+        checkOutLocation: location, notes: "", createdAt: "", updatedAt: "",
+      };
+      dataset.visits.push(
+        {
+          ...visit, id: "open", tripStopId: "in_progress", status: "in_progress",
+          checkedInAt: "2026-11-01T07:58:00Z", checkedOutAt: null,
+        },
+        {
+          ...visit, id: "closed", tripStopId: "completed", status: "reviewed",
+          checkedInAt: "2026-10-31T23:50:00Z", checkedOutAt: "2026-11-01T00:08:00Z",
+        }
+      );
+      const read = () => getManagerDailyBriefingForOrg({
+        user: managerUser, candidateOrgId: orgId, tenancyRepository, reportingRepository,
+        aiProvider: new HeuristicIntelligenceProvider(),
+        now: new Date("2026-11-01T09:00:00Z"),
+      });
+      const briefing = await read();
+      expect(briefing.metrics).toMatchObject({
+        tripsScheduledToday: 3, visitsScheduledToday: 3, pendingApprovalsCount: 1,
+        completedVisitsCount: 1, overdueVisitsCount: 1, missingEvidenceCount: 1,
+      });
+      expect(briefing.recommendedActions.map((a) => a.targetEntityId)).toEqual([
+        "approved", "submitted",
+      ]);
+      expect(briefing.workloadImbalances[0]).toMatchObject({
+        assignedTripsCount: 3, plannedStopsCount: 3,
+        completedVisitsCount: 1, outstandingAssignments: 2,
+      });
+      // A terminal status without a persisted checkout is not a completion.
+      const [open, closed] = dataset.visits;
+      if (!open || !closed) throw new Error("Missing visit fixtures");
+      closed.checkedOutAt = null;
+      expect((await read()).metrics.completedVisitsCount).toBe(0);
+      open.status = "submitted";
+      open.checkedOutAt = "2026-11-01T08:15:00Z";
+      expect((await read()).metrics.completedVisitsCount).toBe(1);
+    });
+
     it("enforces role restrictions: forbids field representatives from viewing manager briefing", async () => {
       const tenancyRepo = new MockTenancyRepo();
       tenancyRepo.memberships.push({

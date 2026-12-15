@@ -151,11 +151,16 @@ export type RecordGeofenceEventParams = Parameters<
   VisitsRepository["recordGeofenceEvent"]
 >[0];
 
-function mapVisitRow(row: DbVisitRow): Visit {
+type VisitListRow = DbVisitRow & {
+  stop?: { store: { name: string } | null } | null;
+};
+
+function mapVisitRow(row: VisitListRow): Visit {
   return {
     id: row.id,
     orgId: row.organization_id,
     tripStopId: row.trip_stop_id,
+    ...(row.stop?.store?.name ? { storeName: row.stop.store.name } : {}),
     employeeUserId: row.employee_user_id,
     checkedInAt: row.checked_in_at,
     checkedOutAt: row.checked_out_at,
@@ -263,9 +268,14 @@ export class SupabaseVisitsRepository implements VisitsRepository {
     query: ListVisitsQuery
   ): Promise<PaginatedVisitsResult> {
     const pageSize = query.limit;
+    // Left embeds preserve the visit and cursor if RLS hides its stop or store.
+    const columns =
+      query.include === "store"
+        ? `${VISIT_SELECT_COLUMNS},stop:trip_stops(store:stores(name))`
+        : VISIT_SELECT_COLUMNS;
     let builder = this.supabase
       .from("visits")
-      .select(VISIT_SELECT_COLUMNS)
+      .select(columns)
       .eq("organization_id", orgId)
       .order("created_at", { ascending: false })
       .order("id", { ascending: false })
@@ -287,7 +297,7 @@ export class SupabaseVisitsRepository implements VisitsRepository {
       );
     }
 
-    const { data, error } = await builder.returns<DbVisitRow[]>();
+    const { data, error } = await builder.returns<VisitListRow[]>();
     if (error) {
       throw new AppError("INTERNAL_ERROR", "Failed to list visits", 500);
     }

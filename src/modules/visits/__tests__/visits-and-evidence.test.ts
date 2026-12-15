@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { createClient } from "@supabase/supabase-js";
+import { describe, expect, it, vi } from "vitest";
 import { AppError, decodeCursor, encodeCursor } from "@/lib/http/envelope";
 import type {
   AuthenticatedUser,
@@ -32,11 +33,12 @@ import {
   type VisitEvidence,
   type VisitGeofenceEvent,
 } from "@/modules/visits/domain";
-import type {
-  PaginatedVisitsResult,
-  RecordGeofenceEventParams,
-  TripStopExecutionContext,
-  VisitsRepository,
+import {
+  type PaginatedVisitsResult,
+  type RecordGeofenceEventParams,
+  SupabaseVisitsRepository,
+  type TripStopExecutionContext,
+  type VisitsRepository,
 } from "@/modules/visits/repository";
 import type { ChecklistAnswerItemInput, ListVisitsQuery } from "@/modules/visits/schemas";
 import {
@@ -698,6 +700,94 @@ function setupVisitFixtures() {
 
   return { tenancyRepository, visitsRepository };
 }
+
+describe("Visit history store names", () => {
+  function setupHistory(rows: unknown[]) {
+    const { tenancyRepository } = setupVisitFixtures();
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json(rows));
+    const client = createClient("https://supabase.example", "synthetic-public-key", {
+      global: { fetch },
+    });
+    const visitsRepository = new SupabaseVisitsRepository(client);
+    const list = (user: AuthenticatedUser, rawQuery: unknown) =>
+      listVisitsForOrg({
+        user,
+        candidateOrgId: ORG_A_ID,
+        rawQuery,
+        tenancyRepository,
+        visitsRepository,
+      });
+    return { list, fetch, tenancyRepository };
+  }
+
+  const row = {
+    id: "70000000-0000-4000-8000-000000000001",
+    organization_id: ORG_A_ID,
+    employee_user_id: EMPLOYEE_A1.id,
+    trip_stop_id: STOP_APPROVED_1_ID,
+    created_at: "2026-10-22T09:00:00.000Z",
+    status: "reviewed",
+  };
+
+  it("loads only the store name in one employee-scoped, paginated request", async () => {
+    const { list, fetch } = setupHistory([
+      { ...row, stop: { store: { name: "Market Square" } } },
+      { ...row, id: "70000000-0000-4000-8000-000000000002" },
+    ]);
+    const page = await list(EMPLOYEE_A1, {
+      include: "store",
+      employeeUserId: EMPLOYEE_A2.id,
+      limit: "1",
+    });
+    expect(fetch).toHaveBeenCalledOnce();
+    const query = new URL(String(fetch.mock.calls[0]?.[0])).searchParams;
+    expect(query.get("organization_id")).toBe(`eq.${ORG_A_ID}`);
+    expect(query.get("employee_user_id")).toBe(`eq.${EMPLOYEE_A1.id}`);
+    expect(query.get("select")).toMatch(/,stop:trip_stops\(store:stores\(name\)\)$/);
+    expect(page.items).toHaveLength(1);
+    expect(page.items[0]).toMatchObject({ id: row.id, storeName: "Market Square" });
+    expect(page.items[0]).not.toHaveProperty("stop");
+    expect(page.pagination.nextCursor).toBe(
+      encodeCursor({ createdAt: row.created_at, id: row.id })
+    );
+  });
+
+  it("keeps the visit when its stop or store is hidden by RLS", async () => {
+    const { list } = setupHistory([
+      { ...row, stop: null },
+      { ...row, id: "70000000-0000-4000-8000-000000000002", stop: { store: null } },
+    ]);
+    const page = await list(EMPLOYEE_A1, { include: "store" });
+    expect(page.items).toHaveLength(2);
+    for (const visit of page.items) expect(visit).not.toHaveProperty("storeName");
+  });
+
+  it("leaves the default projection unchanged and rejects custom fields", async () => {
+    const { list, fetch } = setupHistory([row]);
+    const page = await list(EMPLOYEE_A1, {});
+    expect(page.items[0]).not.toHaveProperty("storeName");
+    const query = new URL(String(fetch.mock.calls[0]?.[0])).searchParams;
+    expect(query.get("select")).not.toContain("trip_stops");
+    await expect(list(EMPLOYEE_A1, { include: "stores(*)" })).rejects.toMatchObject({
+      name: "ZodError",
+    });
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it("denies other tenants and employees outside a manager's team before fetching", async () => {
+    const { list, fetch, tenancyRepository } = setupHistory([]);
+    const member = tenancyRepository.memberships.find((m) => m.userId === EMPLOYEE_A2.id);
+    if (!member) throw new Error("Missing employee fixture");
+    member.managerUserId = "10000000-0000-4000-8000-000000000006";
+    await expect(list(MANAGER_B, { include: "store" })).rejects.toMatchObject({
+      code: "FORBIDDEN_ORG_ACCESS",
+    });
+    await expect(
+      list(MANAGER_A, { include: "store", employeeUserId: member.userId })
+    ).rejects.toMatchObject({ code: "FORBIDDEN_INSUFFICIENT_ROLE" });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});
 
 describe("Visit Execution: location permission policies, duplicate check-in, state transitions, and authorization", () => {
   it("handles denied permission and a successful visit with captured coordinates", async () => {

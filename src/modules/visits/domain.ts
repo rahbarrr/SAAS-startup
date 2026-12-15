@@ -50,6 +50,7 @@ export interface Visit {
   id: string;
   orgId: string;
   tripStopId: string;
+  storeName?: string;
   employeeUserId: string;
   checkedInAt: string | null;
   checkedOutAt: string | null;

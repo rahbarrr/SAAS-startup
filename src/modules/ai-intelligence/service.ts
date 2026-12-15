@@ -429,22 +429,44 @@ export async function getManagerDailyBriefingForOrg(params: {
         : rawDataset.evidence,
   };
 
-  // 1. Trips scheduled for today
-  const tripsToday = dataset.trips.filter(
-    (t) => t.status !== "rejected" && t.startDate <= targetDate && t.endDate >= targetDate
+  // Approval requests remain separate from work authorized for execution.
+  const scheduledTrips = dataset.trips.filter(
+    (t) => t.status === "approved" || t.status === "in_progress" || t.status === "completed"
+  );
+  const scheduledTripById = new Map(scheduledTrips.map((t) => [t.id, t]));
+  const tripsToday = scheduledTrips.filter(
+    (t) => t.startDate <= targetDate && t.endDate >= targetDate
   );
 
-  // 2. Stops for today
+  // The briefing uses UTC dates. Stops without a time inherit the trip's date range.
+  const dayStart = Date.parse(`${targetDate}T00:00:00Z`);
+  const onBriefingDay = (value: string) => {
+    const time = Date.parse(value);
+    return time >= dayStart && time < dayStart + 86_400_000;
+  };
+  const scheduledStops = dataset.tripStops.filter(
+    (s) => s.status !== "skipped" && scheduledTripById.has(s.tripId)
+  );
   const tripsTodayIds = new Set(tripsToday.map((t) => t.id));
-  const stopsToday = dataset.tripStops.filter((s) => tripsTodayIds.has(s.tripId));
+  const stopsToday = scheduledStops.filter(
+    (s) => tripsTodayIds.has(s.tripId) && (!s.plannedAt || onBriefingDay(s.plannedAt))
+  );
+  const startedStops = new Set(dataset.visits.filter((v) => v.checkedInAt).map((v) => v.tripStopId));
+  const completedVisits = dataset.visits.filter(
+    (v) => (v.status === "submitted" || v.status === "reviewed") &&
+      v.checkedOutAt && Date.parse(v.checkedOutAt) <= now.getTime()
+  );
+  const checkedOutStops = new Set(completedVisits.map((v) => v.tripStopId));
 
   // 3. Overdue visits
   const nowIso = now.toISOString();
-  const overdueVisits = dataset.tripStops
-    .filter((s) => s.status === "planned" && s.plannedAt && s.plannedAt < nowIso)
+  const overdueVisits = scheduledStops
+    .filter((s) => s.status === "planned" && s.plannedAt &&
+      Date.parse(s.plannedAt) < now.getTime() && !startedStops.has(s.id) &&
+      scheduledTripById.get(s.tripId)?.status !== "completed")
     .map((s) => {
       const store = dataset.stores.find((st) => st.id === s.storeId);
-      const trip = dataset.trips.find((t) => t.id === s.tripId);
+      const trip = scheduledTripById.get(s.tripId);
       return {
         id: s.id,
         storeName: store?.name ?? `Store ${s.storeId.slice(0, 6)}`,
@@ -464,11 +486,9 @@ export async function getManagerDailyBriefingForOrg(params: {
     }));
 
   // 5. Missing evidence
-  const missingEvidenceVisits = dataset.visits
-    .filter((v) => {
-      const evCount = dataset.evidence.filter((e) => e.visitId === v.id).length;
-      return (v.status === "submitted" || v.status === "reviewed") && evCount === 0;
-    })
+  const evidenceVisitIds = new Set(dataset.evidence.map((e) => e.visitId));
+  const missingEvidenceVisits = completedVisits
+    .filter((v) => !evidenceVisitIds.has(v.id))
     .map((v) => {
       const stop = dataset.tripStops.find((s) => s.id === v.tripStopId);
       const store = dataset.stores.find((st) => st.id === stop?.storeId);
@@ -489,7 +509,7 @@ export async function getManagerDailyBriefingForOrg(params: {
     string,
     { assignedTrips: number; plannedStops: number; completedVisits: number }
   >();
-  for (const t of dataset.trips.filter((tr) => tr.status !== "rejected")) {
+  for (const t of tripsToday) {
     const existing = repsMap.get(t.ownerUserId) ?? {
       assignedTrips: 0,
       plannedStops: 0,
@@ -498,20 +518,14 @@ export async function getManagerDailyBriefingForOrg(params: {
     existing.assignedTrips += 1;
     repsMap.set(t.ownerUserId, existing);
   }
-  for (const s of dataset.tripStops) {
-    const t = dataset.trips.find((tr) => tr.id === s.tripId);
-    if (t) {
-      const existing = repsMap.get(t.ownerUserId) ?? {
-        assignedTrips: 0,
-        plannedStops: 0,
-        completedVisits: 0,
-      };
-      existing.plannedStops += 1;
-      if (s.status === "visited") {
-        existing.completedVisits += 1;
-      }
-      repsMap.set(t.ownerUserId, existing);
-    }
+  const stopsPerTrip = new Map<string, number>();
+  for (const s of stopsToday) {
+    stopsPerTrip.set(s.tripId, (stopsPerTrip.get(s.tripId) ?? 0) + 1);
+    const trip = scheduledTripById.get(s.tripId);
+    const workload = trip && repsMap.get(trip.ownerUserId);
+    if (!workload) continue;
+    workload.plannedStops += 1;
+    if (checkedOutStops.has(s.id)) workload.completedVisits += 1;
   }
 
   const repWorkloads: BriefingWorkloadImbalance[] = Array.from(repsMap.entries()).map(
@@ -539,8 +553,8 @@ export async function getManagerDailyBriefingForOrg(params: {
     }
   );
 
-  const completedVisitsToday = dataset.visits.filter(
-    (v) => v.checkedInAt && v.checkedInAt.slice(0, 10) === targetDate
+  const completedVisitsToday = completedVisits.filter(
+    (v) => v.checkedOutAt && onBriefingDay(v.checkedOutAt)
   ).length;
 
   const metrics: BriefingMetrics = {
@@ -565,7 +579,7 @@ export async function getManagerDailyBriefingForOrg(params: {
       title: t.title,
       ownerName: `Rep ${t.ownerUserId.slice(0, 6)}`,
       status: t.status,
-      stopsCount: dataset.tripStops.filter((s) => s.tripId === t.id).length,
+      stopsCount: stopsPerTrip.get(t.id) ?? 0,
     })),
     overdueVisits,
     pendingApprovals,

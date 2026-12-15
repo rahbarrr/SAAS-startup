@@ -79,6 +79,7 @@ export async function listTripsForOrg(params: {
   tenancyRepository: TenancyRepository;
   tripsRepository: TripsRepository;
   includeAssignmentSummary?: boolean;
+  includeOwnerName?: boolean;
 }): Promise<PaginatedTripsResult> {
   const context = await resolveTenantContext({
     user: params.user,
@@ -115,6 +116,7 @@ export async function listTripsForOrg(params: {
     }),
   });
 
+  let items = result.items;
   if (context.role === "manager") {
     const scopedItems = [];
     for (const trip of result.items) {
@@ -127,10 +129,22 @@ export async function listTripsForOrg(params: {
         scopedItems.push(trip);
       }
     }
-    return { ...result, items: scopedItems };
+    items = scopedItems;
   }
 
-  return result;
+  if (
+    params.includeOwnerName && parsedQuery.status === "in_progress" &&
+    context.role !== "field_employee" && items.length
+  ) {
+    const profiles = await params.tenancyRepository.getProfilesByUserIds?.(
+      [...new Set(items.map((trip) => trip.ownerUserId))]
+    );
+    items = items.map((trip) => {
+      const ownerName = profiles?.[trip.ownerUserId]?.fullName?.trim();
+      return ownerName ? { ...trip, ownerName } : trip;
+    });
+  }
+  return { ...result, items };
 }
 
 /**

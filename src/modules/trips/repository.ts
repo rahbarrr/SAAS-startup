@@ -52,7 +52,7 @@ export interface ListTripsRepositoryFilter extends ListTripsQuery {
 }
 
 export interface PaginatedTripsResult {
-  items: Trip[];
+  items: (Trip & { ownerName?: string })[];
   pagination: CursorPaginationMeta;
   assignmentSummary?: ApiMeta["assignmentSummary"];
 }

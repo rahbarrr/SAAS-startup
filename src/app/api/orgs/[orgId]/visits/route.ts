@@ -26,6 +26,7 @@ export async function GET(
     const rawQuery = {
       cursor: searchParams.get("cursor") ?? undefined,
       limit: searchParams.get("limit") ?? undefined,
+      include: searchParams.get("include") ?? undefined,
       status: searchParams.get("status") ?? undefined,
       tripStopId: searchParams.get("tripStopId") ?? undefined,
       employeeUserId: searchParams.get("employeeUserId") ?? undefined,
