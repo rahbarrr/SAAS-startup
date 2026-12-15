@@ -349,11 +349,7 @@ export function ActiveTripScreen({
     if (syncRevision || tripRefreshAttempt) void refreshTrip();
     const removeNetworkListener = usingCachedTrip
       ? NetInfo.addEventListener((state) => {
-          if (
-            state.isConnected &&
-            state.isInternetReachable !== false &&
-            AppState.currentState === "active"
-          )
+          if (state.isConnected && AppState.currentState === "active")
             void refreshTrip();
         })
       : undefined;

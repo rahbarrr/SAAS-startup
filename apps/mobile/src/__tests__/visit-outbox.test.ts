@@ -18,14 +18,46 @@ vi.mock("../services/visitDrafts", () => ({
   clearVisitNoteDraft,
   clearCompletedVisitSnapshots: vi.fn(),
 }));
+const connection = vi.hoisted(() => vi.fn().mockResolvedValue({ isConnected: true }));
 vi.mock("@react-native-community/netinfo", () => ({
-  default: { fetch: async () => ({ isConnected: true }) },
+  default: { fetch: connection },
 }));
 vi.mock("expo/fetch", () => ({ fetch: vi.fn() }));
 vi.mock("../services/pendingEvidence", () => ({}));
 vi.mock("expo-secure-store", () => ({}));
 
 describe("visit outbox", () => {
+  it("waits for a network, then accepts a private server acknowledgement without public internet", async () => {
+    const client = new FieldTrackMobileApiClient({
+      baseUrl: "https://fieldtrack.example", orgId: "org", authToken: "test",
+    });
+    const row = {
+      id: "out", trip_id: "trip", attempts: 0, next_attempt: 0, failure: null,
+      payload: JSON.stringify({
+        kind: "check-out", params: { visitId: "visit", idempotencyKey: "checkout:visit" },
+      }),
+    };
+    connection.mockResolvedValueOnce({ isConnected: false, isInternetReachable: false })
+      .mockResolvedValueOnce({ isConnected: true, isInternetReachable: false })
+      .mockResolvedValueOnce({ isConnected: true, isInternetReachable: false });
+    db.getAllAsync.mockResolvedValueOnce([row]).mockResolvedValueOnce([row]);
+    const send = vi.spyOn(client, "manualCheckOut")
+      .mockRejectedValueOnce(new MobileConnectionError())
+      .mockResolvedValueOnce(undefined);
+    await syncVisitOperations("limited", client);
+    expect(send).not.toHaveBeenCalled();
+    await syncVisitOperations("limited", client);
+    expect(db.runAsync).toHaveBeenLastCalledWith(
+      expect.stringContaining("UPDATE visit_outbox"), 1, expect.any(Number), null, "limited", "out"
+    );
+    await syncVisitOperations("limited", client);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(db.runAsync).toHaveBeenLastCalledWith(
+      expect.stringContaining("DELETE FROM visit_outbox"), "limited", "out"
+    );
+    clearVisitNoteDraft.mockClear();
+  });
+
   it("alerts once on a terminal failure and keeps the blocked row if alerts fail", async () => {
     const client = new FieldTrackMobileApiClient({
       baseUrl: "https://fieldtrack.example", orgId: "org", authToken: "test",

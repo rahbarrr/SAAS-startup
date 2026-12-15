@@ -222,8 +222,9 @@ async function resolveVisitId(scope: string, id: string) {
 async function drainVisitOperations(scope: string, client: FieldTrackMobileApiClient) {
   if (paused.has(scope)) return;
   const connection = await NetInfo.fetch();
-  if (connection.isConnected === false || connection.isInternetReachable === false)
-    return;
+  // Android can reach a private FieldTrack server even when its public
+  // internet probe fails. The server acknowledgement determines success.
+  if (connection.isConnected === false) return;
   const db = await getDatabase();
   const connectionFailure = new MobileConnectionError().message;
   for (const row of await listVisitOperations(scope)) {

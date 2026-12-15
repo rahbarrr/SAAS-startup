@@ -1179,9 +1179,10 @@ export function WorkspaceOverview({
 function SyncMetrics({ count, compact }: { count?: number; compact: boolean }) {
   const { styles } = useStyles();
   const { isConnected, isInternetReachable } = useNetInfo();
-  const connection = isConnected === false || isInternetReachable === false
+  const connection = isConnected === false
     ? "Offline"
-    : isInternetReachable === true ? "Online" : "Checking…";
+    : isInternetReachable === true ? "Online"
+    : isConnected && isInternetReachable === false ? "Limited" : "Checking…";
   return (
     <View style={[styles.metrics, compact && styles.metricsList]}>
       <View
