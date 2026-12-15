@@ -149,3 +149,17 @@ A disposable four-store itinerary retained the chosen order, arrival times and s
 ## December 4 Android field operations pass
 
 The dedicated `codex/android-field-operations-ux` branch adds the navy design tokens, native role navigation, Today route actions and queue visibility, an approval inbox, interactive reports and store search. The [Android implementation report](../MOBILE_UI_UX_IMPLEMENTATION_REPORT.md) records the modified files, emulator screenshots, executed checks, and remaining staging and physical-device verification.
+
+## December 15 Android operations and GPS checkpoint
+
+The QA APK was built from `a7f9b08` with SHA-256 `782441e153ae0d296e1fda4d8efc64d8f52b37933d06d15db2510facbaab2ff8`. The release uses the ARM64 ABI, local signing and the Android loopback API. No production data or provider credentials are required.
+
+- [x] `b3e1dc1` allows private networks to retry queued writes. Only the server acknowledgement clears an item.
+- [x] `6736a3e` scopes store and employee names in visits and trips. The briefing counts checkouts. The local account tests verified that accepting a suggestion left the trip unapproved.
+- [x] `fbccaf6` updates location consent, trip tracking, fix validation and session cleanup. The isolated API denied post-session writes and limited sample reads to the employee.
+- [x] `a7f9b08` adds workspace invitation entry, territory reports, the admin briefing, trip progress and visit timelines. The screenshots include `admin-trip-milestones.png`, `admin-briefing-offline.png` and `manager-dashboard-dark-large.png`.
+- [x] Web and mobile `npm test` passed 699 and 147 tests respectively. Both `npm run typecheck` checks and both `npm audit --json` checks passed. Web lint, migration lint, the web build and Android `:app:assembleRelease` succeeded.
+- [x] The local `FieldTrack-Android-Final-QA.zip` contains 194 verified native captures and 26 reference images. The release and screenshot manifests, all file hashes and the embedded gallery passed verification. Offline checklist replay, GPS consent, camera and PDF recovery passed against loopback Supabase. The initial camera pending-message timeout and successful fresh-visit retest are both documented.
+- [x] Matched host-GPU emulator tab navigation measured 12.03% baseline and 9.27% candidate median jank. The candidate median frame time was 17 ms and p95 was 19 ms. First-page scrolling showed 0% median jank. Perfetto recorded delayed buffer acquisition and one 17 ms Fabric mount. Navigation remains above the 5% limit.
+- [ ] Despite two registered regions and an injected crossing, Android displayed no arrival alert within 300 seconds. Confirm provider and task delivery on a physical phone. Review the missing map tiles and the scrolled drawer at 200% text.
+- [ ] Confirm real location, background delivery, Expo/FCM, physical-device performance and final visual acceptance separately.
