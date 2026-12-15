@@ -5,6 +5,9 @@ import {
   MobileRequestError,
 } from "../services/api";
 import { syncVisitOperations, visitRetryDelay } from "../services/visitOutbox";
+import { notifyBlockedSync } from "../services/workspacePush";
+
+vi.mock("../services/workspacePush", () => ({ notifyBlockedSync: vi.fn() }));
 
 const { db, clearVisitNoteDraft } = vi.hoisted(() => ({
   clearVisitNoteDraft: vi.fn(),
@@ -23,6 +26,30 @@ vi.mock("../services/pendingEvidence", () => ({}));
 vi.mock("expo-secure-store", () => ({}));
 
 describe("visit outbox", () => {
+  it("alerts once on a terminal failure and keeps the blocked row if alerts fail", async () => {
+    const client = new FieldTrackMobileApiClient({
+      baseUrl: "https://fieldtrack.example", orgId: "org", authToken: "test",
+    });
+    const row = {
+      id: "milestone", trip_id: "trip", attempts: 0, next_attempt: 0, failure: null,
+      payload: JSON.stringify({ kind: "journey-milestone", milestone: "departure" }),
+    };
+    db.getAllAsync.mockResolvedValueOnce([row]).mockResolvedValueOnce([row])
+      .mockResolvedValueOnce([{ ...row, failure: "Rejected" }]);
+    vi.spyOn(client, "recordJourneyMilestone")
+      .mockRejectedValueOnce(new MobileConnectionError())
+      .mockRejectedValueOnce(new MobileRequestError("Rejected", 400));
+    vi.mocked(notifyBlockedSync).mockRejectedValueOnce(new Error("Permission changed"));
+    await syncVisitOperations("blocked", client);
+    expect(notifyBlockedSync).not.toHaveBeenCalled();
+    await syncVisitOperations("blocked", client);
+    await syncVisitOperations("blocked", client);
+    expect(notifyBlockedSync).toHaveBeenCalledTimes(1);
+    expect(db.runAsync).toHaveBeenLastCalledWith(
+      expect.stringContaining("UPDATE visit_outbox"), 1, 0, "Rejected", "blocked", row.id
+    );
+  });
+
   it("retries transient errors with capped attempts and leaves validation errors for review", () => {
     expect(visitRetryDelay(new TypeError("offline"), 1)).toBe(2_000);
     expect(visitRetryDelay(new MobileRequestError("rate limited", 429), 4)).toBe(16_000);

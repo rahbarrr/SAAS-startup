@@ -346,6 +346,11 @@ async function drainVisitOperations(scope: string, client: FieldTrackMobileApiCl
         row.id
       );
       notify();
+      if (delay === null && !paused.has(scope)) {
+        await import("./workspacePush")
+          .then(({ notifyBlockedSync }) => notifyBlockedSync(scope, client.getBaseUrl()))
+          .catch(() => {});
+      }
       return;
     }
     await db.runAsync(

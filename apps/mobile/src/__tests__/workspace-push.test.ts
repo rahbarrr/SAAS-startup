@@ -5,6 +5,7 @@ import type { MobileAuthSession } from "../types";
 const mocks = vi.hoisted(() => ({
   emit: undefined as ((token: DevicePushToken) => void) | undefined,
   permissions: vi.fn(),
+  schedule: vi.fn(),
   remove: vi.fn(),
   expoToken: vi.fn(),
   read: vi.fn(),
@@ -18,6 +19,7 @@ vi.mock("expo-notifications", () => ({
     return { remove: mocks.remove };
   },
   getPermissionsAsync: mocks.permissions,
+  scheduleNotificationAsync: mocks.schedule,
   getExpoPushTokenAsync: mocks.expoToken,
 }));
 vi.mock("expo-secure-store", () => ({
@@ -30,7 +32,7 @@ vi.mock("../services/api", () => ({
   FieldTrackMobileApiClient: class { updatePushDevice = mocks.update; },
 }));
 
-import { setWorkspacePush, watchWorkspacePushToken } from "../services/workspacePush";
+import { notifyBlockedSync, setWorkspacePush, watchWorkspacePushToken } from "../services/workspacePush";
 
 const session: MobileAuthSession = {
   baseUrl: "https://fieldtrack.example",
@@ -62,6 +64,34 @@ afterEach(() => {
   dispose?.();
   dispose = undefined;
   vi.unstubAllEnvs();
+});
+
+describe("blocked sync alerts", () => {
+  const scope = JSON.stringify([session.baseUrl, original.orgId, original.userId]);
+
+  it("posts a generic workspace notification without request or visit details", async () => {
+    await notifyBlockedSync(scope, session.baseUrl);
+    expect(mocks.schedule).toHaveBeenCalledWith({
+      identifier: "fieldtrack-sync-attention",
+      content: {
+        title: "FieldTrack",
+        body: "A saved action needs attention. Open Sync to review it.",
+        data: { kind: "fieldtrack-sync", scope },
+      },
+      trigger: { channelId: "workspace" },
+    });
+  });
+
+  it("respects the server, workspace, account, permission and opt-in", async () => {
+    await notifyBlockedSync(scope, "https://other.example");
+    await notifyBlockedSync(scope.replace("employee-a", "employee-b"), session.baseUrl);
+    await notifyBlockedSync(scope.replace("workspace-a", "workspace-b"), session.baseUrl);
+    mocks.permissions.mockResolvedValueOnce({ granted: false });
+    await notifyBlockedSync(scope, session.baseUrl);
+    stored = null;
+    await notifyBlockedSync(scope, session.baseUrl);
+    expect(mocks.schedule).not.toHaveBeenCalled();
+  });
 });
 
 describe("workspace notification token rotation", () => {

@@ -57,10 +57,13 @@ async function registerToken(
   await pushClient(session, orgId).updatePushDevice(token, true);
 }
 
-export function supportsWorkspacePush(session: MobileAuthSession) {
+function pushEnabledForServer(baseUrl: string) {
   return process.env.EXPO_PUBLIC_WORKSPACE_PUSH_ENABLED === "true" &&
-    session.baseUrl.replace(/\/+$/, "") === process.env.EXPO_PUBLIC_API_BASE_URL?.replace(/\/+$/, "") &&
-    !!session.activeOrgId;
+    baseUrl.replace(/\/+$/, "") === process.env.EXPO_PUBLIC_API_BASE_URL?.replace(/\/+$/, "");
+}
+
+export function supportsWorkspacePush(session: MobileAuthSession) {
+  return pushEnabledForServer(session.baseUrl) && !!session.activeOrgId;
 }
 
 export function setWorkspacePush(session: MobileAuthSession, enabled: boolean) {
@@ -83,6 +86,22 @@ export function setWorkspacePush(session: MobileAuthSession, enabled: boolean) {
       throw new Error("Allow notifications in device settings to receive workspace updates.");
     }
     await registerToken(session, orgId, registration);
+  });
+}
+
+export async function notifyBlockedSync(scope: string, baseUrl: string) {
+  if (!pushEnabledForServer(baseUrl)) return;
+  const registration = await readRegistration();
+  if (!registration || JSON.stringify([baseUrl, registration.orgId, registration.userId]) !== scope) return;
+  if (!(await Notifications.getPermissionsAsync()).granted) return;
+  await Notifications.scheduleNotificationAsync({
+    identifier: "fieldtrack-sync-attention",
+    content: {
+      title: "FieldTrack",
+      body: "A saved action needs attention. Open Sync to review it.",
+      data: { kind: "fieldtrack-sync", scope },
+    },
+    trigger: Platform.OS === "android" ? { channelId: "workspace" } : null,
   });
 }
 

@@ -211,6 +211,16 @@ function WorkspaceApp({
   useEffect(() => {
     if (isRestoringSession || !notificationResponse) return;
     const data = notificationResponse.notification.request.content.data;
+    if (data?.kind === "fieldtrack-sync") {
+      clearLastNotificationResponse();
+      if (
+        notificationResponse.actionIdentifier === DEFAULT_ACTION_IDENTIFIER &&
+        orgId && userId && data.scope === workspaceScope
+      ) {
+        setPendingWorkspaceLink("Sync");
+      }
+      return;
+    }
     if (data?.kind === "fieldtrack-workspace") {
       clearLastNotificationResponse();
       if (
