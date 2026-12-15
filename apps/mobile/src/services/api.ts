@@ -601,7 +601,9 @@ export class FieldTrackMobileApiClient {
       purpose: string;
       startDate: string;
       endDate: string;
-      stops: Array<{ storeId: string; sequenceNumber: number }>;
+      stops: Array<{ storeId: string; sequenceNumber: number; plannedAt?: string | null; serviceMinutes?: number | null }>;
+      travelMode?: import("./tripForm").TravelMode | null;
+      origin?: MobileTrip["origin"];
       startLocation?: string;
       destinationCity?: string;
     },

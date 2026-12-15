@@ -1,5 +1,6 @@
 import { openDatabaseAsync } from "expo-sqlite";
 import type { MobileTrip } from "../types";
+import type { RouteFields, Schedule } from "./tripForm";
 import type { MobileChecklistItem, MobileVisitDetail, MobileVisitSummary } from "./api";
 
 let database: ReturnType<typeof openDatabaseAsync> | undefined;
@@ -263,6 +264,8 @@ export async function loadTripSnapshot(scope: string, tripId: string) {
 }
 
 export interface TripFormDraft {
+  route?: RouteFields;
+  schedule?: Schedule;
   fields: { title: string; purpose: string; startDate: string; endDate: string };
   stops: string[];
 }
