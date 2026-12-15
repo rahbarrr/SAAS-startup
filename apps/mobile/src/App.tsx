@@ -1,5 +1,5 @@
 import { WorkspaceHeader } from "./components/WorkspaceHeader";
-import { VisitAction } from "./components/VisitAction";
+import { ActionRow } from "./components/ActionRow";
 import { useNavigationContainerRef } from "@react-navigation/native";
 import type { DirectoryRoutes } from "./screens/WorkspaceDirectory";
 import { setWorkspacePush, watchWorkspacePushToken } from "./services/workspacePush";
@@ -33,7 +33,7 @@ import {
   initialWindowMetrics,
 } from "react-native-safe-area-context";
 import "./services/geofencing";
-import { WorkspaceDrawer } from "./components/WorkspaceDrawer";
+import { roleLabels, WorkspaceDrawer } from "./components/WorkspaceDrawer";
 import { canOpenWorkspaceTab, workspaceLink } from "./services/workspaceNavigation";
 import { NativeIcon } from "./components/NativeIcon";
 import { WorkspaceDirectory } from "./screens/WorkspaceDirectory";
@@ -691,9 +691,12 @@ function WorkspaceApp({
             <SafeAreaView style={styles.safeArea}>
               <ScrollView contentContainerStyle={styles.workspaceList}>
                 <WorkspaceHeader title="Select workspace" onBack={switchingWorkspace ? undefined : () => setWorkspaceOpen(false)} backLabel="Back to workspace" />
-                {session.organizations.filter(({ status, organization }) => status === "active" && organization.status !== "suspended").map(({ organization }) => (
-                  <VisitAction key={organization.id}
-                    title={organization.name + (organization.id === orgId ? " · Current" : "")}
+                {session.organizations.filter(({ status, organization }) => status === "active" && organization.status !== "suspended").map(({ organization, role }) => (
+                  <ActionRow key={organization.id}
+                    icon="workspace"
+                    title={organization.name}
+                    detail={roleLabels[role] + (organization.id === orgId ? " · Current" : "")}
+                    selected={organization.id === orgId}
                     disabled={switchingWorkspace}
                     onPress={() => {
                       setSwitchingWorkspace(true);

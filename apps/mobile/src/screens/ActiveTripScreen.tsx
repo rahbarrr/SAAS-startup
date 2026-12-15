@@ -1,6 +1,8 @@
 import { formatTimestamp } from "../services/formatting";
 import { WorkspaceHeader } from "../components/WorkspaceHeader";
 import { NativeIcon } from "../components/NativeIcon";
+import { ActionRow } from "../components/ActionRow";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { hasStoreCoordinates, openStoreDirections } from "../services/directions";
 import { TripMap } from "../components/TripMap";
 import * as Location from "expo-location";
@@ -1149,25 +1151,29 @@ export function ActiveTripScreen({
 
       {routeOpen && (
         <Modal onRequestClose={() => setRouteOpen(false)} animationType="none">
-          <ScrollView contentContainerStyle={styles.stopsList} style={{ backgroundColor: theme.colors.canvasBg }}>
-            <WorkspaceHeader
-              title="Route overview"
-              context={trip.title + " · " + trip.stops.length + " stops"}
-              onBack={() => setRouteOpen(false)}
-              backLabel="Back to itinerary"
-            />
-            <TripMap stops={trip.stops} origin={trip.origin} />
-            {trip.stops.map((stop) => (
-              <VisitAction
-                key={stop.id}
-                title={stop.sequenceNumber + ". " + stop.storeName}
-                disabled={!hasStoreCoordinates(stop)}
-                onPress={() => {
-                  if (hasStoreCoordinates(stop)) void openStoreDirections(stop).catch(() => Alert.alert("Could not open directions"));
-                }}
+          <SafeAreaView style={styles.routePage}>
+            <ScrollView contentContainerStyle={styles.routeContent}>
+              <WorkspaceHeader
+                title="Route overview"
+                context={trip.title + " · " + trip.stops.length + " stops"}
+                onBack={() => setRouteOpen(false)}
+                backLabel="Back to itinerary"
               />
-            ))}
-          </ScrollView>
+              <TripMap stops={trip.stops} origin={trip.origin} />
+              {trip.stops.map((stop) => (
+                <ActionRow
+                  key={stop.id}
+                  icon="store"
+                  title={stop.sequenceNumber + ". " + stop.storeName}
+                  detail={[stop.addressLine1, stop.city].filter(Boolean).join(", ")}
+                  disabled={!hasStoreCoordinates(stop)}
+                  onPress={() => {
+                    if (hasStoreCoordinates(stop)) void openStoreDirections(stop).catch(() => Alert.alert("Could not open directions"));
+                  }}
+                />
+              ))}
+            </ScrollView>
+          </SafeAreaView>
         </Modal>
       )}
 
@@ -1373,6 +1379,8 @@ const useStyles = createThemedStyles((theme) =>
       backgroundColor: theme.colors.primary,
       borderRadius: theme.radii.input,
     },
+    routePage: { flex: 1, backgroundColor: theme.colors.canvasBg },
+    routeContent: { width: "100%", maxWidth: 720, alignSelf: "center", padding: 16 },
     stopsList: {
       paddingVertical: 8,
     },

@@ -6,6 +6,7 @@ import {
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { formatTripDates, formatTripStatus } from "../services/formatting";
 import { WorkspaceHeader } from "../components/WorkspaceHeader";
+import { NativeIcon } from "../components/NativeIcon";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   BackHandler,
@@ -346,38 +347,40 @@ export function TripSelectorScreen({
 
                       {/* Organization Selector */}
                       {session.organizations.length > 0 ? (
-                        <View style={styles.orgRow}>
-                          <Text style={styles.orgLabel}>Workspace:</Text>
-                          <View style={styles.orgPills}>
-                            {session.organizations.map((membership) => {
-                              const isSelected =
-                                membership.organization.id === activeOrgId;
-                              return (
-                                <TouchableOpacity
-                                  accessibilityRole="button"
-                                  accessibilityState={{ selected: isSelected }}
-                                  key={membership.organization.id}
-                                  style={[
-                                    styles.orgPill,
-                                    isSelected ? styles.orgPillSelected : null,
-                                  ]}
-                                  onPress={() =>
-                                    onSelectOrganization(membership.organization.id)
-                                  }
-                                >
-                                  <Text
+                        (session.organizations.length > 1 || !activeOrgId) && (
+                          <View style={styles.orgRow}>
+                            <Text style={styles.orgLabel}>Workspace:</Text>
+                            <View style={styles.orgPills}>
+                              {session.organizations.map((membership) => {
+                                const isSelected =
+                                  membership.organization.id === activeOrgId;
+                                return (
+                                  <TouchableOpacity
+                                    accessibilityRole="button"
+                                    accessibilityState={{ selected: isSelected }}
+                                    key={membership.organization.id}
                                     style={[
-                                      styles.orgPillText,
-                                      isSelected ? styles.orgPillTextSelected : null,
+                                      styles.orgPill,
+                                      isSelected ? styles.orgPillSelected : null,
                                     ]}
+                                    onPress={() =>
+                                      onSelectOrganization(membership.organization.id)
+                                    }
                                   >
-                                    {membership.organization.name}
-                                  </Text>
-                                </TouchableOpacity>
-                              );
-                            })}
+                                    <Text
+                                      style={[
+                                        styles.orgPillText,
+                                        isSelected ? styles.orgPillTextSelected : null,
+                                      ]}
+                                    >
+                                      {membership.organization.name}
+                                    </Text>
+                                  </TouchableOpacity>
+                                );
+                              })}
+                            </View>
                           </View>
-                        </View>
+                        )
                       ) : (
                         <View style={styles.warningBox}>
                           <Text style={styles.warningText}>
@@ -594,13 +597,14 @@ export function TripSelectorScreen({
                         disabled={loadingTripId !== null}
                       >
                         <View style={styles.tripCardHeader}>
+                          <NativeIcon name={reviewing ? "approvals" : "trips"} color={theme.colors.link} size={19} />
                           <Text style={styles.tripTitle}>{item.title}</Text>
                           <Text
                             style={[
                               styles.statusBadge,
-                              item.status === "in_progress"
-                                ? styles.statusInProgress
-                                : styles.statusApproved,
+                              item.status === "approved" || item.status === "completed"
+                                ? styles.statusApproved
+                                : styles.statusInProgress,
                             ]}
                           >
                             {formatTripStatus(item.status)}
@@ -608,7 +612,7 @@ export function TripSelectorScreen({
                         </View>
 
                         <Text style={styles.tripDates}>
-                          Schedule: {formatTripDates(item.startDate, item.endDate)}
+                          {isOpening ? "Opening trip…" : formatTripDates(item.startDate, item.endDate)}
                         </Text>
                         {item.purpose ? (
                           <Text style={styles.tripPurpose} numberOfLines={2}>
@@ -895,19 +899,22 @@ const useStyles = createThemedStyles((theme) =>
     },
     tripCardHeader: {
       flexDirection: "row",
+      flexWrap: "wrap",
+      gap: 8,
       justifyContent: "space-between",
       alignItems: "flex-start",
       marginBottom: 4,
     },
     tripTitle: {
-      flex: 1,
+      flexGrow: 1,
+      flexBasis: 120,
       fontSize: 15,
       fontWeight: "600",
       color: theme.colors.textPrimary,
       marginRight: 8,
     },
     statusBadge: {
-      fontSize: 10,
+      fontSize: theme.type.supporting,
       fontWeight: "600",
       paddingHorizontal: 10,
       paddingVertical: 4,
@@ -929,8 +936,6 @@ const useStyles = createThemedStyles((theme) =>
     tripPurpose: {
       fontSize: 14,
       color: theme.colors.textSecondary,
-      marginBottom: 12,
-      lineHeight: 17,
     },
     selectTripBtn: {
       backgroundColor: theme.colors.primary,

@@ -15,7 +15,9 @@ import { OperationsReport } from "../components/OperationsReport";
 import { VisitAction } from "../components/VisitAction";
 import { openStoreDirections, hasStoreCoordinates } from "../services/directions";
 import { WorkspaceHeader } from "../components/WorkspaceHeader";
-import { NativeIcon, type NativeIconName } from "../components/NativeIcon";
+import { NativeIcon } from "../components/NativeIcon";
+import { ActionRow as SettingsRow } from "../components/ActionRow";
+import { useNetInfo } from "@react-native-community/netinfo";
 import { setWorkspacePush, supportsWorkspacePush } from "../services/workspacePush";
 import { arrivalsEnabled, setArrivalsEnabled } from "../services/arrivalNotifications";
 import { useDeviceLock } from "../components/DeviceLock";
@@ -565,6 +567,7 @@ export function WorkspaceOverview({
     return (
       <ScrollView contentContainerStyle={styles.content}>
         {heading}
+        <SyncMetrics count={queued?.count} compact={compactNumbers} />
         <Text accessibilityLiveRegion="polite" style={styles.tripTitle}>
           {queued === null
             ? "Queue status unavailable"
@@ -574,11 +577,7 @@ export function WorkspaceOverview({
                 ? "Waiting to upload"
                 : "All visit actions synced"}
         </Text>
-        <Text style={styles.text}>
-          {queued
-            ? queued.count + " pending actions on this device."
-            : "Open this screen again to reload the local queue."}
-        </Text>
+        {!queued && <Text style={styles.text}>Open this screen again to reload the local queue.</Text>}
         {!!queued?.count && (
           <Action
             text={syncBusy ? "Checking queue…" : "Sync pending actions"}
@@ -595,6 +594,7 @@ export function WorkspaceOverview({
       </ScrollView>
     );
   if (tab === "Activity") {
+    const activeCount = visits.filter((visit) => visit.status === "in_progress").length;
     return (
       <FlatList
         style={styles.page}
@@ -610,6 +610,21 @@ export function WorkspaceOverview({
           <>
             {heading}
             {queueNotice}
+            {visits.length > 0 && (
+              <View style={styles.section}>
+                {visitCursor && <Text style={styles.dashboardSupporting}>Loaded visits</Text>}
+                <View style={[styles.metrics, compactNumbers && styles.metricsList]}>
+                  <View style={[styles.kpi, compactNumbers && styles.metricRow]}>
+                    <Text style={styles.metricValue}>{visits.length - activeCount}</Text>
+                    <Text style={styles.text}>Completed</Text>
+                  </View>
+                  <View style={[styles.kpi, compactNumbers && styles.metricRow]}>
+                    <Text style={styles.metricValue}>{activeCount}</Text>
+                    <Text style={styles.text}>In progress</Text>
+                  </View>
+                </View>
+              </View>
+            )}
             {cachedHistory && (
               <Text accessibilityLiveRegion="polite" style={styles.text}>
                 Showing saved visit history
@@ -657,8 +672,13 @@ export function WorkspaceOverview({
           ) : undefined
         }
         renderItem={({ item }) => (
-          <View style={styles.card}>
-            <Text style={styles.title}>{visitStatusLabel(item.status)}</Text>
+          <View style={styles.notificationRow}>
+            <View style={styles.tripSummary}>
+              <View style={styles.stopMarker}>
+                <NativeIcon name="history" size={18} color={theme.colors.link} />
+              </View>
+              <Text style={styles.storeName}>{visitStatusLabel(item.status)}</Text>
+            </View>
             <Text style={styles.text}>Check-in {formatTimestamp(item.checkedInAt)}</Text>
             <Text style={styles.text}>
               Check-out {formatTimestamp(item.checkedOutAt)}
@@ -666,6 +686,7 @@ export function WorkspaceOverview({
             {item.notes ? <Text style={styles.text}>{item.notes}</Text> : null}
             <Action
               text={evidenceVisitId === item.id ? "Hide evidence" : "View evidence"}
+              light
               onPress={() =>
                 setEvidenceVisitId((current) => (current === item.id ? null : item.id))
               }
@@ -1155,6 +1176,32 @@ export function WorkspaceOverview({
   );
 }
 
+function SyncMetrics({ count, compact }: { count?: number; compact: boolean }) {
+  const { styles } = useStyles();
+  const { isConnected, isInternetReachable } = useNetInfo();
+  const connection = isConnected === false || isInternetReachable === false
+    ? "Offline"
+    : isInternetReachable === true ? "Online" : "Checking…";
+  return (
+    <View style={[styles.metrics, compact && styles.metricsList]}>
+      <View
+        accessible
+        accessibilityLabel={count === undefined
+          ? "Pending action count unavailable"
+          : count + (count === 1 ? " pending action" : " pending actions") + " on this device."}
+        style={[styles.kpi, compact && styles.metricRow]}
+      >
+        <Text style={styles.metricValue}>{count ?? "—"}</Text>
+        <Text style={styles.text}>Pending actions</Text>
+      </View>
+      <View style={[styles.kpi, compact && styles.metricRow]}>
+        <Text style={styles.metricValue}>{connection}</Text>
+        <Text style={styles.text}>Connection</Text>
+      </View>
+    </View>
+  );
+}
+
 function visitStatusLabel(status: MobileVisitSummary["status"]) {
   if (status === "reviewed") return "Reviewed visit";
   if (status === "submitted") return "Completed visit";
@@ -1256,45 +1303,6 @@ function VisitHistoryEvidence({
   );
 }
 
-function SettingsRow({
-  icon,
-  title,
-  detail,
-  label,
-  disabled,
-  onPress,
-}: {
-  icon: NativeIconName;
-  title: string;
-  detail?: string;
-  label?: string;
-  disabled?: boolean;
-  onPress: () => void;
-}) {
-  const { styles, theme } = useStyles();
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label ?? title}
-      accessibilityHint={detail}
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      android_ripple={{ color: theme.colors.primarySoft }}
-      style={[styles.dispatchRow, disabled && styles.settingsRowDisabled]}
-    >
-      <View style={styles.stopMarker}>
-        <NativeIcon name={icon} size={18} color={theme.colors.link} />
-      </View>
-      <View style={styles.stopDescription}>
-        <Text style={styles.storeName}>{title}</Text>
-        {detail && <Text style={styles.dashboardSupporting}>{detail}</Text>}
-      </View>
-      <NativeIcon name="next" size={18} color={theme.colors.link} />
-    </Pressable>
-  );
-}
-
 function Action({
   text,
   onPress,
@@ -1333,7 +1341,6 @@ const useStyles = createThemedStyles((theme) =>
     dashboardHeader: { paddingVertical: 0 },
     dashboardContext: { color: theme.colors.link, fontWeight: "700", fontSize: 11 },
     dashboardTitle: { color: theme.colors.textPrimary, fontWeight: "700", fontSize: theme.type.screen },
-    settingsRowDisabled: { opacity: 0.65 },
     dashboardSupporting: { color: theme.colors.textSecondary, fontSize: theme.type.supporting },
     section: { gap: 8 },
     historyPlaceholderTitle: {

@@ -1,4 +1,5 @@
 import { NativeIcon } from "../components/NativeIcon";
+import { ActionRow } from "../components/ActionRow";
 import { WorkspaceHeader } from "../components/WorkspaceHeader";
 import { formatTripDates } from "../services/formatting";
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -259,8 +260,11 @@ export function TripRequestScreen({
         }
         keyExtractor={(store) => store.id}
         renderItem={({ item: store }) => (
-          <VisitAction
-            title={`Add ${store.name}${store.city ? ` · ${store.city}` : ""}`}
+          <ActionRow
+            icon="store"
+            title={store.name}
+            detail={store.city || "Tap to add"}
+            label={`Add ${store.name}${store.city ? ` · ${store.city}` : ""}`}
             disabled={busy || stops.length >= 50}
             onPress={() => {
               setSelectedStoreNames((current) => ({
@@ -518,7 +522,8 @@ export function TripRequestScreen({
                       )}
                     </View>
                   ))}
-                  <VisitAction
+                  <ActionRow
+                    icon="store"
                     title={stops.length ? "Select stops · " + stops.length + " selected" : "Select stops"}
                     onPress={() => setPickingStops(true)}
                     disabled={busy}
@@ -562,7 +567,8 @@ export function TripRequestScreen({
               {pickingStops && <VisitAction title="Done" primary onPress={() => setPickingStops(false)} />}
               {!pickingStops && !tripId && !detail && (
                 <>
-                  <VisitAction
+                  <ActionRow
+                    icon="trips"
                     title="Save unfinished draft on device"
                     disabled={busy}
                     onPress={() =>

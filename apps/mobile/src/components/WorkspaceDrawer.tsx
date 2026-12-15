@@ -8,7 +8,7 @@ import type { MobileOrganizationMembership } from "../types";
 import { canOpenWorkspaceTab } from "../services/workspaceNavigation";
 
 type Role = MobileOrganizationMembership["role"];
-const roleLabels: Record<Role, string> = {
+export const roleLabels: Record<Role, string> = {
   admin: "Administrator",
   manager: "Manager",
   field_employee: "Field employee",
