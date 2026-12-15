@@ -72,63 +72,64 @@ export function WorkspaceDrawer({
           accessibilityLabel="Close menu"
           onPress={close}
         />
-        <ScrollView
-          accessibilityViewIsModal
-          style={styles.drawer}
-          contentContainerStyle={[
-            styles.content,
-            {
-              paddingTop: insets.top + 12,
-              paddingBottom: insets.bottom + 16,
-              paddingLeft: insets.left + 12,
-            },
-          ]}
-        >
-          <View style={styles.brand}>
-            <View style={styles.heading}>
-              <Text accessibilityRole="header" style={styles.title}>
-                {workspace}
-              </Text>
-              <Text style={styles.support}>{roleLabels[role]}</Text>
+        <View style={[styles.drawer, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
+          <ScrollView
+            accessibilityViewIsModal
+            contentContainerStyle={[
+              styles.content,
+              {
+                paddingTop: 12,
+                paddingBottom: 16,
+                paddingLeft: insets.left + 12,
+              },
+            ]}
+          >
+            <View style={styles.brand}>
+              <View style={styles.heading}>
+                <Text accessibilityRole="header" style={styles.title}>
+                  {workspace}
+                </Text>
+                <Text style={styles.support}>{roleLabels[role]}</Text>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Close navigation"
+                onPress={close}
+                style={styles.close}
+              >
+                <NativeIcon name="back" color={theme.colors.textPrimary} size={20} />
+              </Pressable>
             </View>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Close navigation"
-              onPress={close}
-              style={styles.close}
-            >
-              <NativeIcon name="back" color={theme.colors.textPrimary} size={20} />
-            </Pressable>
-          </View>
-          {sections.map(({ name, entries }) => (
-            <View key={name} style={styles.group}>
-              <Text accessibilityRole="header" style={styles.support}>
-                {name}
-              </Text>
-              {entries
-                .filter(([tab]) => canOpenWorkspaceTab(role, tab))
-                .map(([tab, label, icon]) => (
-                  <Pressable
-                    key={tab}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: selected === tab }}
-                    android_ripple={{ color: theme.colors.borderSubtle }}
-                    onPress={() => select(tab)}
-                    style={[styles.item, selected === tab && styles.active]}
-                  >
-                    <NativeIcon
-                      name={icon}
-                      color={
-                        selected === tab ? theme.colors.link : theme.colors.textSecondary
-                      }
-                      size={20}
-                    />
-                    <Text style={styles.label}>{label}</Text>
-                  </Pressable>
-                ))}
-            </View>
-          ))}
-        </ScrollView>
+            {sections.map(({ name, entries }) => (
+              <View key={name} style={styles.group}>
+                <Text accessibilityRole="header" style={styles.support}>
+                  {name}
+                </Text>
+                {entries
+                  .filter(([tab]) => canOpenWorkspaceTab(role, tab))
+                  .map(([tab, label, icon]) => (
+                    <Pressable
+                      key={tab}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: selected === tab }}
+                      android_ripple={{ color: theme.colors.borderSubtle }}
+                      onPress={() => select(tab)}
+                      style={[styles.item, selected === tab && styles.active]}
+                    >
+                      <NativeIcon
+                        name={icon}
+                        color={
+                          selected === tab ? theme.colors.link : theme.colors.textSecondary
+                        }
+                        size={20}
+                      />
+                      <Text style={styles.label}>{label}</Text>
+                    </Pressable>
+                  ))}
+              </View>
+            ))}
+          </ScrollView>
+        </View>
       </View>
     </Modal>
   );
@@ -138,7 +139,7 @@ const useStyles = createThemedStyles((theme) =>
   StyleSheet.create({
     overlay: { flex: 1, backgroundColor: "#021D2480" },
     drawer: {
-      flex: 0,
+      flex: 1,
       width: "86%",
       maxWidth: 336,
       backgroundColor: theme.colors.shellBg,
