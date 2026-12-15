@@ -20,6 +20,7 @@ export const NOTIFICATION_EVENT_TYPES = [
   "stop_delayed",
   "journey_recorded",
   "visit_upcoming",
+  "checkout_due",
 ] as const;
 
 export type NotificationAuditEventType = (typeof NOTIFICATION_EVENT_TYPES)[number];
@@ -146,6 +147,7 @@ export function deriveInAppNotificationsFromCommittedEvents(params: {
       event.eventType === "trip_rejected";
     const progressTitles = {
       visit_upcoming: "Store visit due within 15 minutes",
+      checkout_due: "Check out when your visit is complete",
       store_checkin: "Verified store check-in",
       store_checkout: "Store visit completed",
       stop_missed: "Missed or skipped store stop",
@@ -173,7 +175,9 @@ export function deriveInAppNotificationsFromCommittedEvents(params: {
     // Route workflow lifecycle events (started, completed) to managers/admins or the trip owner
     const shouldDeliverWorkflowEvent =
       isWorkflowLifecycleEvent &&
-      ((canReviewSubmissions && event.eventType !== "visit_upcoming") ||
+      ((canReviewSubmissions &&
+        event.eventType !== "visit_upcoming" &&
+        event.eventType !== "checkout_due") ||
         trip.ownerUserId === params.recipientUserId);
 
     if (

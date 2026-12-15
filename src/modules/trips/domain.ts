@@ -38,6 +38,7 @@ export const TRIP_AUDIT_EVENT_TYPES = [
   "stop_delayed",
   "journey_recorded",
   "visit_upcoming",
+  "checkout_due",
 ] as const;
 
 export type TripAuditEventType = (typeof TRIP_AUDIT_EVENT_TYPES)[number];

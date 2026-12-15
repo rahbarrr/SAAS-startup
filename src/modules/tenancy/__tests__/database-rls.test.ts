@@ -370,6 +370,81 @@ describe("PostgreSQL Schema, Migrations, RLS Policies, and Workflow Triggers", (
     }
   });
 
+  it.each([14, 15, 16])(
+    "checks the service and early arrival thresholds at %i minutes",
+    async (minutes) => {
+      await db.exec("begin");
+      try {
+        await db.query(
+          "update public.visits set checked_out_at=now(), status='submitted' where id=$1",
+          [FIONA_VISIT_ID]
+        );
+        const stop = await db.query<{ id: string }>(
+          `insert into public.trip_stops(organization_id,trip_id,store_id,sequence_number,planned_at,service_minutes)
+         values ($1,$2,'40000000-0000-4000-8000-000000000001',10,now(),15) returning id`,
+          [ORG_A_ID, FIONA_DRAFT_TRIP]
+        );
+        const stopId = stop.rows[0]?.id;
+        if (!stopId) throw new Error("Missing scheduled stop");
+        await db.query("update public.trips set status='submitted' where id=$1", [
+          FIONA_DRAFT_TRIP,
+        ]);
+        await db.query(
+          "update public.trips set status='approved', decided_by=$2 where id=$1",
+          [FIONA_DRAFT_TRIP, ALICE_ADMIN_ORG_A]
+        );
+        await db.query("update public.trips set status='in_progress' where id=$1", [
+          FIONA_DRAFT_TRIP,
+        ]);
+        for (const userId of [
+          FIONA_FIELD_ORG_A,
+          MARCUS_MANAGER_ORG_A,
+          ALICE_ADMIN_ORG_A,
+        ]) {
+          await db.query(
+            "insert into public.mobile_push_devices(expo_token,organization_id,user_id) values($1,$2,$3)",
+            [`ExpoPushToken[${userId}]`, ORG_A_ID, userId]
+          );
+        }
+        await db.query(
+          `insert into public.visits(organization_id,trip_stop_id,employee_user_id,checked_in_at,status)
+         values ($1,$2,$3,now()-make_interval(mins => $4),'in_progress')`,
+          [ORG_A_ID, stopId, FIONA_FIELD_ORG_A, minutes]
+        );
+        await db.exec(
+          "select public.reconcile_trip_schedule_alerts(); select public.reconcile_trip_schedule_alerts()"
+        );
+        const events = await db.query<{ event_type: string; note: string; user_id: string }>(
+          `select e.event_type,e.note,q.user_id from public.trip_audit_events e
+         join public.trip_push_outbox q on q.event_id=e.id
+         where e.trip_id=$1 and e.event_type in ('store_checkin','checkout_due')`,
+          [FIONA_DRAFT_TRIP]
+        );
+        expect(events.rows.filter((row) => row.event_type === "checkout_due")).toEqual(
+          minutes < 15 ? [] : [expect.objectContaining({ user_id: FIONA_FIELD_ORG_A })]
+        );
+        expect(events.rows).toContainEqual(
+          expect.objectContaining({
+            event_type: "store_checkin",
+            note: minutes > 15 ? "Stop 10 · Ahead of schedule" : "Stop 10",
+          })
+        );
+        await db.query(
+          "update public.visits set checked_out_at=now(), status='submitted' where trip_stop_id=$1",
+          [stopId]
+        );
+        await db.exec("select public.reconcile_trip_schedule_alerts()");
+        const stale = await db.query(
+          `select e.id from public.claim_trip_push_work() w
+         join public.trip_audit_events e on e.id=w.event_id where e.event_type='checkout_due'`
+        );
+        expect(stale.rows).toHaveLength(0);
+      } finally {
+        await db.exec("rollback");
+      }
+    }
+  );
+
   it("queues one notification per eligible device and leases each delivery once", async () => {
     await db.exec("begin");
     try {

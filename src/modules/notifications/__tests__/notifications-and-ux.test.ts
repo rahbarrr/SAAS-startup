@@ -350,6 +350,33 @@ class InMemoryNotificationsRepository implements NotificationsRepository {
 }
 
 describe("Event-derived idempotent in-app notifications, UTC date/timestamp formatting, resilience guards, and WCAG accessibility", () => {
+  it("shows a checkout reminder once and only to the trip owner", () => {
+    const repository = new InMemoryNotificationsRepository();
+    const event = repository.auditEvents[0];
+    if (!event) throw new Error("Missing trip audit fixture");
+    const reminder = { ...event, eventType: "checkout_due" as const };
+    const inbox = (
+      recipientUserId: string,
+      recipientRole: OrganizationMembership["role"]
+    ) =>
+      deriveInAppNotificationsFromCommittedEvents({
+        orgId: ORG_A_ID,
+        recipientUserId,
+        recipientRole,
+        trips: repository.trips,
+        auditEvents: [reminder, reminder],
+        readReceipts: [],
+      }).items;
+    expect(inbox(FIONA_EMPLOYEE_A.id, "field_employee")).toMatchObject([
+      {
+        title: "Check out when your visit is complete",
+        actionHref: `/trips/${TRIP_FIONA_ID}`,
+      },
+    ]);
+    expect(inbox(MANAGER_A.id, "manager")).toHaveLength(0);
+    expect(inbox(OTHER_EMPLOYEE_A.id, "field_employee")).toHaveLength(0);
+  });
+
   it("derives in-app notifications from committed trip_audit_events, deduplicates retries, enforces role/owner routing, and never claims email/SMS/push delivery", async () => {
     const tenancyRepository = new FakeTenancyRepository();
     const notificationsRepository = new InMemoryNotificationsRepository();
