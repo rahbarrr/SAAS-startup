@@ -56,6 +56,9 @@
     },
     "production": {
       "distribution": "store",
+      "env": {
+        "EXPO_PUBLIC_FIELDTRACK_CHANNEL": "production"
+      },
       "android": {
         "buildType": "app-bundle"
       },

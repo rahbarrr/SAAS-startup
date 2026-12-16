@@ -128,12 +128,17 @@ export function normalizeOrganizationMemberships(
  */
 export function normalizeApiBaseUrl(rawUrl: string): string {
   const trimmed = rawUrl.trim().replace(/\/+$/, "");
+  if (process.env.EXPO_PUBLIC_FIELDTRACK_CHANNEL === "production") {
+    if (!trimmed.startsWith("https://") || trimmed !== process.env.EXPO_PUBLIC_API_BASE_URL)
+      throw new Error("This app can only connect to the configured FieldTrack server.");
+    return trimmed;
+  }
   if (!trimmed) {
     throw new Error("Please enter the FieldTrack Server URL.");
   }
   if (!/^https?:\/\/[^\s/]+/i.test(trimmed)) {
     throw new Error(
-      "Server URL must start with http:// or https:// (for example, http://192.168.1.10:3000 or https://your-app.vercel.app)."
+      "Server URL must start with http:// or https://."
     );
   }
   return trimmed;
@@ -149,6 +154,9 @@ export function resolveDefaultApiBaseUrl(options?: {
   envBaseUrl?: string;
   metroScriptUrl?: string | null;
 }): string {
+  if (process.env.EXPO_PUBLIC_FIELDTRACK_CHANNEL === "production")
+    return process.env.EXPO_PUBLIC_API_BASE_URL ?? "";
+
   const envUrl =
     options?.envBaseUrl ??
     (typeof process !== "undefined"
@@ -271,6 +279,9 @@ export class MobileAuthService {
       if (raw) {
         const parsed = JSON.parse(raw) as MobileAuthSession;
         if (parsed?.accessToken && parsed?.user?.id && parsed?.baseUrl) {
+          // A previous version could store a custom server. Never move its tokens to production.
+          if (process.env.EXPO_PUBLIC_FIELDTRACK_CHANNEL === "production")
+            parsed.baseUrl = normalizeApiBaseUrl(parsed.baseUrl);
           this.cachedSession = parsed;
           return { ...parsed };
         }
@@ -282,6 +293,8 @@ export class MobileAuthService {
   }
 
   static async saveSession(session: MobileAuthSession, newLogin = false): Promise<void> {
+    if (process.env.EXPO_PUBLIC_FIELDTRACK_CHANNEL === "production")
+      session = { ...session, baseUrl: normalizeApiBaseUrl(session.baseUrl) };
     const previous = locationContext(this.cachedSession);
     const next = locationContext(session);
     if (newLogin || previous?.scope !== next?.scope || previous?.role !== next?.role)
@@ -331,11 +344,8 @@ export class MobileAuthService {
         },
         body: JSON.stringify({ email, password }),
       });
-    } catch (err) {
-      const detail = err instanceof Error ? err.message : "Network error";
-      throw new Error(
-        `Cannot reach FieldTrack server at ${baseUrl} (${detail}). Ensure the FieldTrack backend is running and reachable from this device, or update the Server URL.`
-      );
+    } catch {
+      throw new Error("Cannot reach FieldTrack. Check your connection and try again.");
     }
 
     let body: {
@@ -353,7 +363,7 @@ export class MobileAuthService {
       body = await response.json();
     } catch {
       throw new Error(
-        `Unexpected response from ${baseUrl}/api/auth/login (HTTP ${response.status}). Verify that Server URL points to your FieldTrack Next.js backend.`
+        `FieldTrack could not process sign-in (HTTP ${response.status}). Try again later.`
       );
     }
 
@@ -391,7 +401,7 @@ export class MobileAuthService {
     const current = session ?? (await this.getSavedSession());
     if (!current) return null;
 
-    const response = await fetch(`${current.baseUrl}/api/orgs`, {
+    const response = await fetch(`${normalizeApiBaseUrl(current.baseUrl)}/api/orgs`, {
       method: "GET",
       headers: {
         "Content-Type": "application/json",
