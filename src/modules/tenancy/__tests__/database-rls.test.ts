@@ -264,6 +264,46 @@ describe("PostgreSQL Schema, Migrations, RLS Policies, and Workflow Triggers", (
     }
   });
 
+  it.each([0, 1])(
+    "applies the 90-day boundary plus %i seconds to raw fixes, latest locations and geofences",
+    async (seconds) => {
+      await db.exec("begin");
+      try {
+        const args = [ORG_A_ID, FIONA_DRAFT_TRIP, FIONA_FIELD_ORG_A, seconds];
+        await db.query(
+          `insert into public.location_events(org_id,trip_id,employee_id,latitude,longitude,recorded_at)
+         values ($1,$2,$3,0,0,now()-interval '90 days'-make_interval(secs => $4))`,
+          args
+        );
+        await db.query(
+          `insert into public.geofence_events(org_id,trip_id,employee_id,store_id,event_type,latitude,longitude,recorded_at)
+         select $1,$2,$3,id,'enter',0,0,now()-interval '90 days'-make_interval(secs => $4)
+         from public.stores where organization_id=$1 limit 1`,
+          args
+        );
+        const counts = async () =>
+          (
+            await db.query(
+              `select (select count(*)::int from public.location_events where trip_id=$1) as events,
+                  (select count(*)::int from public.latest_employee_locations where trip_id=$1) as latest,
+                  (select count(*)::int from public.geofence_events where trip_id=$1) as fences`,
+              [FIONA_DRAFT_TRIP]
+            )
+          ).rows[0];
+        expect(await counts()).toEqual({ events: 1, latest: 1, fences: 1 });
+        await db.query("select public.expire_raw_gps_history()");
+        const remaining = seconds === 0 ? 1 : 0;
+        expect(await counts()).toEqual({
+          events: remaining,
+          latest: remaining,
+          fences: remaining,
+        });
+      } finally {
+        await db.exec("rollback");
+      }
+    }
+  );
+
   it("expires only samples older than 90 days while retaining visit and trip history", async () => {
     await db.exec("begin");
     try {
@@ -526,14 +566,19 @@ describe("PostgreSQL Schema, Migrations, RLS Policies, and Workflow Triggers", (
       );
       const revoke = (attempt: number, ticket: string | null) =>
         db.query("select public.revoke_invalid_trip_push_device($1,$2,$3,$4)", [
-          events[0].id, token, attempt, ticket,
+          events[0].id,
+          token,
+          attempt,
+          ticket,
         ]);
       const counts = async () =>
-        (await db.query(
-          `select (select count(*)::int from public.mobile_push_devices where expo_token=$1) as devices,
+        (
+          await db.query(
+            `select (select count(*)::int from public.mobile_push_devices where expo_token=$1) as devices,
                   (select count(*)::int from public.trip_push_outbox where device_token=$1) as jobs`,
-          [token]
-        )).rows[0];
+            [token]
+          )
+        ).rows[0];
       await revoke(1, "current");
       await revoke(2, null);
       await revoke(2, "old");
