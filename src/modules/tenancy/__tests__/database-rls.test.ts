@@ -80,6 +80,13 @@ describe("PostgreSQL Schema, Migrations, RLS Policies, and Workflow Triggers", (
       .filter((f) => f.endsWith(".sql"))
       .sort();
     for (const file of migrationFiles) {
+      if (file.endsWith("_geofence_role_privileges.sql")) {
+        // Reproduce the extra grants observed in the local Supabase installation.
+        await db.exec(`grant truncate, references, trigger on
+          public.store_geofences, public.trip_tracking_sessions, public.location_events,
+          public.latest_employee_locations, public.geofence_events, public.trip_location_breadcrumbs,
+          public.trip_audit_events to authenticated`);
+      }
       const sql = fs.readFileSync(path.join(migrationsDir, file), "utf8");
       await db.exec(sql);
     }
@@ -114,6 +121,69 @@ describe("PostgreSQL Schema, Migrations, RLS Policies, and Workflow Triggers", (
       throw error;
     }
   }
+
+  it("reserves location and audit table maintenance for database operators", async () => {
+    const grants = await db.query(
+      `select table_name,grantee,privilege_type from information_schema.table_privileges
+       where table_schema='public' and grantee in ('anon','authenticated','PUBLIC')
+       and privilege_type in ('TRUNCATE','REFERENCES','TRIGGER')
+       and table_name in ('store_geofences','trip_tracking_sessions','location_events',
+         'latest_employee_locations','geofence_events','trip_location_breadcrumbs','trip_audit_events')`
+    );
+    expect(grants.rows).toEqual([]);
+  });
+
+  it("keeps geofences readable by active members and writable by their managers and admins", async () => {
+    await db.exec("begin");
+    try {
+      const as = async (userId: string) => {
+        await db.exec("set local role authenticated");
+        await db.query("select set_config('request.jwt.claim.sub',$1,true)", [userId]);
+      };
+      const add = () =>
+        db.query(
+          `insert into public.store_geofences(org_id,store_id,latitude,longitude,radius_m)
+           values($1,'40000000-0000-4000-8000-000000000001',0,0,150) returning radius_m`,
+          [ORG_A_ID]
+        );
+      const read = () =>
+        db.query("select radius_m from public.store_geofences where org_id=$1", [
+          ORG_A_ID,
+        ]);
+      const change = () =>
+        db.query(
+          "update public.store_geofences set radius_m=120 where org_id=$1 returning radius_m",
+          [ORG_A_ID]
+        );
+      const remove = () =>
+        db.query(
+          "delete from public.store_geofences where org_id=$1 returning radius_m",
+          [ORG_A_ID]
+        );
+      await as(FIONA_FIELD_ORG_A);
+      await db.exec("savepoint denied");
+      await expect(add()).rejects.toMatchObject({ code: "42501" });
+      await db.exec("rollback to denied");
+      await as(MARCUS_MANAGER_ORG_A);
+      expect((await add()).rows).toEqual([{ radius_m: 150 }]);
+      await as(FIONA_FIELD_ORG_A);
+      expect((await read()).rows).toEqual([{ radius_m: 150 }]);
+      expect((await change()).rows).toEqual([]);
+      expect((await remove()).rows).toEqual([]);
+      for (const user of [BRENDA_MANAGER_ORG_B, IVAN_INVITED_ORG_A]) {
+        await as(user);
+        expect((await read()).rows).toEqual([]);
+        expect((await change()).rows).toEqual([]);
+        expect((await remove()).rows).toEqual([]);
+      }
+      await as(ALICE_ADMIN_ORG_A);
+      expect((await change()).rows).toEqual([{ radius_m: 120 }]);
+      await as(MARCUS_MANAGER_ORG_A);
+      expect((await remove()).rows).toEqual([{ radius_m: 120 }]);
+    } finally {
+      await db.exec("rollback");
+    }
+  });
 
   it("prevents duplicate store registrations inside one tenant", async () => {
     const create = (
