@@ -150,6 +150,38 @@ A disposable four-store itinerary retained the chosen order, arrival times and s
 
 The dedicated `codex/android-field-operations-ux` branch adds the navy design tokens, native role navigation, Today route actions and queue visibility, an approval inbox, interactive reports and store search. The [Android implementation report](../MOBILE_UI_UX_IMPLEMENTATION_REPORT.md) records the modified files, emulator screenshots, executed checks, and remaining staging and physical-device verification.
 
+## Android v2 local QA candidate · December 4, 2026
+
+Implemented role-specific tabs, native directory and trip-request stacks, a queue-backed synchronization screen, scoped visit-history caching, compact field KPIs, route previews, appearance preferences and checkout confirmation. Existing API and outbox handlers remain responsible for accepted mutations. No production release was performed.
+
+The local QA bundle in Downloads includes accepted references, emulator captures, frame statistics, type checking, 70 mobile tests and 685 web tests. It covers all 23 prototype tasks, including tasks presented as sections or dialogs. Visual parity, comprehensive offline coverage, physical-device accessibility and the 16.7 ms frame budget remain open. See QA.md in the bundle for scope and limitations.
+
+## December 6 Android Today offline follow-up
+
+Today now saves a same-day display copy of the employee's itinerary in the existing account- and workspace-scoped cache. The saved view shows the next stop, sequence and progress. Live access is required for execution, and a server access denial removes the saved copy. The API client now treats a failed trip-list connection as a transport error so the cache can restore the route.
+
+The local ARM64 release candidate passed the signed-APK fixture flow for offline process restart, retry after reconnecting and cache eviction after a 403 followed by another offline restart. The mobile suite passed 94 tests, including eight cache regression cases, the web suite passed 688 tests, and both dependency audits reported zero findings. The matched host-GPU benchmark and approved-screen gallery are recorded separately from physical-device acceptance.
+
+## December 6 Android chart parity follow-up
+
+The shared daily visits chart now has an aligned numeric scale and gridlines. Zero-count bars begin at the zero baseline. The selected-day controls retain their date, count and selected state. On compact widths and at 200% system text, the chart switches to selectable list rows. The signed ARM64 QA candidate displayed the numbered chart in light and system dark modes. Selecting December 4 showed seven completed visits at normal size and in the large-text list. The full web and mobile suites passed 688 and 94 tests, and both dependency audits reported zero findings.
+
+## December 6 Android checkout readiness follow-up
+
+Complete visit now stays disabled until the active visit's checklist is available and all required answers are saved. The notes field remains available while checklist work is incomplete. Saved offline answers retain their normal queue ordering, and the existing server checkout validation remains authoritative. The signed release build blocked checkout with two required items unanswered, then enabled it after both answers were saved. Against the local FieldTrack API and Supabase, a valid offline checkout persisted through a restart and replay advanced the route to the second stop after server acknowledgement. Web tests passed 688 cases, mobile tests passed 95, and both npm audits reported zero findings.
+
+## December 6 Android automatic outbox recovery
+
+Transport errors leave visit outbox work retryable with a 60-second maximum backoff. The drain also recognizes the saved connection error from older builds. Validation failures still require that the user resolve the issue. In a signed-APK test, a controlled proxy interrupted five checklist transfers. Both required answers and checkout survived process restart as three queued actions. Restoring the proxy allowed both checklist updates and then checkout to complete automatically against the real local API. The full web and mobile suites passed 688 and 96 tests. Both npm audits returned zero findings.
+
+## December 6 Android trace measurement follow-up
+
+The signed retry APK's twelve-switch Today, Trips and Visits scenario was profiled with and without Perfetto. On this host-GPU emulator, gfx atrace alone reproduced the lower recorded frame completion times seen in full traces. FrameTimeline-only repeats retained the untraced 17 ms median. The slowest candidate main-thread callback in the full traces waited about 21 ms on the rendering handoff. The updated QA archive includes the per-source control, raw frames and SQL. The untraced 8.11% jank result remains the acceptance measurement.
+
+## December 7 Android recent-app privacy
+
+The signed bd85613 APK exposed the unlocked workspace in Android Recents despite locking on re-entry. The new Android release uses the Expo secure window while device lock is enabled. The API 36 test confirmed a blank overview card, a locked workspace on return, and restored screenshot capture after disabling the preference. The Expo module initializes with Android's normal screenshot detection permission and the app registers no JavaScript screenshot listener. Broad image-reading permission was excluded. The emulator credential was restored. TypeScript, 688 web tests and 96 mobile tests passed. Both dependency audits returned zero findings.
+
 ## December 15 Android operations and GPS checkpoint
 
 The QA APK was built from `a7f9b08` with SHA-256 `782441e153ae0d296e1fda4d8efc64d8f52b37933d06d15db2510facbaab2ff8`. The release uses the ARM64 ABI, local signing and the Android loopback API. No production data or provider credentials are required.
@@ -173,3 +205,13 @@ The signed ARM64 QA APK came from `35ce0c1`. Its SHA-256 is `ed534ddc7db4479036f
 - [x] The new local `FieldTrack-Android-Final-QA.zip` passed `python3 qa-tools/verify-archive.py FieldTrack-Android-Final-QA.zip` and `shasum -a 256 -c FieldTrack-Android-Final-QA.zip.sha256` with exit code 0. All 194 captures match one installed APK. Reviewed 26 comparison pairs and tested both galleries at 320 and 1280 pixels. See `QA.md` in the ZIP for design differences and device limits.
 - [ ] Matched host-GPU emulator navigation jank fell from 12.12% to 7.89%. All three runs missed the 5% limit. Median p50 and p95 were 17 and 19 ms. First-page scrolling had 0% median jank. An exploratory second page reached 32 ms p95. Median cold activity time rose from 228 to 294 ms. Today was visible by two seconds in 4/4 runs and the early Trips interaction met that limit in 2/3. Recheck the long Android draw waits on 60 Hz hardware.
 - [ ] The provider diagnostic returned code 2 with network location disabled, no registered regions and no delivery in 300 seconds. Check a consented physical crossing, real GPS, camera and accessibility, live Expo/FCM, map coverage and visual acceptance. No branch was pushed or deployed during this checkpoint.
+
+## December 16 Android release candidate and server verification
+
+- [x] Kept the approved web frontend unchanged. Android adds attributed store and route maps, GPS confirmation, native tab feedback and scoped loading and offline states. The local ARM64 release APK came from `1df3997` with SHA-256 `875f0c9899fc127b47c346f0db98a9c526432cced1fa9bc926746682f7b266cc`. The later three mobile file changes exactly match Prettier output on those sources. It is a loopback QA package signed with a test certificate.
+- [x] Verified all 23 comparisons plus two role dashboards and large text against the installed APK hash. The mobile visit page combines evidence and notes, checkout uses a native dialog and route lines show stop order. The gallery and local report document the remaining visual differences.
+- [x] Verified employee-only location records, consent and closed sessions through local API and regression tests. Tested 90-day retention across four raw GPS tables, store boundary roles and outbox cleanup. Local Supabase reported zero warnings or errors after splitting the existing geofence policies and limiting table privileges.
+- [x] Ran the isolated review and assignment flows. Android replayed the saved checklist before checkout. Private PDF and camera JPEG downloads matched uploaded content after restart. The notification inbox retains compatibility with the previous schema pending separate database release.
+- [x] At `1011873`, 713 web and 156 mobile tests, type checks, lint, 46 migration checks and the local web build passed. Both dependency audits returned zero findings.
+- [ ] Median matched emulator navigation jank fell from 16.67% to 2.06%, with 62 versus 48 missed deadlines across 36 taps. Frame count increased. Median p95 was 34 versus 26 ms, and the slowest candidate run reached 48 ms. Scrolling p95 rose from 18 to 22 ms. Candidate visible content arrived within two seconds in four trials. Early Trips taps opened Trips in all three trials, but the host received the screenshots in 2,006–2,031 ms.
+- [ ] Production acceptance remains open. Complete physical 60 Hz, real GPS, arrival notification, camera and accessibility checks, provider delivery and design review. Release of database migrations and distribution of a production-signed APK are separate from publishing source.
