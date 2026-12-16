@@ -524,7 +524,11 @@ describe("PostgreSQL Schema, Migrations, RLS Policies, and Workflow Triggers", (
         await db.exec(
           "select public.reconcile_trip_schedule_alerts(); select public.reconcile_trip_schedule_alerts()"
         );
-        const events = await db.query<{ event_type: string; note: string; user_id: string }>(
+        const events = await db.query<{
+          event_type: string;
+          note: string;
+          user_id: string;
+        }>(
           `select e.event_type,e.note,q.user_id from public.trip_audit_events e
          join public.trip_push_outbox q on q.event_id=e.id
          where e.trip_id=$1 and e.event_type in ('store_checkin','checkout_due')`,
@@ -693,6 +697,125 @@ describe("PostgreSQL Schema, Migrations, RLS Policies, and Workflow Triggers", (
         { user_id: FIONA_FIELD_ORG_A },
       ]);
       expect((await claim()).rows).toEqual([]);
+    } finally {
+      await db.exec("rollback");
+    }
+  });
+
+  it.each(["approved", "changes_requested", "rejected"])(
+    "queues %s once for each active owner device, with retries tied to the same audit",
+    async (decision) => {
+      await db.exec("begin");
+      try {
+        await db.exec(`insert into public.mobile_push_devices(expo_token,organization_id,user_id)
+          select 'ExpoPushToken['||id||']',organization_id,user_id from public.organization_members`);
+        await db.query(
+          "insert into public.mobile_push_devices(expo_token,organization_id,user_id) values('ExpoPushToken[second]',$1,$2)",
+          [ORG_A_ID, FIONA_FIELD_ORG_A]
+        );
+        await db.exec("set local role authenticated");
+        await db.query("select set_config('request.jwt.claim.sub',$1,true)", [
+          MARCUS_MANAGER_ORG_A,
+        ]);
+        const decide = (submittedAt: string) =>
+          db.query(
+            "select public.decide_submitted_trip_with_push($1,$2,$3,$4,true,'Decision reason')",
+            [ORG_A_ID, FIONA_SUBMITTED_TRIP, decision, submittedAt]
+          );
+        await db.exec("savepoint stale");
+        await expect(decide("2026-10-22T07:00:00Z")).rejects.toMatchObject({
+          code: "40001",
+        });
+        await db.exec("rollback to stale");
+        const submittedAt = "2026-10-22T08:00:00Z";
+        await decide(submittedAt);
+        await db.exec("savepoint duplicate");
+        await expect(decide(submittedAt)).rejects.toMatchObject({ code: "40001" });
+        await db.exec("rollback to duplicate; reset role");
+
+        const claim = async () =>
+          (
+            await db.query<{
+              event_id: string;
+              attempts: number;
+              device_token: string;
+              user_id: string;
+              event_type: string;
+            }>(
+              `select w.event_id, w.attempts, w.device_token, d.user_id, e.event_type
+             from public.claim_trip_push_work() w
+             join public.trip_audit_events e on e.id=w.event_id
+             join public.mobile_push_devices d on d.expo_token=w.device_token
+             order by w.device_token`
+            )
+          ).rows;
+        const first = await claim();
+        expect(first).toHaveLength(2);
+        expect(first[0]?.event_id).toEqual(expect.any(String));
+        for (const row of first) {
+          expect(row).toMatchObject({
+            user_id: FIONA_FIELD_ORG_A,
+            event_id: first[0]?.event_id,
+            event_type: "trip_" + decision,
+            attempts: 1,
+          });
+        }
+        expect(await claim()).toEqual([]);
+        await db.exec("update public.trip_push_outbox set next_attempt=now()");
+        expect(await claim()).toEqual(first.map((row) => ({ ...row, attempts: 2 })));
+      } finally {
+        await db.exec("rollback");
+      }
+    }
+  );
+
+  it("applies team scope to both decision RPCs and keeps direct or inactive recipients out of the queue", async () => {
+    await db.exec("begin");
+    try {
+      await db.query(
+        "update public.organization_members set role='manager',status='active' where organization_id=$1 and user_id=$2",
+        [ORG_A_ID, IVAN_INVITED_ORG_A]
+      );
+      await db.query(
+        "insert into public.mobile_push_devices(expo_token,organization_id,user_id) values('ExpoPushToken[owner]',$1,$2)",
+        [ORG_A_ID, FIONA_FIELD_ORG_A]
+      );
+      const args = [ORG_A_ID, FIONA_SUBMITTED_TRIP];
+      const legacy = "select public.decide_submitted_trip($1,$2,'approved')";
+      const current =
+        "select public.decide_submitted_trip_with_push($1,$2,'approved',null,$3)";
+      await db.exec("set local role authenticated");
+      await db.query("select set_config('request.jwt.claim.sub',$1,true)", [
+        IVAN_INVITED_ORG_A,
+      ]);
+      for (const sql of [legacy, current]) {
+        await db.exec("savepoint denied");
+        await expect(
+          db.query(sql, sql === legacy ? args : [...args, true])
+        ).rejects.toMatchObject({ code: "42501" });
+        await db.exec("rollback to denied");
+      }
+      await db.exec("reset role");
+      await db.query("select set_config('request.jwt.claim.sub',$1,true)", [
+        ALICE_ADMIN_ORG_A,
+      ]);
+      for (const mode of ["legacy", "direct", "inactive"]) {
+        await db.exec("savepoint fresh");
+        if (mode === "inactive") {
+          await db.query(
+            "update public.organization_members set status='deactivated' where organization_id=$1 and user_id=$2",
+            [ORG_A_ID, FIONA_FIELD_ORG_A]
+          );
+        }
+        await db.exec("set local role authenticated");
+        if (mode === "legacy") await db.query(legacy, args);
+        else await db.query(current, [...args, mode === "inactive"]);
+        await db.exec("reset role");
+        expect(
+          (await db.query("select event_id from public.trip_push_outbox")).rows
+        ).toEqual([]);
+        await db.exec("rollback to fresh");
+      }
     } finally {
       await db.exec("rollback");
     }

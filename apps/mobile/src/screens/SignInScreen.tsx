@@ -34,8 +34,11 @@ export function SignInScreen({
   const { styles, theme } = useStyles();
   const submitting = useRef(false);
   const staging = process.env.EXPO_PUBLIC_FIELDTRACK_CHANNEL === "staging";
+  const canChangeServer =
+    process.env.EXPO_PUBLIC_FIELDTRACK_CHANNEL !== "production" && !staging;
   const [baseUrl, setBaseUrl] = useState(() => {
-    if (initialBaseUrl && !staging) return initialBaseUrl;
+    if (!canChangeServer) return resolveDefaultApiBaseUrl();
+    if (initialBaseUrl) return initialBaseUrl;
     const metroScriptUrl = (
       NativeModules as Record<string, { scriptURL?: string } | undefined>
     )?.SourceCode?.scriptURL;
@@ -64,9 +67,9 @@ export function SignInScreen({
       setErrorMessage(
         err instanceof Error
           ? err.message
-          : "Unable to sign in. Please verify your credentials and server URL."
+          : "Unable to sign in. Check your work email and password."
       );
-      setShowServerConfig(true);
+      if (canChangeServer) setShowServerConfig(true);
     } finally {
       submitting.current = false;
       setIsSubmitting(false);
@@ -195,14 +198,14 @@ export function SignInScreen({
                   await Browser.openBrowserAsync(normalizeApiBaseUrl(baseUrl) + path);
                 } catch {
                   setErrorMessage(
-                    "Could not open the account page. Check the server address."
+                    "Could not open the account page. Try again later."
                   );
                 }
               }}
             ><Text style={styles.toggleText}>{label}</Text></TouchableOpacity>
           ))}
           </View>
-          {!staging && (
+          {canChangeServer && (
             <View style={styles.serverSection}>
               <TouchableOpacity
                 accessibilityRole="button"
@@ -228,7 +231,7 @@ export function SignInScreen({
                     autoComplete="off"
                     value={baseUrl}
                     onChangeText={setBaseUrl}
-                    placeholder="http://192.168.1.10:3000 or https://your-app.vercel.app"
+                    placeholder="https://your-app.vercel.app"
                     placeholderTextColor={theme.colors.textMuted}
                     autoCapitalize="none"
                     autoCorrect={false}

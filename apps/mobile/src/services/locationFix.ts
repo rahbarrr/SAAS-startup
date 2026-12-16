@@ -32,7 +32,10 @@ export function calculateDistanceMeters(
   return Math.round(exactDistanceMeters(...points));
 }
 
-function validPoint(point: { latitude: number | null; longitude: number | null }) {
+function validPoint(point: {
+  latitude: number | null;
+  longitude: number | null;
+}): point is { latitude: number; longitude: number } {
   return (
     point.latitude != null &&
     Number.isFinite(point.latitude) &&
@@ -81,8 +84,8 @@ export function assessCheckIn(
     const meters = exactDistanceMeters(
       fix.coords.latitude,
       fix.coords.longitude,
-      center.latitude!,
-      center.longitude!
+      center.latitude,
+      center.longitude
     );
     distance = Math.round(meters);
     if (!(

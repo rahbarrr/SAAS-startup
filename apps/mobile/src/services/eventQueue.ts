@@ -17,16 +17,16 @@ export function calculateBackoffDelayMs(attempts: number): number {
   return Math.min(MAX_BACKOFF_MS, BASE_BACKOFF_MS * Math.pow(2, attempts - 1));
 }
 
-export class EventQueueManager {
-  private static inMemoryQueue: QueuedGeofenceEvent[] = [];
-  private static isLoaded = false;
-  private static isSyncing = false;
+class EventQueueManagerImpl {
+  private inMemoryQueue: QueuedGeofenceEvent[] = [];
+  private isLoaded = false;
+  private isSyncing = false;
 
   /**
    * Simulates an app restart by clearing the in-memory cache without deleting
    * persisted storage in SecureStore.
    */
-  static resetMemoryCache(): void {
+  resetMemoryCache(): void {
     this.inMemoryQueue = [];
     this.isLoaded = false;
     this.isSyncing = false;
@@ -36,7 +36,7 @@ export class EventQueueManager {
    * Loads the durable queue from expo-secure-store if not yet loaded in memory.
    * Recovers any events stranded in "syncing" status due to prior app termination.
    */
-  static async getQueue(): Promise<QueuedGeofenceEvent[]> {
+  async getQueue(): Promise<QueuedGeofenceEvent[]> {
     if (this.isLoaded) {
       return this.inMemoryQueue;
     }
@@ -85,7 +85,7 @@ export class EventQueueManager {
   /**
    * Enqueues an arrival or departure geofence event with client-side idempotency.
    */
-  static async enqueueEvent(params: {
+  async enqueueEvent(params: {
     eventType: "geofence_entry" | "geofence_exit";
     tripId: string;
     tripStopId: string;
@@ -135,7 +135,7 @@ export class EventQueueManager {
   /**
    * Syncs pending events to the backend in chronological order with exponential backoff.
    */
-  static async syncPendingEvents(
+  async syncPendingEvents(
     sendFn: (event: QueuedGeofenceEvent) => Promise<GeofenceEventSyncResponse>,
     options?: { now?: Date; ignoreBackoff?: boolean }
   ): Promise<{ synced: number; failed: number }> {
@@ -226,7 +226,7 @@ export class EventQueueManager {
     return { synced, failed };
   }
 
-  static async clearQueue(): Promise<void> {
+  async clearQueue(): Promise<void> {
     const existing = [...(await this.getQueue())];
     this.inMemoryQueue = [];
     this.isLoaded = true;
@@ -241,7 +241,7 @@ export class EventQueueManager {
     }
   }
 
-  private static async persist(): Promise<void> {
+  private async persist(): Promise<void> {
     try {
       const ids: string[] = [];
       for (const evt of this.inMemoryQueue) {
@@ -262,3 +262,5 @@ export class EventQueueManager {
     }
   }
 }
+
+export const EventQueueManager = new EventQueueManagerImpl();

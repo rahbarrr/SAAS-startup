@@ -42,6 +42,26 @@ if (["preview", "staging-android", "production", "production-apk"].includes(prof
 
   const provider = process.env.EXPO_PUBLIC_SUPABASE_URL;
   const key = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
+  if (profile === "production" || profile === "production-apk") {
+    if (
+      process.env.EXPO_PUBLIC_FIELDTRACK_CHANNEL !== "production" ||
+      process.env.FIELDTRACK_APP_VARIANT === "staging" ||
+      process.env.EXPO_PUBLIC_API_BASE_URL !== "https://saas-startup1.vercel.app" ||
+      provider !== "https://lrolhonkrjhuwgnmcdsj.supabase.co" ||
+      !key
+    ) {
+      console.error("Production requires the FieldTrack production channel, API and Supabase project.");
+      process.exitCode = 1;
+    }
+    if (
+      process.env.EAS_BUILD_PLATFORM !== "ios" &&
+      process.env.EXPO_PUBLIC_WORKSPACE_PUSH_ENABLED === "true" &&
+      !process.env.GOOGLE_SERVICES_JSON
+    ) {
+      console.error("Android workspace push requires the production Firebase configuration.");
+      process.exitCode = 1;
+    }
+  }
   if (provider || key) {
     let publicKey = /^sb_publishable_[A-Za-z0-9_-]+$/.test(key ?? "");
     if (!publicKey && key?.split(".").length === 3) {

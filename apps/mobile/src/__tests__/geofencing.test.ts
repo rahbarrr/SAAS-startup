@@ -59,7 +59,7 @@ vi.mock("expo-secure-store", () => ({
     return Promise.resolve();
   }),
   deleteItemAsync: vi.fn((key: string) => {
-    delete store[key];
+    Reflect.deleteProperty(store, key);
     return Promise.resolve();
   }),
 }));

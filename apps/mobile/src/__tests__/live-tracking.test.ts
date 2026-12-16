@@ -95,7 +95,10 @@ const fix = (): LocationObject => ({
     speed: null,
   },
 });
-const send = (point: LocationObject) => env.task!({ data: { locations: [point] } });
+function send(point: LocationObject) {
+  if (!env.task) throw new Error("Missing location task");
+  return env.task({ data: { locations: [point] } });
+}
 beforeEach(() => {
   vi.clearAllMocks();
   env.data.clear();
@@ -158,7 +161,8 @@ describe("employee GPS sessions", () => {
     expect(client.sendLocationEvent).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ tripId: trip.id, source: "mobile_background" })
     );
-    await env.revoke!();
+    if (!env.revoke) throw new Error("Missing revocation handler");
+    await env.revoke();
     expect(tracker.getState().isTracking).toBe(false);
     expect(client.stopTrackingSession).toHaveBeenCalledOnce();
     await send(fix());

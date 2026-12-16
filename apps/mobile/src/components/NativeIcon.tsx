@@ -1,28 +1,49 @@
 import { Image } from "react-native";
+import menu from "../../assets/icons/menu.png";
+import home from "../../assets/icons/home.png";
+import overview from "../../assets/icons/overview.png";
+import calendar from "../../assets/icons/calendar.png";
+import reports from "../../assets/icons/reports.png";
+import team from "../../assets/icons/team.png";
+import approvals from "../../assets/icons/approvals.png";
+import trips from "../../assets/icons/trips.png";
+import visits from "../../assets/icons/visits.png";
+import history from "../../assets/icons/history.png";
+import profile from "../../assets/icons/profile.png";
+import back from "../../assets/icons/back.png";
+import next from "../../assets/icons/next.png";
+import check from "../../assets/icons/check.png";
+import shield from "../../assets/icons/shield.png";
+import bell from "../../assets/icons/bell.png";
+import store from "../../assets/icons/store.png";
+import workspace from "../../assets/icons/workspace.png";
+import sync from "../../assets/icons/sync.png";
+import signOut from "../../assets/icons/sign-out.png";
+import settings from "../../assets/icons/settings.png";
 
 // Lucide line artwork rendered at 3× so it can use native tinting on both platforms.
 const artwork = {
-  menu: require("../../assets/icons/menu.png"),
-  home: require("../../assets/icons/home.png"),
-  overview: require("../../assets/icons/overview.png"),
-  calendar: require("../../assets/icons/calendar.png"),
-  reports: require("../../assets/icons/reports.png"),
-  team: require("../../assets/icons/team.png"),
-  approvals: require("../../assets/icons/approvals.png"),
-  trips: require("../../assets/icons/trips.png"),
-  visits: require("../../assets/icons/visits.png"),
-  history: require("../../assets/icons/history.png"),
-  profile: require("../../assets/icons/profile.png"),
-  back: require("../../assets/icons/back.png"),
-  next: require("../../assets/icons/next.png"),
-  check: require("../../assets/icons/check.png"),
-  shield: require("../../assets/icons/shield.png"),
-  bell: require("../../assets/icons/bell.png"),
-  store: require("../../assets/icons/store.png"),
-  workspace: require("../../assets/icons/workspace.png"),
-  sync: require("../../assets/icons/sync.png"),
-  signOut: require("../../assets/icons/sign-out.png"),
-  settings: require("../../assets/icons/settings.png"),
+  menu,
+  home,
+  overview,
+  calendar,
+  reports,
+  team,
+  approvals,
+  trips,
+  visits,
+  history,
+  profile,
+  back,
+  next,
+  check,
+  shield,
+  bell,
+  store,
+  workspace,
+  sync,
+  signOut,
+  settings,
 } as const;
 
 export type NativeIconName = keyof typeof artwork;

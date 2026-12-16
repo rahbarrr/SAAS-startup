@@ -7,7 +7,7 @@ import type {
   MobileTripSummary,
   QueuedGeofenceEvent,
 } from "../types";
-import { invitationToken, normalizeOrganizationMemberships } from "./auth";
+import { invitationToken, normalizeApiBaseUrl, normalizeOrganizationMemberships } from "./auth";
 import type { ManagerDailyBriefing } from "../../../../src/modules/ai-intelligence/domain";
 
 export interface MobileApiConfig {
@@ -184,7 +184,10 @@ export class MobileRequestError extends Error {
 }
 
 export class FieldTrackMobileApiClient {
-  constructor(private readonly config: MobileApiConfig) {}
+  constructor(private readonly config: MobileApiConfig) {
+    if (process.env.EXPO_PUBLIC_FIELDTRACK_CHANNEL === "production")
+      this.config = { ...config, baseUrl: normalizeApiBaseUrl(config.baseUrl) };
+  }
 
   getOrgId(): string {
     return this.config.orgId;

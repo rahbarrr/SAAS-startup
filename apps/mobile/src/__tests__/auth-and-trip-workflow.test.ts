@@ -5,6 +5,7 @@ import {
   MobileRequestError,
 } from "../services/api";
 import {
+  MOBILE_SESSION_STORAGE_KEY,
   MobileAuthService,
   normalizeApiBaseUrl,
   normalizeOrganizationMemberships,
@@ -20,10 +21,61 @@ vi.mock("expo-secure-store", () => ({
     return Promise.resolve();
   }),
   deleteItemAsync: vi.fn((key: string) => {
-    delete store[key];
+    Reflect.deleteProperty(store, key);
     return Promise.resolve();
   }),
 }));
+
+describe("production server selection", () => {
+  const backend = "https://saas-startup1.vercel.app";
+  const session = {
+    baseUrl: backend,
+    accessToken: "saved-token",
+    refreshToken: "saved-refresh",
+    user: { id: "employee", email: "employee@example.test" },
+    organizations: [],
+    activeOrgId: null,
+    activeTripId: "trip",
+  };
+
+  beforeEach(() => {
+    store = {};
+    MobileAuthService.resetMemoryCache();
+    vi.stubEnv("EXPO_PUBLIC_FIELDTRACK_CHANNEL", "production");
+    vi.stubEnv("EXPO_PUBLIC_API_BASE_URL", backend);
+    vi.stubGlobal("fetch", vi.fn());
+    return () => {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+      MobileAuthService.resetMemoryCache();
+    };
+  });
+
+  it("restores a valid pre-update session and active trip offline", async () => {
+    store[MOBILE_SESSION_STORAGE_KEY] = JSON.stringify({ ...session, baseUrl: backend + "/" });
+    expect(await MobileAuthService.refreshSessionIfNeeded()).toEqual(session);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it.each(["http://localhost:3000", "https://staging.example.test", backend + ".other.test"])(
+    "rejects credentials and cached sessions for %s before sending anything",
+    async (baseUrl) => {
+      const old = { ...session, baseUrl, expiresAt: 1 };
+      store[MOBILE_SESSION_STORAGE_KEY] = JSON.stringify(old);
+      expect(resolveDefaultApiBaseUrl({ envBaseUrl: baseUrl })).toBe(backend);
+      expect(await MobileAuthService.refreshSessionIfNeeded()).toBeNull();
+      await expect(MobileAuthService.saveSession(old)).rejects.toThrow(/configured/);
+      await expect(MobileAuthService.refreshOrganizations(old)).rejects.toThrow(/configured/);
+      await expect(MobileAuthService.signInWithPassword({
+        baseUrl, email: session.user.email, password: "example",
+      })).rejects.toThrow(/configured/);
+      expect(() => new FieldTrackMobileApiClient({
+        baseUrl, orgId: "org", authToken: session.accessToken,
+      })).toThrow(/configured/);
+      expect(fetch).not.toHaveBeenCalled();
+    }
+  );
+});
 
 describe("FieldTrack Mobile Auth & Trip Loading Workflow", () => {
   beforeEach(async () => {
@@ -231,7 +283,7 @@ describe("FieldTrack Mobile Auth & Trip Loading Workflow", () => {
     await expect(
       client.listTripsPage({
         ownerUserId: "emp-1",
-        cursor: first.nextCursor!,
+        cursor: first.nextCursor ?? undefined,
         search: "Mumbai",
       })
     ).resolves.toEqual({ items: [{ id: "trip-2" }], nextCursor: null });

@@ -11,15 +11,19 @@ const client = new FieldTrackMobileApiClient({
   orgId: "active-org",
 });
 
+function requestAt<T>(requests: T[], index: number) {
+  const request = requests[index];
+  if (!request) throw new Error("Expected request " + index);
+  return request;
+}
+
 function luminance(hex: string) {
-  const channels = hex
-    .slice(1)
-    .match(/../g)!
-    .map((value) => {
-      const srgb = parseInt(value, 16) / 255;
-      return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
-    });
-  return channels[0]! * 0.2126 + channels[1]! * 0.7152 + channels[2]! * 0.0722;
+  if (!/^#[0-9a-f]{6}$/i.test(hex)) throw new Error("Expected a six-digit hex color");
+  function channel(start: number) {
+    const srgb = parseInt(hex.slice(start, start + 2), 16) / 255;
+    return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+  }
+  return channel(1) * 0.2126 + channel(3) * 0.7152 + channel(5) * 0.0722;
 }
 
 describe("Android workspace redesign", () => {
@@ -39,11 +43,11 @@ describe("Android workspace redesign", () => {
         [colors.dangerText, colors.dangerSoft],
       ] as const;
       for (const [foreground, background] of pairs) {
-        const [darker, lighter] = [luminance(foreground), luminance(background)].sort(
-          (a, b) => a - b
-        );
+        const values = [luminance(foreground), luminance(background)];
+        const darker = Math.min(...values);
+        const lighter = Math.max(...values);
         expect(
-          (lighter! + 0.05) / (darker! + 0.05),
+          (lighter + 0.05) / (darker + 0.05),
           `${foreground} on ${background}`
         ).toBeGreaterThanOrEqual(4.5);
       }
@@ -74,14 +78,14 @@ describe("Android workspace redesign", () => {
       "/api/orgs/active-org/reports",
       "/api/orgs/active-org/stores",
     ]);
-    expect(Object.fromEntries(urls[0]!.searchParams)).toMatchObject({
+    expect(Object.fromEntries(requestAt(urls, 0).searchParams)).toMatchObject({
       status: "submitted",
       excludeOwnTrips: "true",
       cursor: "first",
       search: "north + market",
     });
-    expect(urls[1]!.searchParams.get("range")).toBe("7d");
-    expect(Object.fromEntries(urls[2]!.searchParams)).toMatchObject({
+    expect(requestAt(urls, 1).searchParams.get("range")).toBe("7d");
+    expect(Object.fromEntries(requestAt(urls, 2).searchParams)).toMatchObject({
       cursor: "second",
       search: "market & point",
     });
@@ -145,7 +149,7 @@ describe("Android workspace redesign", () => {
       );
     const params = { status: "in_progress", search: "Market & Co", cursor: "page+2" };
     expect((await client.listTripsPage({ ...params, includeOwnerName: true })).nextCursor).toBe("page3");
-    const url = new URL(String(fetcher.mock.calls[0]![0]));
+    const url = new URL(String(fetcher.mock.calls[0]?.[0]));
     expect(url.pathname).toBe("/api/orgs/active-org/trips");
     expect(Object.fromEntries(url.searchParams)).toEqual({ ...params, limit: "50", includeOwnerName: "1" });
   });
@@ -158,9 +162,9 @@ describe("Android workspace redesign", () => {
     expect((await client.listVisitsPage("employee")).items[0]?.storeName).toBe("Market");
     await client.listVisits("employee", "in_progress");
     const urls = fetcher.mock.calls.map(([url]) => new URL(String(url)).searchParams);
-    expect(urls[0]!.get("include")).toBe("store");
-    expect(urls[1]!.has("include")).toBe(false);
-    expect(urls[1]!.get("status")).toBe("in_progress");
+    expect(requestAt(urls, 0).get("include")).toBe("store");
+    expect(requestAt(urls, 1).has("include")).toBe(false);
+    expect(requestAt(urls, 1).get("status")).toBe("in_progress");
   });
 
   it("lets a superseded store search cancel its HTTP request", async () => {

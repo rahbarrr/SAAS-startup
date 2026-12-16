@@ -198,8 +198,8 @@ ConsentManager.onConsentRevoked(async () => {
   await GeofenceManager.stopGeofencing();
 });
 
-export class GeofenceManager {
-  static subscribeToArrival(listener: (stop: MobileTripStop) => void): () => void {
+class GeofenceManagerImpl {
+  subscribeToArrival(listener: (stop: MobileTripStop) => void): () => void {
     arrivalListener = listener;
     return () => {
       if (arrivalListener === listener) arrivalListener = undefined;
@@ -209,7 +209,7 @@ export class GeofenceManager {
   /**
    * Registers geofences for an active authorized trip.
    */
-  static async registerTripGeofences(
+  async registerTripGeofences(
     trip: MobileTrip,
     options?: { currentUserId?: string; scope?: string | null }
   ): Promise<{
@@ -303,14 +303,14 @@ export class GeofenceManager {
     });
   }
 
-  static stopGeofencing(): Promise<void> {
+  stopGeofencing(): Promise<void> {
     return serialize(clearGeofencing);
   }
 
   /**
    * Checks if geofencing is currently actively running on the device.
    */
-  static async isRunning(): Promise<boolean> {
+  async isRunning(): Promise<boolean> {
     try {
       return await Location.hasStartedGeofencingAsync(FIELDTRACK_GEOFENCE_TASK);
     } catch {
@@ -321,7 +321,9 @@ export class GeofenceManager {
   /**
    * Returns the currently monitored trip stops if active.
    */
-  static getActiveTrip(): MobileTrip | null {
+  getActiveTrip(): MobileTrip | null {
     return activeMonitoredTrip;
   }
 }
+
+export const GeofenceManager = new GeofenceManagerImpl();

@@ -161,7 +161,13 @@ function mapTripAuditRow(row: DbTripAuditEventRow): TripAuditEvent {
 }
 
 export class SupabaseTripsRepository implements TripsRepository {
-  constructor(private readonly supabase: SupabaseClient) {}
+  constructor(
+    private readonly supabase: SupabaseClient,
+    private readonly decisionPush?: {
+      queue: boolean;
+      sendDirect: (orgId: string, ownerUserId: string) => void;
+    }
+  ) {}
 
   async recordJourneyMilestone(
     orgId: string,
@@ -275,7 +281,10 @@ export class SupabaseTripsRepository implements TripsRepository {
     const [stops, routes] = await Promise.all([
       this.supabase
         .from("trip_stops")
-        .select("id,trips!trip_stops_same_org_trip_fk!inner(id)", { count: "exact", head: true })
+        .select("id,trips!trip_stops_same_org_trip_fk!inner(id)", {
+          count: "exact",
+          head: true,
+        })
         .eq("organization_id", orgId)
         .eq("trips.owner_user_id", ownerUserId)
         .in("trips.status", ["approved", "in_progress"])
@@ -587,13 +596,26 @@ export class SupabaseTripsRepository implements TripsRepository {
       params.newStatus === "rejected";
 
     if (isManagerDecision && typeof this.supabase.rpc === "function") {
-      const { error: rpcError } = await this.supabase.rpc("decide_submitted_trip", {
+      const args = {
         p_org_id: params.orgId,
         p_trip_id: params.tripId,
         p_decision: params.newStatus,
         p_note: params.decisionNote ?? params.auditNote,
         p_metadata: validatedMetadata,
+      };
+      let queue = this.decisionPush?.queue ?? false;
+      const rpc = "decide_submitted_trip_with_push";
+      let { error: rpcError } = await this.supabase.rpc(rpc, {
+        ...args,
+        p_expected_submitted_at: params.expectedSubmittedAt ?? null,
+        p_queue_push: queue,
       });
+      // PostgREST could not resolve the new function. Never replay a decision
+      // following an ambiguous network failure, a denial or a stale submission.
+      if (rpcError?.code === "PGRST202" && rpcError.message.includes(rpc)) {
+        queue = false;
+        ({ error: rpcError } = await this.supabase.rpc("decide_submitted_trip", args));
+      }
 
       if (rpcError) {
         throwIfBillingEntitlementError(rpcError);
@@ -622,6 +644,8 @@ export class SupabaseTripsRepository implements TripsRepository {
       if (!detail) {
         throw new AppError("NOT_FOUND", "Trip not found after decision", 404);
       }
+      if (!queue)
+        this.decisionPush?.sendDirect(detail.trip.orgId, detail.trip.ownerUserId);
       return detail;
     }
 
