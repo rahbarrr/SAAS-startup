@@ -2,6 +2,8 @@ import React, { useEffect, useState } from "react";
 import type { LocationObject } from "expo-location";
 import { assessCheckIn, checkInMaxAge } from "../services/locationFix";
 import { StyleSheet, Text, View } from "react-native";
+import { hasStoreCoordinates } from "../services/directions";
+import { LocationPreview } from "./LocationPreview";
 import { ActionSheet } from "./ActionSheet";
 import { VisitAction } from "./VisitAction";
 import type { MobileTripStop } from "../types";
@@ -44,6 +46,9 @@ export function CheckInModal({
   } = assessCheckIn(stop, currentCoords ?? null);
   const accuracy = currentCoords?.coords.accuracy;
   const isAccuracyPoor = accuracy == null || !(accuracy > 0 && accuracy <= 50);
+  const center = stop.geofence ?? stop;
+  const showArea =
+    stop.geofence?.enabled !== false && Number.isFinite(radius) && radius > 0;
   const isReading = currentCoords === undefined;
   const confirmDisabled = isSubmitting || isReading || !!issue;
 
@@ -63,6 +68,15 @@ export function CheckInModal({
         {stop.city ? `, ${stop.city}` : ""}
       </Text>
 
+      {showArea && hasStoreCoordinates(center) && (
+        <View style={styles.preview}>
+          <LocationPreview
+            center={center}
+            radiusMeters={radius}
+            label={`${stop.storeName} check-in area, ${radius} meter radius`}
+          />
+        </View>
+      )}
       <View style={styles.statusBox} accessibilityLiveRegion="polite">
         <View style={styles.row}>
           <Text style={styles.label}>Distance to store</Text>
@@ -93,7 +107,7 @@ export function CheckInModal({
         </View>
 
         <Text style={styles.label}>
-          {stop.geofence?.enabled !== false && Number.isFinite(radius) && radius > 0
+          {showArea && hasStoreCoordinates(center)
             ? `Check in within ${radius} m of the store using a fresh GPS reading.`
             : "Check-in requires an active store geofence."}
         </Text>
@@ -144,6 +158,7 @@ const useStyles = createThemedStyles((theme) =>
       color: theme.colors.textSecondary,
       marginBottom: 16,
     },
+    preview: { marginBottom: theme.space.sm },
     statusBox: {
       backgroundColor: theme.colors.canvasBg,
       borderRadius: 16,

@@ -1,6 +1,7 @@
-import { memo, useState } from "react";
-import { Platform, StyleSheet, Text, View } from "react-native";
+import { memo } from "react";
+import { StyleSheet, Text, View } from "react-native";
 import MapView, { Circle, Marker, Polyline } from "react-native-maps";
+import { StreetPreview, needsStreetTiles } from "./LocationPreview";
 import { hasStoreCoordinates } from "../services/directions";
 import { DEFAULT_GEOFENCE_RADIUS_METERS } from "../services/geofencing";
 import { createThemedStyles } from "../theme";
@@ -18,10 +19,30 @@ export const TripMap = memo(function TripMap({
     stop,
     coordinate: { latitude: stop.latitude, longitude: stop.longitude },
   }));
-  const [width, setWidth] = useState(0);
   if (!points.length) return null;
 
   const validOrigin = origin && hasStoreCoordinates(origin) ? origin : null;
+  if (needsStreetTiles) {
+    return (
+      <View style={styles.panel}>
+        <StreetPreview
+          points={[
+            ...(validOrigin ? [validOrigin] : []),
+            ...points.map(({ stop, coordinate }) => ({
+              ...coordinate,
+              number: stop.sequenceNumber,
+            })),
+          ]}
+          label={points
+            .map(({ stop }) => stop.sequenceNumber + ". " + stop.storeName)
+            .join(", ")}
+        />
+        <Text style={styles.caption}>
+          Straight lines show stop order. Use Directions for road navigation.
+        </Text>
+      </View>
+    );
+  }
   const coordinates = [
     ...(validOrigin ? [validOrigin] : []),
     ...points.map(({ coordinate }) => coordinate),
@@ -32,81 +53,9 @@ export const TripMap = memo(function TripMap({
   const south = Math.min(...latitudes);
   const east = Math.max(...longitudes);
   const west = Math.min(...longitudes);
-  const next = points.find(({ stop }) => stop.status === "planned" && stop.geofence?.enabled !== false);
-  if (Platform.OS === "android" && !process.env.EXPO_PUBLIC_GOOGLE_MAPS_ANDROID_KEY) {
-    const scale = Math.cos(((north + south) * Math.PI) / 360);
-    const span = Math.max((east - west) * scale, 0.00001);
-    const height = 146;
-    const ratio = Math.min(
-      Math.max(1, width - 40) / span,
-      (height - 40) / Math.max(north - south, 0.00001)
-    );
-    const projected = coordinates.map((p) => ({
-      x: width / 2 + (p.longitude - (east + west) / 2) * scale * ratio,
-      y: height / 2 - (p.latitude - (north + south) / 2) * ratio,
-    }));
-    return (
-      <View style={styles.panel}>
-        <Text style={styles.title} accessibilityRole="header">
-          Route preview
-        </Text>
-        <View
-          accessible
-          accessibilityLabel={points
-            .map(({ stop }) => stop.sequenceNumber + ". " + stop.storeName)
-            .join(", ")}
-          onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
-          style={{
-            height,
-            backgroundColor: theme.colors.primarySoft,
-            borderRadius: 8,
-            overflow: "hidden",
-          }}
-        >
-          {width > 0 &&
-            projected.map((p, i) => {
-              const previous = projected[i - 1];
-              if (!previous) return null;
-              const dx = p.x - previous.x,
-                dy = p.y - previous.y,
-                len = Math.hypot(dx, dy);
-              return (
-                <View
-                  key={i}
-                  style={{
-                    position: "absolute",
-                    left: (p.x + previous.x - len) / 2,
-                    top: (p.y + previous.y) / 2 - 1,
-                    width: len,
-                    height: 2,
-                    backgroundColor: theme.colors.primary,
-                    transform: [{ rotate: Math.atan2(dy, dx) + "rad" }],
-                  }}
-                />
-              );
-            })}
-          {width > 0 &&
-            points.map(({ stop }, i) => {
-              const p = projected[i + (validOrigin ? 1 : 0)]!;
-              return (
-                <Text
-                  key={stop.id}
-                  style={[
-                    styles.pin,
-                    { position: "absolute", top: p.y - 14, left: p.x - 14 },
-                  ]}
-                >
-                  {stop.sequenceNumber}
-                </Text>
-              );
-            })}
-        </View>
-        <Text style={styles.caption}>
-          Stop locations in route order. Use Directions for road navigation.
-        </Text>
-      </View>
-    );
-  }
+  const next = points.find(
+    ({ stop }) => stop.status === "planned" && stop.geofence?.enabled !== false
+  );
   return (
     <View style={styles.panel}>
       <Text accessibilityRole="header" style={styles.title}>
@@ -137,7 +86,11 @@ export const TripMap = memo(function TripMap({
           {validOrigin && <Marker coordinate={validOrigin} title="Trip origin" />}
           {next && (
             <Circle
-              center={next.stop.geofence && hasStoreCoordinates(next.stop.geofence) ? next.stop.geofence : next.coordinate}
+              center={
+                next.stop.geofence && hasStoreCoordinates(next.stop.geofence)
+                  ? next.stop.geofence
+                  : next.coordinate
+              }
               radius={next.stop.geofence?.radiusMeters ?? DEFAULT_GEOFENCE_RADIUS_METERS}
               strokeColor={theme.colors.primary}
               fillColor={`${theme.colors.primary}26`}

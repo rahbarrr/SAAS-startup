@@ -3,7 +3,6 @@ import {
   AppState,
   Alert,
   FlatList,
-  Platform,
   Pressable,
   StyleSheet,
   ScrollView,
@@ -13,7 +12,7 @@ import {
   View,
 } from "react-native";
 import NetInfo from "@react-native-community/netinfo";
-import MapView, { Marker } from "react-native-maps";
+import { LocationPreview } from "../components/LocationPreview";
 import {
   NavigationContainer,
   NavigationIndependentTree,
@@ -220,31 +219,11 @@ function DirectoryDetail({
       {store ? (
         <>
           {editStore && <VisitAction title="Edit store" onPress={editStore} />}
-          {hasStoreCoordinates(store) &&
-            (Platform.OS !== "android" ||
-              process.env.EXPO_PUBLIC_GOOGLE_MAPS_ANDROID_KEY) && (
-              <MapView
-                key={`${store.latitude}:${store.longitude}`}
-                accessibilityLabel={`Location of ${store.name}`}
-                style={styles.locationMap}
-                initialRegion={{
-                  latitude: store.latitude,
-                  longitude: store.longitude,
-                  latitudeDelta: 0.006,
-                  longitudeDelta: 0.006,
-                }}
-                scrollEnabled={false}
-                zoomEnabled={false}
-                pitchEnabled={false}
-                rotateEnabled={false}
-                userInterfaceStyle={theme.dark ? "dark" : "light"}
-              >
-                <Marker
-                  coordinate={{ latitude: store.latitude, longitude: store.longitude }}
-                  title={store.name}
-                />
-              </MapView>
-            )}
+          {hasStoreCoordinates(store) && (
+            <View style={styles.locationMap}>
+              <LocationPreview center={store} label={`Location of ${store.name}`} />
+            </View>
+          )}
           {hasStoreCoordinates(store) ? (
             <Pressable
               style={styles.row}
@@ -925,7 +904,7 @@ const useStyles = createThemedStyles((theme) =>
     assignmentMetric: { flexGrow: 1, flexShrink: 1, minWidth: 0, gap: 2 },
     assignmentValue: { color: theme.colors.textPrimary, fontSize: 24, fontWeight: "700", fontVariant: ["tabular-nums"] },
     assignmentPlaceholder: { height: 42, width: 96, backgroundColor: theme.colors.primarySoft, borderRadius: theme.radii.input },
-    locationMap: { height: 144, borderRadius: theme.radii.input, marginTop: 10 },
+    locationMap: { marginTop: theme.space.sm },
     search: {
       minHeight: 48,
       color: theme.colors.textPrimary,
