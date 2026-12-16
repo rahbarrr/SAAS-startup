@@ -65,7 +65,8 @@ export function TripSelectorScreen({
   const [pageError, setPageError] = useState<string | null>(null);
   const [cached, setCached] = useState(false);
   const requestVersion = useRef(0);
-  const [isLoading, setIsLoading] = useState(false);
+  const [loadState, setLoadState] = useState<"loading" | "refreshing" | "idle">("loading");
+  const isLoading = loadState !== "idle";
   const [loadingTripId, setLoadingTripId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [orgNameInput, setOrgNameInput] = useState("");
@@ -110,13 +111,13 @@ export function TripSelectorScreen({
   const lastPage = useRef<{ client: typeof reviewClient; search: string; reviewing: boolean; time: number } | null>(null);
 
   const loadTrips = useCallback(
-    async (cursor?: string) => {
+    async (cursor?: string, mode: "loading" | "refreshing" = "loading") => {
       const version = ++requestVersion.current;
       if (!cursor) lastPage.current = null;
       if (cursor) {
         setIsLoadingMore(true);
       } else {
-        setIsLoading(true);
+        setLoadState(mode);
         setIsLoadingMore(false);
         setErrorMessage(null);
       }
@@ -172,7 +173,7 @@ export function TripSelectorScreen({
         else setErrorMessage(message);
       } finally {
         if (version === requestVersion.current) {
-          setIsLoading(false);
+          setLoadState("idle");
           setIsLoadingMore(false);
         }
       }
@@ -192,6 +193,8 @@ export function TripSelectorScreen({
     };
   }, [loadTrips, reviewClient, reviewing, search]);
 
+  const refreshTrips = () => void loadTrips(undefined, "refreshing");
+
   const applySearch = (value: string) => {
     Keyboard.dismiss();
     const term = value.trim();
@@ -201,7 +204,7 @@ export function TripSelectorScreen({
     setCached(false);
     setNextCursor(null);
     setErrorMessage(null);
-    setIsLoading(true);
+    setLoadState("loading");
     setSearch(term);
   };
 
@@ -293,8 +296,8 @@ export function TripSelectorScreen({
                   initialNumToRender={5}
                   maxToRenderPerBatch={6}
                   windowSize={7}
-                  refreshing={isLoading && trips.length > 0}
-                  onRefresh={() => void loadTrips()}
+                  refreshing={loadState === "refreshing"}
+                  onRefresh={refreshTrips}
                   keyboardShouldPersistTaps="handled"
                   keyboardDismissMode="on-drag"
                   ListHeaderComponent={
@@ -424,11 +427,13 @@ export function TripSelectorScreen({
                         </Text>
                         <TouchableOpacity
                           style={styles.refreshBtn}
-                          onPress={() => void loadTrips()}
+                          onPress={refreshTrips}
                           disabled={isLoading || isLoadingMore}
                         >
                           <Text style={styles.refreshBtnText}>
-                            {isLoading ? "Refreshing…" : "Refresh"}
+                            {loadState === "loading" && trips.length === 0
+                              ? "Loading…"
+                              : isLoading ? "Refreshing…" : "Refresh"}
                           </Text>
                         </TouchableOpacity>
                       </View>
@@ -446,7 +451,7 @@ export function TripSelectorScreen({
                                 setTrips([]);
                                 setNextCursor(null);
                                 setCached(false);
-                                setIsLoading(true);
+                                setLoadState("loading");
                                 setProgressOnly(activeOnly);
                               }}
                             />

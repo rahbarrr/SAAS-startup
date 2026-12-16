@@ -153,7 +153,6 @@ export function WorkspaceOverview({
   const canManage = membership?.role === "manager" || isAdmin;
   const [todayItinerary, setTodayItinerary] = useState<MobileTrip | null>(null);
   const [todayPreview, setTodayPreview] = useState<TodayPreview | null>(null);
-  const [loadingMetrics, setLoadingMetrics] = useState(tab === "Home" && canManage);
   const [cachedMetrics, setCachedMetrics] = useState(false);
   const [metrics, setMetrics] = useState<MobileDashboardMetrics | null>(null);
   const [onlyUnread, setOnlyUnread] = useState(true);
@@ -175,7 +174,10 @@ export function WorkspaceOverview({
   const pageRequest = useRef<object | null>(null);
   const [today, setToday] = useState<MobileTripSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(tab !== "Profile");
+  const [loadState, setLoadState] = useState<"loading" | "refreshing" | "idle">(
+    tab === "Profile" ? "idle" : "loading"
+  );
+  const loading = loadState !== "idle";
   const [queued, setQueued] = useState<{ count: number; blocked: boolean } | null>(null);
   const [syncBusy, setSyncBusy] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -201,7 +203,7 @@ export function WorkspaceOverview({
 
   useEffect(() => {
     if (tab === "Profile" || !session.activeOrgId) {
-      setLoading(false);
+      setLoadState("idle");
       return;
     }
     if (tab === "Activity") {
@@ -214,7 +216,9 @@ export function WorkspaceOverview({
     }
     let current = true;
     const request = new AbortController();
-    setLoading(true);
+    // Cached rows may arrive before the network response. Only an explicit refresh
+    // should animate the native pull-to-refresh control on these screens.
+    setLoadState((state) => (state === "refreshing" ? state : "loading"));
     setLoadingPage(false);
     setPageError(null);
     setVisitCursor(null);
@@ -290,11 +294,10 @@ export function WorkspaceOverview({
           setError(cause instanceof Error ? cause.message : "Could not load workspace.");
         }
       } finally {
-        if (current) setLoading(false);
+        if (current) setLoadState("idle");
       }
     }
     if (tab === "Home" && canManage) {
-      setLoadingMetrics(true);
       const resource = isAdmin ? "dashboard:admin" : "dashboard:manager";
       void (async () => {
         try {
@@ -316,11 +319,12 @@ export function WorkspaceOverview({
             if (cacheScope) void saveWorkspaceSnapshot(cacheScope, resource, null).catch(() => {});
           }
         } finally {
-          if (current) setLoadingMetrics(false);
+          if (current) setLoadState("idle");
         }
       })();
+    } else {
+      void load();
     }
-    void load();
     return () => {
       current = false;
       request.abort();
@@ -465,7 +469,7 @@ export function WorkspaceOverview({
     if (!today) return onTrips();
     if (todayItinerary?.id === today.id)
       return onSelectTrip(todayItinerary, createClient(), checkInStopId);
-    setLoading(true);
+    setLoadState("loading");
     setError(null);
     try {
       const client = createClient();
@@ -473,7 +477,7 @@ export function WorkspaceOverview({
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not open trip.");
     } finally {
-      setLoading(false);
+      setLoadState("idle");
     }
   }
 
@@ -493,7 +497,16 @@ export function WorkspaceOverview({
   const stopCount = displayedRoute?.stops.length ?? 0;
   const visitedStopCount =
     displayedRoute?.stops.filter((stop) => stop.status === "visited").length ?? 0;
-  const refresh = () => setRevision((value) => value + 1);
+  const refreshing =
+    tab === "Home" || tab === "Activity"
+      ? loadState === "refreshing"
+      : tab === "Notifications"
+        ? loadingInbox
+        : loading;
+  const refresh = () => {
+    setLoadState("refreshing");
+    setRevision((value) => value + 1);
+  };
 
   const managementDashboard = tab === "Home" && canManage;
   const heading = (
@@ -603,7 +616,7 @@ export function WorkspaceOverview({
         maxToRenderPerBatch={6}
         windowSize={7}
         data={visits}
-        refreshing={loading && visits.length > 0}
+        refreshing={refreshing}
         onRefresh={refresh}
         keyExtractor={(item) => item.id}
         ListHeaderComponent={
@@ -827,7 +840,7 @@ export function WorkspaceOverview({
       refreshControl={
         tab === "Profile" ? undefined : (
           <RefreshControl
-            refreshing={tab === "Notifications" ? loadingInbox : loading}
+            refreshing={refreshing}
             onRefresh={refresh}
           />
         )
@@ -1144,7 +1157,7 @@ export function WorkspaceOverview({
                     </View>
                   ))}
                 </View>
-              ) : loadingMetrics ? (
+              ) : loading ? (
                 <View accessibilityLabel="Loading operations" style={[styles.metrics, compactNumbers && styles.metricsList]}>
                   {[0, 1, 2].map((item) => <View key={item} style={styles.kpiPlaceholder} />)}
                 </View>
