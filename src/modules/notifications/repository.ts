@@ -82,20 +82,22 @@ export class SupabaseNotificationsRepository implements NotificationsRepository 
     orgId: string;
     userId: string;
   }): Promise<OrgCommittedNotificationDataset> {
-    const [tripsRes, auditsRes, readsRes] = await Promise.all([
+    const loadAudits = (types: readonly string[]) =>
+      this.client
+        .from("trip_audit_events")
+        .select("*")
+        .eq("organization_id", params.orgId)
+        .in("event_type", types)
+        .order("created_at", { ascending: false })
+        .limit(200)
+        .returns<DbTripAuditEventRow[]>();
+    const [tripsRes, currentAudits, readsRes] = await Promise.all([
       this.client
         .from("trips")
         .select("*")
         .eq("organization_id", params.orgId)
         .returns<DbTripRow[]>(),
-      this.client
-        .from("trip_audit_events")
-        .select("*")
-        .eq("organization_id", params.orgId)
-        .in("event_type", [...NOTIFICATION_EVENT_TYPES])
-        .order("created_at", { ascending: false })
-        .limit(200)
-        .returns<DbTripAuditEventRow[]>(),
+      loadAudits(NOTIFICATION_EVENT_TYPES),
       this.client
         .from("in_app_notification_reads")
         .select("*")
@@ -104,6 +106,16 @@ export class SupabaseNotificationsRepository implements NotificationsRepository 
         .returns<DbInAppNotificationReadRow[]>(),
     ]);
 
+    // The API can ship before the manually approved reminder enum migrations.
+    // Retry only an invalid enum input. Keep identical RLS, workspace and row limits.
+    const auditsRes =
+      currentAudits.error?.code === "22P02"
+        ? await loadAudits(
+            NOTIFICATION_EVENT_TYPES.filter(
+              (type) => type !== "trip_upcoming" && type !== "checkout_due"
+            )
+          )
+        : currentAudits;
     if (tripsRes.error || auditsRes.error || readsRes.error) {
       throw new AppError(
         "INTERNAL_ERROR",
