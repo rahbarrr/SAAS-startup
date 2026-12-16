@@ -98,3 +98,67 @@ it("sends newly claimed events even when receipt lookup is down", async () => {
   expect(provider).toHaveBeenCalledTimes(2);
   expect(eq).toHaveBeenCalledWith("event_id", "new");
 });
+
+it("revokes only the claimed registration on invalid Expo tickets and receipts", async () => {
+  vi.stubEnv("CRON_SECRET", "test");
+  vi.stubEnv("EXPO_PUSH_ACCESS_TOKEN", "fixture");
+  const items = [
+    { event_id: "old", device_token: "device-a", attempts: 2, ticket_id: "receipt" },
+    { event_id: "new", device_token: "device-b", attempts: 1, ticket_id: null },
+  ];
+  const rpc = vi
+    .fn()
+    .mockResolvedValueOnce({ data: items })
+    .mockResolvedValue({ error: null });
+  const from = vi.fn();
+  admin.mockReturnValue({ rpc, from });
+  const invalid = { status: "error", details: { error: "DeviceNotRegistered" } };
+  vi.stubGlobal("fetch", async (url: string) =>
+    Response.json({
+      data: url.endsWith("getReceipts") ? { receipt: invalid } : [invalid],
+    })
+  );
+  expect(await (await POST(request("test"))).json()).toEqual({ accepted: 0 });
+  expect(rpc).toHaveBeenCalledTimes(3);
+  for (const item of items) {
+    expect(rpc).toHaveBeenCalledWith("revoke_invalid_trip_push_device", {
+      p_event_id: item.event_id,
+      p_device_token: item.device_token,
+      p_attempts: item.attempts,
+      p_ticket_id: item.ticket_id,
+    });
+  }
+  expect(from).not.toHaveBeenCalled();
+});
+
+it("reports a failed revocation without losing a later accepted ticket", async () => {
+  vi.stubEnv("CRON_SECRET", "test");
+  vi.stubEnv("EXPO_PUSH_ACCESS_TOKEN", "fixture");
+  const eq = vi.fn().mockReturnThis();
+  admin.mockReturnValue({
+    rpc: vi
+      .fn()
+      .mockResolvedValueOnce({
+        data: ["invalid", "valid"].map((device_token) => ({
+          device_token,
+          event_id: "event",
+          attempts: 1,
+          ticket_id: null,
+        })),
+      })
+      .mockResolvedValueOnce({ error: { message: "backend fault" } }),
+    from: () => ({ update: () => ({ eq }) }),
+  });
+  vi.stubGlobal("fetch", async () =>
+    Response.json({
+      data: [
+        { status: "error", details: { error: "DeviceNotRegistered" } },
+        { status: "ok", id: "accepted" },
+      ],
+    })
+  );
+  const response = await POST(request("test"));
+  expect(response.status).toBe(503);
+  expect(await response.json()).toEqual({ error: "Device cleanup failed" });
+  expect(eq).toHaveBeenCalledWith("device_token", "valid");
+});

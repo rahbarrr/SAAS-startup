@@ -24,6 +24,22 @@ export async function POST(request: Request) {
   };
   const pending = data.filter((item) => item.ticket_id);
   const sends = data.filter((item) => !item.ticket_id);
+  let cleanupFailed = false;
+  async function revokeInvalidDevice(item: {
+    event_id: string;
+    device_token: string;
+    attempts: number;
+    ticket_id: string | null;
+  }) {
+    const { error } = await db.rpc("revoke_invalid_trip_push_device", {
+      p_event_id: item.event_id,
+      p_device_token: item.device_token,
+      p_attempts: item.attempts,
+      p_ticket_id: item.ticket_id,
+    });
+    // Finish acknowledging the other tickets so they aren't sent again on retry.
+    if (error) cleanupFailed = true;
+  }
   async function reconcileReceipts() {
     if (!pending.length) return;
     const response = await fetch("https://exp.host/--/api/v2/push/getReceipts", {
@@ -38,6 +54,13 @@ export async function POST(request: Request) {
     for (const item of pending) {
       const receipt = receipts?.[item.ticket_id];
       if (!receipt) continue;
+      if (
+        receipt.status === "error" &&
+        receipt.details?.error === "DeviceNotRegistered"
+      ) {
+        await revokeInvalidDevice(item);
+        continue;
+      }
       const retry =
         receipt.status === "error" && receipt.details?.error === "MessageRateExceeded";
       if (receipt.status !== "ok" && receipt.status !== "error") continue;
@@ -82,15 +105,15 @@ export async function POST(request: Request) {
       const ticket = result.data[i];
       const validTicket =
         ticket?.status === "ok" && typeof ticket.id === "string" && ticket.id.length > 0;
-      if (validTicket || ticket?.details?.error === "DeviceNotRegistered") {
-        const queue = db.from("trip_push_outbox");
-        const write = validTicket
-          ? queue.update({
-              ticket_id: ticket.id,
-              next_attempt: new Date(Date.now() + 15 * 60_000).toISOString(),
-            })
-          : queue.delete();
-        const { error: ackError } = await write
+      if (ticket?.status === "error" && ticket.details?.error === "DeviceNotRegistered") {
+        await revokeInvalidDevice(item);
+      } else if (validTicket) {
+        const { error: ackError } = await db
+          .from("trip_push_outbox")
+          .update({
+            ticket_id: ticket.id,
+            next_attempt: new Date(Date.now() + 15 * 60_000).toISOString(),
+          })
           .eq("event_id", item.event_id)
           .eq("device_token", item.device_token)
           .eq("attempts", item.attempts);
@@ -99,7 +122,7 @@ export async function POST(request: Request) {
             { error: "Queue acknowledgement failed" },
             { status: 503 }
           );
-        if (ticket.status === "ok") accepted++;
+        accepted++;
       }
     }
     return Response.json({ accepted });
@@ -110,5 +133,7 @@ export async function POST(request: Request) {
   ]);
   if (receiptError.status === "rejected" || sendResult.status === "rejected")
     return Response.json({ error: "Expo temporarily unavailable" }, { status: 503 });
+  if (cleanupFailed)
+    return Response.json({ error: "Device cleanup failed" }, { status: 503 });
   return receiptError.value ?? sendResult.value;
 }

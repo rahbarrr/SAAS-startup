@@ -500,6 +500,59 @@ describe("PostgreSQL Schema, Migrations, RLS Policies, and Workflow Triggers", (
     expect(grants.rows[0]?.allowed).toBe(false);
   });
 
+  it("restricts invalid push cleanup to the worker and the exact registration and send", async () => {
+    await db.exec("begin");
+    try {
+      const token = "ExpoPushToken[synthetic-cleanup]";
+      const grants = await db.query(
+        `select role_name from unnest(array['anon','authenticated','service_role']) role_name
+         where has_function_privilege(role_name, 'public.revoke_invalid_trip_push_device(uuid,text,integer,text)', 'execute')`
+      );
+      expect(grants.rows).toEqual([{ role_name: "service_role" }]);
+      await db.query(
+        "insert into public.mobile_push_devices(expo_token,organization_id,user_id) values($1,$2,$3)",
+        [token, ORG_A_ID, FIONA_FIELD_ORG_A]
+      );
+      const { rows: events } = await db.query<{ id: string }>(
+        `insert into public.trip_audit_events(organization_id,trip_id,actor_user_id,event_type,new_status,location_event_key)
+         values ($1,$2,$3,'visit_upcoming','draft','cleanup:one'),
+                ($1,$2,$3,'visit_upcoming','draft','cleanup:two') returning id`,
+        [ORG_A_ID, FIONA_DRAFT_TRIP, FIONA_FIELD_ORG_A]
+      );
+      await db.exec("set local role service_role");
+      await db.query(
+        "update public.trip_push_outbox set attempts=2, ticket_id='current' where device_token=$1",
+        [token]
+      );
+      const revoke = (attempt: number, ticket: string | null) =>
+        db.query("select public.revoke_invalid_trip_push_device($1,$2,$3,$4)", [
+          events[0].id, token, attempt, ticket,
+        ]);
+      const counts = async () =>
+        (await db.query(
+          `select (select count(*)::int from public.mobile_push_devices where expo_token=$1) as devices,
+                  (select count(*)::int from public.trip_push_outbox where device_token=$1) as jobs`,
+          [token]
+        )).rows[0];
+      await revoke(1, "current");
+      await revoke(2, null);
+      await revoke(2, "old");
+      expect(await counts()).toEqual({ devices: 1, jobs: 2 });
+      await db.exec("savepoint refreshed");
+      await db.query(
+        "update public.mobile_push_devices set registered_at=registered_at+interval '1 second' where expo_token=$1",
+        [token]
+      );
+      await revoke(2, "current");
+      expect(await counts()).toEqual({ devices: 1, jobs: 2 });
+      await db.exec("rollback to refreshed");
+      await revoke(2, "current");
+      expect(await counts()).toEqual({ devices: 0, jobs: 0 });
+    } finally {
+      await db.exec("rollback");
+    }
+  });
+
   it("enforces cross-tenant isolation via RLS (Org B manager cannot see Org A stores, trips, visits, or evidence)", async () => {
     await runAsAuthenticatedUser(BRENDA_MANAGER_ORG_B, async () => {
       const orgAStores = await db.query<{ id: string }>(
