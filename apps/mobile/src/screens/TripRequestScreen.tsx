@@ -325,7 +325,11 @@ export function TripRequestScreen({
                     disabled={busy}
                     onPress={() => {
                       setStops((current) => current.filter((stop) => stop !== id));
-                      setSchedule(({ [id]: _removed, ...remaining }) => remaining);
+                      setSchedule((current) => {
+                        const remaining = { ...current };
+                        Reflect.deleteProperty(remaining, id);
+                        return remaining;
+                      });
                     }}
                   />
                 );

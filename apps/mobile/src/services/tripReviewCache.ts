@@ -24,7 +24,8 @@ export async function loadTripReview(
   try {
     const detail = await client.getTripReview(tripId, signal);
     if (scope && !signal.aborted) {
-      const { origin: _origin, ...trip } = detail.trip;
+      const trip = { ...detail.trip };
+      delete trip.origin;
       const executionStores = detail.executionStores?.map(
         ({ id, name, addressLine1, city }) => ({
           id,

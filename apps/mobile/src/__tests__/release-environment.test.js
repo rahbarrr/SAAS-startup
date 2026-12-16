@@ -1,3 +1,5 @@
+import process from "node:process";
+import { Buffer } from "node:buffer";
 import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import eas from "../../eas.json";

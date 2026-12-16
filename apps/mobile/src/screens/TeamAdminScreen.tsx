@@ -32,7 +32,7 @@ export function TeamAdminScreen({
   onBack: () => void;
   onSaved: (member: MobileTeamMember) => Promise<void>;
 }) {
-  const { theme, styles } = useStyles();
+  const { styles } = useStyles();
   const client = useMemo(
     () =>
       new FieldTrackMobileApiClient({

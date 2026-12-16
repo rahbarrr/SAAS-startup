@@ -9,7 +9,8 @@
     "ios": "expo run:ios",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "eas-build-pre-install": "node scripts/check-release-env.cjs"
+    "eas-build-pre-install": "node scripts/check-release-env.cjs",
+    "lint": "eslint src index.ts"
   },
   "dependencies": {
     "@react-native-community/datetimepicker": "9.2.1",

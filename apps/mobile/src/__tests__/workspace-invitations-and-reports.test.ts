@@ -155,11 +155,11 @@ describe("management report territories", () => {
     const report = await client.getOperationsReport("30d", territory);
     expect(report.territorySummary).toEqual(territorySummary);
     expect(report).not.toHaveProperty("repPerformance");
-    const url = new URL(fetcher.mock.calls[0]![0]);
+    const url = new URL(fetcher.mock.calls[0]?.[0] ?? "");
     expect(url.pathname).toBe("/api/orgs/current/reports");
     expect(Object.fromEntries(url.searchParams)).toEqual({ range: "30d", territory });
     await client.getOperationsReport("7d", "");
-    expect(fetcher.mock.calls[1]![0]).toBe(
+    expect(fetcher.mock.calls[1]?.[0]).toBe(
       `${baseUrl}/api/orgs/current/reports?range=7d`
     );
   });

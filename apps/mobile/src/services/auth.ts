@@ -18,7 +18,7 @@ export function invitationToken(input: string, baseUrl: string): string {
   if (url.origin !== new URL(baseUrl).origin || url.username || url.password || url.hash)
     throw invalid;
   const direct = /^\/invite\/([A-Za-z0-9_-]{16,256})\/?$/.exec(url.pathname);
-  if (direct && !url.search) return direct[1]!;
+  if (direct?.[1] && !url.search) return direct[1];
   const param = url.pathname === "/signup" ? "invite_token"
     : url.pathname === "/onboarding" ? "token" : null;
   const token = param && url.searchParams.get(param);
@@ -184,11 +184,11 @@ export function resolveDefaultApiBaseUrl(options?: {
   return "http://localhost:3000";
 }
 
-export class MobileAuthService {
-  private static cachedSession: MobileAuthSession | null = null;
-  private static locationRevision = 0;
+class MobileAuthServiceImpl {
+  private cachedSession: MobileAuthSession | null = null;
+  private locationRevision = 0;
 
-  static async getLocationContext() {
+  async getLocationContext() {
     const revision = this.locationRevision;
     const session = await this.getSavedSession();
     if (revision !== this.locationRevision) return null;
@@ -197,7 +197,7 @@ export class MobileAuthService {
     return context && { ...context, revision };
   }
 
-  private static async clearLocationPreferences() {
+  private async clearLocationPreferences() {
     // Invalidate pending Android permission dialogs even on a return to the same workspace.
     this.locationRevision++;
     await Promise.all([
@@ -206,16 +206,16 @@ export class MobileAuthService {
     ]);
   }
 
-  private static readonly refreshInFlight = new Map<
+  private readonly refreshInFlight = new Map<
     string,
     Promise<MobileAuthSession | null>
   >();
 
-  private static refreshScope(session: MobileAuthSession): string {
+  private refreshScope(session: MobileAuthSession): string {
     return JSON.stringify([session.baseUrl, session.user.id, session.refreshToken]);
   }
 
-  static async refreshSessionIfNeeded(): Promise<MobileAuthSession | null> {
+  async refreshSessionIfNeeded(): Promise<MobileAuthSession | null> {
     const session = await this.getSavedSession();
     if (!session?.expiresAt || session.expiresAt * 1000 > Date.now() + 120_000)
       return session;
@@ -266,11 +266,11 @@ export class MobileAuthService {
     return task;
   }
 
-  static resetMemoryCache(): void {
+  resetMemoryCache(): void {
     this.cachedSession = null;
   }
 
-  static async getSavedSession(): Promise<MobileAuthSession | null> {
+  async getSavedSession(): Promise<MobileAuthSession | null> {
     if (this.cachedSession) {
       return { ...this.cachedSession };
     }
@@ -292,7 +292,7 @@ export class MobileAuthService {
     return null;
   }
 
-  static async saveSession(session: MobileAuthSession, newLogin = false): Promise<void> {
+  async saveSession(session: MobileAuthSession, newLogin = false): Promise<void> {
     if (process.env.EXPO_PUBLIC_FIELDTRACK_CHANNEL === "production")
       session = { ...session, baseUrl: normalizeApiBaseUrl(session.baseUrl) };
     const previous = locationContext(this.cachedSession);
@@ -307,7 +307,7 @@ export class MobileAuthService {
     }
   }
 
-  static async clearSession(): Promise<void> {
+  async clearSession(): Promise<void> {
     this.cachedSession = null;
     await Promise.all([
       this.clearLocationPreferences(),
@@ -319,7 +319,7 @@ export class MobileAuthService {
    * Authenticates the employee against the FieldTrack backend (`POST /api/auth/login`),
    * resolves their active organization memberships, and stores the session in SecureStore.
    */
-  static async signInWithPassword(params: {
+  async signInWithPassword(params: {
     baseUrl: string;
     email: string;
     password: string;
@@ -394,7 +394,7 @@ export class MobileAuthService {
    * Re-fetches the user's active organizations from `GET /api/orgs` using the Bearer token
    * and updates the persisted session. Self-heals cached sessions after workspace onboarding.
    */
-  static async refreshOrganizations(
+  async refreshOrganizations(
     session?: MobileAuthSession | null,
     joinedOrgId?: string
   ): Promise<MobileAuthSession | null> {
@@ -441,7 +441,7 @@ export class MobileAuthService {
     return updated;
   }
 
-  static async updateActiveSelection(params: {
+  async updateActiveSelection(params: {
     activeOrgId?: string | null;
     activeTripId?: string | null;
   }): Promise<MobileAuthSession | null> {
@@ -457,3 +457,5 @@ export class MobileAuthService {
     return updated;
   }
 }
+
+export const MobileAuthService = new MobileAuthServiceImpl();

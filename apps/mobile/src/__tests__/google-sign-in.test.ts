@@ -52,7 +52,8 @@ it("uses the HTTPS callback and exchanges the returned code with the original ve
 
   const { googleSignIn } = await import("../services/googleSignIn");
   expect(await googleSignIn(backend)).toEqual({ activeOrgId: "workspace" });
-  const [authorizeUrl, appRedirect] = browser.mock.lastCall!;
+  if (!browser.mock.lastCall) throw new Error("Sign-in browser did not open");
+    const [authorizeUrl, appRedirect] = browser.mock.lastCall;
   const authorization = new URL(authorizeUrl);
   expect(authorization.searchParams.get("provider")).toBe("google");
   expect(authorization.searchParams.get("redirect_to")).toBe(

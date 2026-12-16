@@ -99,7 +99,9 @@ export function RouteEditor({
               android_ripple={{ color: theme.colors.primarySoft }}
               style={[styles.mode, value.travelMode === mode && styles.chosen]}
             >
-              <Text style={styles.link}>{mode[0]!.toUpperCase() + mode.slice(1)}</Text>
+              <Text style={styles.link}>
+                {mode.charAt(0).toUpperCase() + mode.slice(1)}
+              </Text>
             </Pressable>
           ))}
         </View>

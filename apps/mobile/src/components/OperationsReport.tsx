@@ -106,7 +106,10 @@ export const OperationsReport = memo(function OperationsReport({
     ];
     const series = (report?.tripsByStatus ?? [])
       .filter(({ count }) => count > 0)
-      .map((status, index) => ({ ...status, color: colors[index % colors.length]! }));
+      .map((status, index) => ({
+        ...status,
+        color: colors[index % colors.length] ?? theme.colors.primary,
+      }));
     return {
       weeks,
       max: Math.max(1, ...weeks.map(({ target }) => target)),

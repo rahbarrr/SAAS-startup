@@ -863,7 +863,7 @@ export function WorkspaceOverview({
               {(["system", "light", "dark"] as const).map((mode) => (
                 <VisitAction
                   key={mode}
-                  title={mode[0]!.toUpperCase() + mode.slice(1)}
+                  title={mode.charAt(0).toUpperCase() + mode.slice(1)}
                   checked={appearance.preference === mode}
                   onPress={() => appearance.select(mode)}
                 />

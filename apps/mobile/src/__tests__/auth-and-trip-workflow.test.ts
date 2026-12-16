@@ -21,7 +21,7 @@ vi.mock("expo-secure-store", () => ({
     return Promise.resolve();
   }),
   deleteItemAsync: vi.fn((key: string) => {
-    delete store[key];
+    Reflect.deleteProperty(store, key);
     return Promise.resolve();
   }),
 }));
@@ -283,7 +283,7 @@ describe("FieldTrack Mobile Auth & Trip Loading Workflow", () => {
     await expect(
       client.listTripsPage({
         ownerUserId: "emp-1",
-        cursor: first.nextCursor!,
+        cursor: first.nextCursor ?? undefined,
         search: "Mumbai",
       })
     ).resolves.toEqual({ items: [{ id: "trip-2" }], nextCursor: null });

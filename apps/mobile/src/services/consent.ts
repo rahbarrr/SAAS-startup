@@ -15,12 +15,12 @@ function defaultState(): GeofenceConsentState {
 
 type RevocationListener = () => Promise<void> | void;
 
-export class ConsentManager {
-  private static revocationListeners: Set<RevocationListener> = new Set();
-  private static revocation = 0;
+class ConsentManagerImpl {
+  private revocationListeners: Set<RevocationListener> = new Set();
+  private revocation = 0;
 
   /** Discard any in-flight permission reads when the runtime is reset. */
-  static resetMemoryCache(): void {
+  resetMemoryCache(): void {
     this.revocation++;
   }
 
@@ -28,7 +28,7 @@ export class ConsentManager {
    * Registers a callback invoked immediately whenever consent is revoked
    * (e.g., to deregister active OS geofences).
    */
-  static onConsentRevoked(listener: RevocationListener): () => void {
+  onConsentRevoked(listener: RevocationListener): () => void {
     this.revocationListeners.add(listener);
     return () => {
       this.revocationListeners.delete(listener);
@@ -39,7 +39,7 @@ export class ConsentManager {
    * Loads the current employee consent state from persistent secure storage
    * and synchronizes live OS foreground/background permission states.
    */
-  static async getConsentState(expectedScope?: string | null): Promise<GeofenceConsentState> {
+  async getConsentState(expectedScope?: string | null): Promise<GeofenceConsentState> {
     const revision = this.revocation;
     const context = await MobileAuthService.getLocationContext();
     if (context?.role !== "field_employee" ||
@@ -68,11 +68,11 @@ export class ConsentManager {
   /**
    * Refreshes the OS permission status from expo-location.
    */
-  static async refreshPermissions(): Promise<GeofenceConsentState> {
+  async refreshPermissions(): Promise<GeofenceConsentState> {
     return this.getConsentState();
   }
 
-  private static async syncOsPermissions(state: GeofenceConsentState): Promise<void> {
+  private async syncOsPermissions(state: GeofenceConsentState): Promise<void> {
     try {
       const fg = await Location.getForegroundPermissionsAsync();
       const hasPreciseAccuracy =
@@ -94,7 +94,7 @@ export class ConsentManager {
   /**
    * Step 1: Employee grants explicit consent in the app UI.
    */
-  static async grantConsent(): Promise<GeofenceConsentState> {
+  async grantConsent(): Promise<GeofenceConsentState> {
     const context = await MobileAuthService.getLocationContext();
     if (context?.role !== "field_employee")
       throw new Error("An active employee workspace is required for nearby reminders.");
@@ -108,7 +108,7 @@ export class ConsentManager {
    * Step 2: Request foreground location permission.
    * Must be called before background location permission can be requested.
    */
-  static async requestForegroundPermission(): Promise<boolean> {
+  async requestForegroundPermission(): Promise<boolean> {
     const state = await this.getConsentState();
     if (!state.consented) {
       throw new Error(
@@ -127,7 +127,7 @@ export class ConsentManager {
    * Step 3: Request background location permission.
    * Must only be called after foreground permission has been granted.
    */
-  static async requestBackgroundPermission(): Promise<boolean> {
+  async requestBackgroundPermission(): Promise<boolean> {
     const state = await this.getConsentState();
     if (!state.consented) {
       throw new Error(
@@ -149,7 +149,7 @@ export class ConsentManager {
    * Immediately clears consent, marks revokedAt timestamp, and triggers registered
    * revocation listeners to stop active geofence monitoring.
    */
-  static async revokeConsent(): Promise<GeofenceConsentState> {
+  async revokeConsent(): Promise<GeofenceConsentState> {
     this.revocation++;
     const state = defaultState();
     state.revokedAt = new Date().toISOString();
@@ -178,8 +178,10 @@ export class ConsentManager {
   /**
    * Verifies if geofencing is fully authorized (consent + foreground + background).
    */
-  static async isGeofencingAuthorized(expectedScope?: string | null): Promise<boolean> {
+  async isGeofencingAuthorized(expectedScope?: string | null): Promise<boolean> {
     const state = await this.getConsentState(expectedScope);
     return state.consented && state.foregroundGranted && state.backgroundGranted;
   }
 }
+
+export const ConsentManager = new ConsentManagerImpl();

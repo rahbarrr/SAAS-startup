@@ -166,19 +166,19 @@ TaskManager.defineTask(FIELDTRACK_LIVE_TRACKING_TASK, async ({ data, error }) =>
   if (latest) await record(latest, "mobile_background");
 });
 
-export class LiveTrackingManager {
-  static subscribeState(listener: TrackingStateListener) {
+class LiveTrackingManagerImpl {
+  subscribeState(listener: TrackingStateListener) {
     listeners.add(listener);
     listener({ ...state });
     return () => {
       listeners.delete(listener);
     };
   }
-  static getState() {
+  getState() {
     return { ...state };
   }
 
-  static async startTracking(
+  async startTracking(
     trip: MobileTrip,
     client: FieldTrackMobileApiClient,
     employeeId: string
@@ -260,11 +260,11 @@ export class LiveTrackingManager {
     }
   }
 
-  static async recordForegroundFix(fix: Location.LocationObject) {
+  async recordForegroundFix(fix: Location.LocationObject) {
     if (active) await record(fix, "mobile_foreground");
   }
 
-  static async retryPendingStop() {
+  async retryPendingStop() {
     if (active || opening || stopping) return;
     stopping = closeSession("Close interrupted GPS session").finally(() => {
       stopping = undefined;
@@ -272,7 +272,7 @@ export class LiveTrackingManager {
     await stopping;
   }
 
-  static stopTracking(_client?: FieldTrackMobileApiClient, reason = "Trip GPS stopped") {
+  stopTracking(_client?: FieldTrackMobileApiClient, reason = "Trip GPS stopped") {
     generation++;
     active = undefined;
     publish(initial);
@@ -285,6 +285,8 @@ export class LiveTrackingManager {
     return stopping;
   }
 }
+
+export const LiveTrackingManager = new LiveTrackingManagerImpl();
 
 ConsentManager.onConsentRevoked(async () => {
   await LiveTrackingManager.stopTracking(undefined, "Consent revoked");
