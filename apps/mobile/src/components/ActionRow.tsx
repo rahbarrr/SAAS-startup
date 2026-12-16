@@ -38,7 +38,11 @@ export function ActionRow({
         <Text style={styles.title}>{title}</Text>
         {detail && <Text style={styles.detail}>{detail}</Text>}
       </View>
-      <NativeIcon name={selected ? "check" : "next"} size={18} color={theme.colors.link} />
+      <NativeIcon
+        name={selected ? "check" : "next"}
+        size={18}
+        color={theme.colors.link}
+      />
     </Pressable>
   );
 }

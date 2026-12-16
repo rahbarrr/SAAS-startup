@@ -201,7 +201,9 @@ export function BriefingScreen({
         </View>
       }
       ListEmptyComponent={
-        report ? <Text style={styles.text}>No suggested follow-ups today.</Text> : undefined
+        report ? (
+          <Text style={styles.text}>No suggested follow-ups today.</Text>
+        ) : undefined
       }
       renderItem={({ item }) => {
         const status = decisions[`${report?.briefingDate}:${item.id}`] ?? item.status;

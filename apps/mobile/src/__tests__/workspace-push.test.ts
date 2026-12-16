@@ -29,10 +29,16 @@ vi.mock("expo-secure-store", () => ({
 }));
 vi.mock("react-native", () => ({ Platform: { OS: "android" } }));
 vi.mock("../services/api", () => ({
-  FieldTrackMobileApiClient: class { updatePushDevice = mocks.update; },
+  FieldTrackMobileApiClient: class {
+    updatePushDevice = mocks.update;
+  },
 }));
 
-import { notifyBlockedSync, setWorkspacePush, watchWorkspacePushToken } from "../services/workspacePush";
+import {
+  notifyBlockedSync,
+  setWorkspacePush,
+  watchWorkspacePushToken,
+} from "../services/workspacePush";
 
 const session: MobileAuthSession = {
   baseUrl: "https://fieldtrack.example",
@@ -42,7 +48,11 @@ const session: MobileAuthSession = {
   activeOrgId: "workspace-a",
 };
 const deviceToken: DevicePushToken = { type: "android", data: "next-native-token" };
-const original = { token: "ExpoPushToken[original]", userId: "employee-a", orgId: "workspace-a" };
+const original = {
+  token: "ExpoPushToken[original]",
+  userId: "employee-a",
+  orgId: "workspace-a",
+};
 const rotated = { ...original, token: "ExpoPushToken[rotated]" };
 let stored: string | null;
 let dispose: ReturnType<typeof watchWorkspacePushToken>;
@@ -54,8 +64,12 @@ beforeEach(() => {
   vi.stubEnv("EXPO_PUBLIC_API_BASE_URL", session.baseUrl);
   stored = JSON.stringify(original);
   mocks.read.mockImplementation(async () => stored);
-  mocks.write.mockImplementation(async (_key, value: string) => { stored = value; });
-  mocks.clear.mockImplementation(async () => { stored = null; });
+  mocks.write.mockImplementation(async (_key, value: string) => {
+    stored = value;
+  });
+  mocks.clear.mockImplementation(async () => {
+    stored = null;
+  });
   mocks.permissions.mockResolvedValue({ granted: true });
   mocks.expoToken.mockResolvedValue({ data: rotated.token });
 });
@@ -100,7 +114,9 @@ describe("workspace notification token rotation", () => {
     mocks.emit?.(deviceToken);
     await setWorkspacePush(session, false);
 
-    expect(mocks.expoToken).toHaveBeenCalledWith(expect.objectContaining({ devicePushToken: deviceToken }));
+    expect(mocks.expoToken).toHaveBeenCalledWith(
+      expect.objectContaining({ devicePushToken: deviceToken })
+    );
     expect(mocks.update.mock.calls).toEqual([
       [original.token, false],
       [rotated.token, true],
@@ -109,7 +125,11 @@ describe("workspace notification token rotation", () => {
     expect(stored).toBeNull();
   });
 
-  it.each([null, { ...original, userId: "employee-b" }, { ...original, orgId: "workspace-b" }])(
+  it.each([
+    null,
+    { ...original, userId: "employee-b" },
+    { ...original, orgId: "workspace-b" },
+  ])(
     "ignores a rotation without an opt-in for this workspace and account (%j)",
     async (registration) => {
       stored = registration && JSON.stringify(registration);
@@ -118,11 +138,13 @@ describe("workspace notification token rotation", () => {
       await setWorkspacePush(session, false);
       expect(mocks.expoToken).not.toHaveBeenCalled();
       expect(mocks.update.mock.calls.filter(([, enabled]) => enabled)).toEqual([]);
-    },
+    }
   );
 
   it("keeps a failed replacement available for revocation", async () => {
-    mocks.update.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("Response lost"));
+    mocks.update
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error("Response lost"));
     dispose = watchWorkspacePushToken(session);
     mocks.emit?.(deviceToken);
     await setWorkspacePush(session, false);
