@@ -753,6 +753,8 @@ describe("PostgreSQL Schema, Migrations, RLS Policies, and Workflow Triggers", (
                 ($1,$2,$3,'visit_upcoming','draft','cleanup:two') returning id`,
         [ORG_A_ID, FIONA_DRAFT_TRIP, FIONA_FIELD_ORG_A]
       );
+      const eventId = events[0]?.id;
+      if (!eventId) throw new Error("Expected a pending reminder for the cleanup test");
       await db.exec("set local role service_role");
       await db.query(
         "update public.trip_push_outbox set attempts=2, ticket_id='current' where device_token=$1",
@@ -760,7 +762,7 @@ describe("PostgreSQL Schema, Migrations, RLS Policies, and Workflow Triggers", (
       );
       const revoke = (attempt: number, ticket: string | null) =>
         db.query("select public.revoke_invalid_trip_push_device($1,$2,$3,$4)", [
-          events[0].id,
+          eventId,
           token,
           attempt,
           ticket,
