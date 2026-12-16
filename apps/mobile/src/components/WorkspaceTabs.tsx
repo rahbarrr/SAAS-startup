@@ -1,6 +1,14 @@
 import { memo } from "react";
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import {
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { NativeIcon, type NativeIconName } from "./NativeIcon";
+import { useReducedMotion } from "./useReducedMotion";
 import { createThemedStyles } from "../theme";
 import type { MobileOrganizationMembership } from "../types";
 
@@ -25,25 +33,28 @@ const trips: Destination = { screen: "Trips", label: "Trips", icon: "trips" };
 const visits: Destination = { screen: "Check In", label: "Visits", icon: "visits" };
 const team: Destination = { screen: "Team", label: "Team", icon: "team" };
 const overview: Destination = { screen: "Home", label: "Overview", icon: "calendar" };
-const workspaceDestinations: Record<MobileOrganizationMembership["role"], readonly Destination[]> = {
+const workspaceDestinations: Record<
+  MobileOrganizationMembership["role"],
+  readonly Destination[]
+> = {
   field_employee: [
-            { screen: "Home", label: "Today", icon: "home" },
-            trips,
-            { ...visits, screen: "Activity" },
-            { screen: "Stores", label: "Stores", icon: "store" },
-          ],
+    { screen: "Home", label: "Today", icon: "home" },
+    trips,
+    { ...visits, screen: "Activity" },
+    { screen: "Stores", label: "Stores", icon: "store" },
+  ],
   manager: [
-            overview,
-            { screen: "Approvals", label: "Approvals", icon: "approvals" },
-            trips,
-            team,
-          ],
+    overview,
+    { screen: "Approvals", label: "Approvals", icon: "approvals" },
+    trips,
+    team,
+  ],
   admin: [
-          overview,
-          { screen: "Reports", label: "Reports", icon: "reports" },
-          team,
-          { screen: "Profile", label: "Settings", icon: "settings" },
-        ],
+    overview,
+    { screen: "Reports", label: "Reports", icon: "reports" },
+    team,
+    { screen: "Profile", label: "Settings", icon: "settings" },
+  ],
 };
 
 export const WorkspaceTabs = memo(function WorkspaceTabs({
@@ -57,7 +68,8 @@ export const WorkspaceTabs = memo(function WorkspaceTabs({
   rail: boolean;
   onSelect: (tab: WorkspaceTab) => void;
 }) {
-  const { styles, theme } = useStyles();
+  const { styles } = useStyles();
+  const reducedMotion = useReducedMotion();
   const { width, fontScale } = useWindowDimensions();
   const compactLabels = !rail && width / fontScale < 245;
 
@@ -65,44 +77,78 @@ export const WorkspaceTabs = memo(function WorkspaceTabs({
 
   return (
     <View style={[styles.bar, rail && styles.rail]} accessibilityRole="tablist">
-      {destinations.map(({ screen, label, icon }) => {
-        const active =
-          screen === selected || (screen === "Activity" && selected === "Check In");
-        const visibleLabel = compactLabels && label === "Approvals"
-          ? "Review"
-          : compactLabels && label === "Overview" ? "Home" : label;
-        return (
-          <Pressable
-            key={screen}
-            accessibilityRole="tab"
-            accessibilityLabel={label}
-            accessibilityState={{ selected: active }}
-            onPress={() => onSelect(screen)}
-            style={({ pressed }) => [
-              styles.tab,
-              rail && styles.railTab,
-              pressed && styles.pressed,
-            ]}
-          >
-            <View style={[styles.indicator, active && styles.selected]}>
-              <NativeIcon
-                name={icon}
-                color={active ? theme.colors.link : theme.colors.textMuted}
-                size={20}
-              />
-            </View>
-            <Text
-              adjustsFontSizeToFit={compactLabels}
-              minimumFontScale={compactLabels ? 0.8 : undefined}
-              numberOfLines={rail ? undefined : 1}
-              style={[styles.label, !rail && styles.bottomLabel, active && styles.selectedLabel]}
-            >
-              {visibleLabel}
-            </Text>
-          </Pressable>
-        );
-      })}
+      {destinations.map((item) => (
+        <TabButton
+          key={item.screen}
+          item={item}
+          active={
+            item.screen === selected ||
+            (item.screen === "Activity" && selected === "Check In")
+          }
+          onSelect={onSelect}
+          rail={rail}
+          compactLabels={compactLabels}
+          ripple={Platform.OS === "android" && !reducedMotion}
+        />
+      ))}
     </View>
+  );
+});
+
+const TabButton = memo(function TabButton({
+  item: { screen, label, icon },
+  active,
+  onSelect,
+  rail,
+  compactLabels,
+  ripple,
+}: {
+  item: Destination;
+  active: boolean;
+  onSelect: (tab: WorkspaceTab) => void;
+  rail: boolean;
+  compactLabels: boolean;
+  ripple: boolean;
+}) {
+  const { styles, theme } = useStyles();
+  const visibleLabel =
+    compactLabels && label === "Approvals"
+      ? "Review"
+      : compactLabels && label === "Overview"
+        ? "Home"
+        : label;
+  const tabStyle = [styles.tab, rail && styles.railTab];
+  return (
+    <Pressable
+      accessibilityRole="tab"
+      accessibilityLabel={label}
+      accessibilityState={{ selected: active }}
+      onPress={() => onSelect(screen)}
+      android_ripple={
+        ripple ? { color: theme.colors.primary + "30", borderless: false } : undefined
+      }
+      style={ripple ? tabStyle : ({ pressed }) => [tabStyle, pressed && styles.pressed]}
+    >
+      <View style={[styles.indicator, active && styles.selected]}>
+        <NativeIcon
+          name={icon}
+          color={active ? theme.colors.link : theme.colors.textMuted}
+          size={20}
+        />
+      </View>
+      <Text
+        adjustsFontSizeToFit={compactLabels}
+        minimumFontScale={compactLabels ? 0.8 : undefined}
+        numberOfLines={rail ? undefined : 1}
+        style={[
+          styles.label,
+          !rail && styles.bottomLabel,
+          active && styles.selectedLabel,
+        ]}
+      >
+        {visibleLabel}
+      </Text>
+    </Pressable>
   );
 });
 
