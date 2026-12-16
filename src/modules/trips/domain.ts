@@ -37,6 +37,7 @@ export const TRIP_AUDIT_EVENT_TYPES = [
   "stop_missed",
   "stop_delayed",
   "journey_recorded",
+  "trip_upcoming",
   "visit_upcoming",
   "checkout_due",
 ] as const;

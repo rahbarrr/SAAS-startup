@@ -485,6 +485,200 @@ describe("PostgreSQL Schema, Migrations, RLS Policies, and Workflow Triggers", (
     }
   );
 
+  it("rejects invented trip starts and review requests without an owner transition", async () => {
+    for (const kind of [
+      "trip_started",
+      "trip_submitted",
+      "trip_resubmitted",
+      "trip_upcoming",
+    ]) {
+      await expect(
+        runAsAuthenticatedUser(FIONA_FIELD_ORG_A, () =>
+          db.query(
+            `insert into public.trip_audit_events(organization_id,trip_id,actor_user_id,event_type,old_status,new_status)
+             values ($1,$2,$3,$4,'draft','submitted')`,
+            [ORG_A_ID, FIONA_DRAFT_TRIP, FIONA_FIELD_ORG_A, kind]
+          )
+        )
+      ).rejects.toMatchObject({ code: "42501" });
+    }
+  });
+
+  it("queues one scoped review per submission, cancels it on decision and announces verified start once", async () => {
+    await db.exec("begin");
+    try {
+      const as = async (user?: string) => {
+        await db.exec(user ? "set local role authenticated" : "reset role");
+        await db.query("select set_config('request.jwt.claim.sub',$1,true)", [
+          user ?? "",
+        ]);
+      };
+      const submit = () =>
+        db.query(
+          `update public.trips set status='submitted',submitted_at=now(),
+           pending_review_event='trip_started' where id=$1`,
+          [FIONA_DRAFT_TRIP]
+        );
+      const audit = (resubmit = false) =>
+        db.query(
+          `insert into public.trip_audit_events(organization_id,trip_id,actor_user_id,event_type,old_status,new_status)
+           values ($1,$2,auth.uid(),$3,$4,'submitted') returning id`,
+          [
+            ORG_A_ID,
+            FIONA_DRAFT_TRIP,
+            resubmit ? "trip_resubmitted" : "trip_submitted",
+            resubmit ? "changes_requested" : "draft",
+          ]
+        );
+      const deny = async (action: () => Promise<unknown>) => {
+        await db.exec("savepoint forged");
+        await expect(action()).rejects.toMatchObject({ code: "42501" });
+        await db.exec("rollback to forged");
+      };
+      const recipients = async (kind: string) =>
+        (
+          await db.query<{ user_id: string }>(
+            `select q.user_id from public.trip_push_outbox q
+           join public.trip_audit_events e on e.id=q.event_id
+           where e.trip_id=$1 and e.event_type=$2 order by q.user_id`,
+            [FIONA_DRAFT_TRIP, kind]
+          )
+        ).rows.map((row) => row.user_id);
+      const decide = (decision: string) =>
+        db.query("select public.decide_submitted_trip($1,$2,$3,'Review decision')", [
+          ORG_A_ID,
+          FIONA_DRAFT_TRIP,
+          decision,
+        ]);
+      await db.query(
+        "update public.visits set checked_out_at=now(),status='submitted' where id=$1",
+        [FIONA_VISIT_ID]
+      );
+      // A second manager in the same organization has no access to Fiona's team.
+      await db.query(
+        `update public.organization_members set role='manager',status='active'
+         where organization_id=$1 and user_id=$2`,
+        [ORG_A_ID, IVAN_INVITED_ORG_A]
+      );
+      await db.exec(`insert into public.mobile_push_devices(expo_token,organization_id,user_id)
+        select 'ExpoPushToken['||id||']',organization_id,user_id from public.organization_members`);
+
+      await as(FIONA_FIELD_ORG_A);
+      await submit();
+      await deny(() => audit(true));
+      await as(MARCUS_MANAGER_ORG_A);
+      await deny(audit);
+      await as(FIONA_FIELD_ORG_A);
+      await audit();
+      const rearm = await db.query(
+        "update public.trips set pending_review_event='trip_submitted' where id=$1 returning id",
+        [FIONA_DRAFT_TRIP]
+      );
+      expect(rearm.rows).toEqual([]);
+      await deny(audit);
+      await as();
+      const reviewers = [ALICE_ADMIN_ORG_A, MARCUS_MANAGER_ORG_A];
+      expect(await recipients("trip_submitted")).toEqual(reviewers);
+      expect(
+        (await db.query("select * from public.claim_trip_push_work()")).rows
+      ).toHaveLength(2);
+      await as(MARCUS_MANAGER_ORG_A);
+      await decide("changes_requested");
+      await as(FIONA_FIELD_ORG_A);
+      await submit();
+      await deny(audit);
+      await audit(true);
+      await as();
+      expect(await recipients("trip_submitted")).toEqual([]);
+      expect(await recipients("trip_resubmitted")).toEqual(reviewers);
+      await as(MARCUS_MANAGER_ORG_A);
+      await decide("approved");
+      await as();
+      expect(await recipients("trip_resubmitted")).toEqual([]);
+      expect(await recipients("trip_started")).toEqual([]);
+
+      await as(FIONA_FIELD_ORG_A);
+      const checkIn = () =>
+        db.query(
+          `select id from public.check_in_trip_stop($1,$2,'start-trip',41.8837,-87.6324,
+           5,'captured_unverified','manual',clock_timestamp())`,
+          [ORG_A_ID, "60000000-0000-4000-8000-000000000001"]
+        );
+      const first = await checkIn();
+      expect((await checkIn()).rows).toEqual(first.rows);
+      await as();
+      expect(await recipients("trip_started")).toEqual([...reviewers, FIONA_FIELD_ORG_A]);
+      // Claim-time checks exclude the former manager after reassignment.
+      await db.query(
+        "update public.organization_members set manager_user_id=$1 where organization_id=$2 and user_id=$3",
+        [IVAN_INVITED_ORG_A, ORG_A_ID, FIONA_FIELD_ORG_A]
+      );
+      const claim = () =>
+        db.query(`select d.user_id from public.claim_trip_push_work() w
+          join public.trip_audit_events e on e.id=w.event_id
+          join public.mobile_push_devices d on d.expo_token=w.device_token
+          where e.event_type in ('trip_submitted','trip_resubmitted','trip_started') order by d.user_id`);
+      expect((await claim()).rows).toEqual([
+        { user_id: ALICE_ADMIN_ORG_A },
+        { user_id: FIONA_FIELD_ORG_A },
+      ]);
+      expect((await claim()).rows).toEqual([]);
+    } finally {
+      await db.exec("rollback");
+    }
+  });
+
+  it("reminds only the owner of tomorrow's approved trip once and cancels unsent work on start", async () => {
+    await db.exec("begin");
+    try {
+      const permissions = await db.query(
+        `select role_name from unnest(array['anon','authenticated','service_role']) role_name
+         where has_function_privilege(role_name, 'public.remind_upcoming_trips()', 'execute')`
+      );
+      expect(permissions.rows).toEqual([]);
+      for (const user of [FIONA_FIELD_ORG_A, MARCUS_MANAGER_ORG_A, ALICE_ADMIN_ORG_A]) {
+        await db.query(
+          "insert into public.mobile_push_devices(expo_token,organization_id,user_id) values($1,$2,$3)",
+          [`ExpoPushToken[${user}]`, ORG_A_ID, user]
+        );
+      }
+      const remind = () => db.exec("select public.remind_upcoming_trips()");
+      const deliveries = async () =>
+        (
+          await db.query(
+            `select q.user_id from public.trip_audit_events e
+           left join public.trip_push_outbox q on e.id=q.event_id
+           where e.trip_id=$1 and e.event_type='trip_upcoming'`,
+            [FIONA_DRAFT_TRIP]
+          )
+        ).rows;
+      await db.query(
+        `update public.trips set start_date=(now() at time zone 'UTC')::date+1,
+          end_date=(now() at time zone 'UTC')::date+3 where id=$1`,
+        [FIONA_DRAFT_TRIP]
+      );
+      await remind();
+      expect(await deliveries()).toEqual([]);
+      await db.query("update public.trips set status='submitted' where id=$1", [
+        FIONA_DRAFT_TRIP,
+      ]);
+      await db.query(
+        "update public.trips set status='approved', decided_by=$2 where id=$1",
+        [FIONA_DRAFT_TRIP, ALICE_ADMIN_ORG_A]
+      );
+      await remind();
+      await remind();
+      expect(await deliveries()).toEqual([{ user_id: FIONA_FIELD_ORG_A }]);
+      await db.query("update public.trips set status='in_progress' where id=$1", [
+        FIONA_DRAFT_TRIP,
+      ]);
+      await remind();
+      expect(await deliveries()).toEqual([{ user_id: null }]);
+    } finally {
+      await db.exec("rollback");
+    }
+  });
+
   it("queues one notification per eligible device and leases each delivery once", async () => {
     await db.exec("begin");
     try {

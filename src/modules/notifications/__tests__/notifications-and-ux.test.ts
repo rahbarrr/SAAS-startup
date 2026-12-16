@@ -350,11 +350,14 @@ class InMemoryNotificationsRepository implements NotificationsRepository {
 }
 
 describe("Event-derived idempotent in-app notifications, UTC date/timestamp formatting, resilience guards, and WCAG accessibility", () => {
-  it("shows a checkout reminder once and only to the trip owner", () => {
+  it.each([
+    ["checkout_due", "Check out when your visit is complete"],
+    ["trip_upcoming", "Upcoming trip"],
+  ] as const)("shows %s once and only to the trip owner", (eventType, title) => {
     const repository = new InMemoryNotificationsRepository();
     const event = repository.auditEvents[0];
     if (!event) throw new Error("Missing trip audit fixture");
-    const reminder = { ...event, eventType: "checkout_due" as const };
+    const reminder = { ...event, eventType };
     const inbox = (
       recipientUserId: string,
       recipientRole: OrganizationMembership["role"]
@@ -369,7 +372,7 @@ describe("Event-derived idempotent in-app notifications, UTC date/timestamp form
       }).items;
     expect(inbox(FIONA_EMPLOYEE_A.id, "field_employee")).toMatchObject([
       {
-        title: "Check out when your visit is complete",
+        title,
         actionHref: `/trips/${TRIP_FIONA_ID}`,
       },
     ]);

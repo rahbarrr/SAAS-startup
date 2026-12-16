@@ -19,6 +19,7 @@ export const NOTIFICATION_EVENT_TYPES = [
   "stop_missed",
   "stop_delayed",
   "journey_recorded",
+  "trip_upcoming",
   "visit_upcoming",
   "checkout_due",
 ] as const;
@@ -146,6 +147,7 @@ export function deriveInAppNotificationsFromCommittedEvents(params: {
       event.eventType === "trip_changes_requested" ||
       event.eventType === "trip_rejected";
     const progressTitles = {
+      trip_upcoming: "Upcoming trip",
       visit_upcoming: "Store visit due within 15 minutes",
       checkout_due: "Check out when your visit is complete",
       store_checkin: "Verified store check-in",
@@ -176,6 +178,7 @@ export function deriveInAppNotificationsFromCommittedEvents(params: {
     const shouldDeliverWorkflowEvent =
       isWorkflowLifecycleEvent &&
       ((canReviewSubmissions &&
+        event.eventType !== "trip_upcoming" &&
         event.eventType !== "visit_upcoming" &&
         event.eventType !== "checkout_due") ||
         trip.ownerUserId === params.recipientUserId);
