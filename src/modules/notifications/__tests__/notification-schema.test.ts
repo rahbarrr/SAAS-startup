@@ -51,9 +51,10 @@ it("keeps the same tenant and row limit on a pre-reminder enum", async () => {
     ),
   ]);
   expect(test.eq.mock.calls.filter(([key]) => key === "organization_id")).toEqual(
-    Array(4).fill(["organization_id", "team"])
+    Array(5).fill(["organization_id", "team"])
   );
-  expect(test.limit.mock.calls).toEqual([[200], [200]]);
+  expect(test.eq).toHaveBeenCalledWith("recipient_user_id", "employee");
+  expect(test.limit.mock.calls).toEqual([[200], [200], [200]]);
 });
 
 it("does not retry or suppress a permission failure", async () => {

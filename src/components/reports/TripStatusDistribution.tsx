@@ -2,6 +2,11 @@ import type { OperationsReportSummary } from "@/modules/reporting/domain";
 
 const statusColor = {
   draft: "var(--border-strong)",
+  assigned: "#3B82F6",
+  submitted_for_review: "#B45309",
+  corrections_requested: "#9D67B4",
+  cancelled: "#B91C1C",
+  closed: "#0F766E",
   submitted: "var(--chart-pending, #b45309)",
   approved: "var(--chart-approved, #64748b)",
   in_progress: "var(--brand-primary)",

@@ -87,6 +87,41 @@ begin
     raise exception 'The visit-evidence bucket must exist and remain private';
   end if;
 
+  -- Sprint 1–4 release contracts. These checks verify the installed schema.
+  perform 'public.assign_trip(uuid,uuid,jsonb)'::regprocedure;
+  perform 'public.advance_assigned_trip(uuid,uuid,text,timestamptz,text,jsonb)'::regprocedure;
+  perform 'public.capture_unplanned_stop(uuid,uuid,uuid,text,text,text,timestamptz)'::regprocedure;
+  perform 'public.save_visit_checklist_template(uuid,uuid,jsonb)'::regprocedure;
+  perform 'public.record_trip_review_item(uuid,uuid,jsonb)'::regprocedure;
+  perform 'public.preview_assigned_visit_checklist(uuid,uuid)'::regprocedure;
+  perform 'public.trip_unplanned_stops'::regclass;
+  perform 'public.unplanned_stop_evidence'::regclass;
+  perform 'public.visit_checklist_templates'::regclass;
+  perform 'public.trip_follow_ups'::regclass;
+  perform 'public.trip_expenses'::regclass;
+  perform 'public.follow_up_notifications'::regclass;
+  if has_table_privilege('authenticated', 'public.trip_expenses', 'INSERT,UPDATE,DELETE')
+    or has_table_privilege('authenticated', 'public.trip_follow_ups', 'INSERT,UPDATE,DELETE')
+    or has_table_privilege('authenticated', 'public.unplanned_stop_evidence', 'INSERT,UPDATE,DELETE')
+    or has_table_privilege('authenticated', 'public.follow_up_notifications', 'INSERT,UPDATE,DELETE')
+    or has_column_privilege('authenticated', 'public.follow_up_notifications', 'recipient_user_id', 'UPDATE')
+    or not has_column_privilege('authenticated', 'public.follow_up_notifications', 'read_at', 'UPDATE')
+  then
+    raise exception 'Review records or follow-up notification privileges drifted';
+  end if;
+  if 4 <> (
+    select count(*) from pg_trigger
+    where tgenabled in ('O', 'A') and not tgisinternal
+      and (tgrelid, tgname::text) in (
+        ('public.visits'::regclass, 'notify_unverified_visit'),
+        ('public.trip_follow_ups'::regclass, 'notify_follow_up_assignment'),
+        ('public.visit_checklist_items'::regclass, 'validate_versioned_checklist_answer'),
+        ('public.visit_evidence'::regclass, 'guard_assigned_trip_evidence')
+      )
+  ) then
+    raise exception 'Required review workflow triggers must be enabled';
+  end if;
+
   -- 3. Audit immutability trigger must be present.
   if not exists (
     select 1 from pg_trigger t

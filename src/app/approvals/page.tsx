@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { ApprovalsInboxClient } from "@/components/approvals/ApprovalsInboxClient";
 import { PermissionDeniedState } from "@/components/ui/PermissionDeniedState";
@@ -62,11 +63,18 @@ export default async function ApprovalsPage(): Promise<ReactNode> {
   }
 
   return (
-    <ApprovalsInboxClient
-      initialTrips={trips}
-      activeOrgId={activeOrgId}
-      activeOrgName={activeOrg.name}
-      currentUserId={user.id}
-    />
+    <>
+      {role === "manager" && (
+        <Link href="/trips/review" className="btn btn-secondary">
+          Review completed work
+        </Link>
+      )}
+      <ApprovalsInboxClient
+        initialTrips={trips}
+        activeOrgId={activeOrgId}
+        activeOrgName={activeOrg.name}
+        currentUserId={user.id}
+      />
+    </>
   );
 }

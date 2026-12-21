@@ -591,6 +591,11 @@ describe("Manager Dashboard aggregates, server-side filters, planned-vs-actual v
     expect(dashboard.metrics.exceptionsRequiringAttention).toBe(2);
     expect(dashboard.metrics.tripsByStatus).toEqual({
       draft: 0,
+      assigned: 0,
+      submitted_for_review: 0,
+      corrections_requested: 0,
+      cancelled: 0,
+      closed: 0,
       submitted: 1,
       approved: 0,
       in_progress: 1,
@@ -847,6 +852,11 @@ describe("Manager Dashboard aggregates, server-side filters, planned-vs-actual v
     expect(exceptionsOnly.metrics.exceptionsRequiringAttention).toBe(2);
     expect(exceptionsOnly.metrics.tripsByStatus).toEqual({
       draft: 0,
+      assigned: 0,
+      submitted_for_review: 0,
+      corrections_requested: 0,
+      cancelled: 0,
+      closed: 0,
       submitted: 0,
       approved: 0,
       in_progress: 1,
@@ -1113,6 +1123,11 @@ describe("Manager Dashboard aggregates, server-side filters, planned-vs-actual v
     });
     expect(dashboard.metrics.tripsByStatus).toEqual({
       draft: 0,
+      assigned: 0,
+      submitted_for_review: 0,
+      corrections_requested: 0,
+      cancelled: 0,
+      closed: 0,
       submitted: 0,
       approved: 0,
       in_progress: 0,

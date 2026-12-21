@@ -52,6 +52,22 @@ export interface ManagerCsvExportResult {
   fileName: string;
 }
 
+function isOverdueStop(
+  row: Pick<
+    PlannedVsActualStopRow,
+    "tripStatus" | "tripEndDate" | "plannedStopStatus" | "actualVisitStatus"
+  >,
+  utcDate: string
+) {
+  return (
+    ["assigned", "approved", "in_progress"].includes(row.tripStatus) &&
+    row.plannedStopStatus === "planned" &&
+    row.tripEndDate < utcDate &&
+    row.actualVisitStatus !== "submitted" &&
+    row.actualVisitStatus !== "reviewed"
+  );
+}
+
 function buildStopRowsForTrip(params: {
   tripId: string;
   dataset: OrgOperationalDataset;
@@ -88,15 +104,22 @@ function buildStopRowsForTrip(params: {
     const actualVisitStatus = visit ? visit.status : "not_started";
     const attentionReasons: string[] = [];
 
-    if (trip.status === "changes_requested" || trip.status === "rejected") {
+    if (
+      ["changes_requested", "corrections_requested", "rejected"].includes(trip.status)
+    ) {
       attentionReasons.push(`Trip status is '${trip.status}'`);
     }
 
     if (
-      (trip.status === "approved" || trip.status === "in_progress") &&
-      trip.endDate < referenceDateUtc &&
-      actualVisitStatus !== "submitted" &&
-      actualVisitStatus !== "reviewed"
+      isOverdueStop(
+        {
+          tripStatus: trip.status,
+          tripEndDate: trip.endDate,
+          plannedStopStatus: stop.status,
+          actualVisitStatus,
+        },
+        referenceDateUtc
+      )
     ) {
       attentionReasons.push(
         `Overdue stop: trip end_date (${trip.endDate} UTC) passed without completed checkout`
@@ -303,6 +326,11 @@ function evaluateFilteredDashboardDataset(params: {
 
   const tripsByStatus: Record<TripStatus, number> = {
     draft: 0,
+    assigned: 0,
+    submitted_for_review: 0,
+    corrections_requested: 0,
+    cancelled: 0,
+    closed: 0,
     submitted: 0,
     approved: 0,
     in_progress: 0,
@@ -322,7 +350,8 @@ function evaluateFilteredDashboardDataset(params: {
   }));
   const daily = new Map(dailyCompletions.map((day) => [day.date, day]));
   for (const stop of filteredStopRows) {
-    if (!stop.checkedOutAt || !["submitted", "reviewed"].includes(stop.actualVisitStatus)) continue;
+    if (!stop.checkedOutAt || !["submitted", "reviewed"].includes(stop.actualVisitStatus))
+      continue;
     const time = Date.parse(stop.checkedOutAt);
     if (!Number.isFinite(time)) continue;
     const bucket = daily.get(new Date(time).toISOString().slice(0, 10));
@@ -333,10 +362,13 @@ function evaluateFilteredDashboardDataset(params: {
     metrics: {
       dailyCompletions,
       activeTravelers: new Set(tripsForMetrics.map((trip) => trip.ownerUserId)).size,
-      ...(exception && { exceptionPreview: {
-        tripId: exception.tripId, storeName: exception.storeName,
-        reason: exception.attentionReasons[0] ?? "Review visit progress",
-      } }),
+      ...(exception && {
+        exceptionPreview: {
+          tripId: exception.tripId,
+          storeName: exception.storeName,
+          reason: exception.attentionReasons[0] ?? "Review visit progress",
+        },
+      }),
       tripsAwaitingApproval,
       approvedTrips,
       approvedTripsBreakdown: {
@@ -823,7 +855,7 @@ export async function getOperationsReportForOrg(params: {
   };
 
   // Filter trips by date range
-  const matchingTrips = orgScopedDataset.trips.filter((trip) => {
+  let matchingTrips = orgScopedDataset.trips.filter((trip) => {
     return trip.startDate >= startDateFrom && trip.startDate <= startDateTo;
   });
 
@@ -840,6 +872,8 @@ export async function getOperationsReportForOrg(params: {
   if (filter.territory && filter.territory !== "all") {
     const term = filter.territory.toLowerCase();
     stopRows = stopRows.filter((row) => row.storeRegion.toLowerCase().includes(term));
+    const visibleTripIds = new Set(stopRows.map((row) => row.tripId));
+    matchingTrips = matchingTrips.filter((trip) => visibleTripIds.has(trip.id));
   }
 
   // Sort rows deterministically
@@ -921,11 +955,14 @@ export async function getOperationsReportForOrg(params: {
     completedVisits > 0 ? Math.round((visitsWithEvidence / completedVisits) * 100) : 100;
 
   // Metric: Overdue visits (uncompleted stops where trip end date has passed)
-  const overdueVisitsCount = stopRows.filter(
-    (r) =>
-      r.actualVisitStatus !== "submitted" &&
-      r.actualVisitStatus !== "reviewed" &&
-      r.tripEndDate < referenceDateUtc
+  const overdueVisitsCount = stopRows.filter((row) =>
+    isOverdueStop(row, referenceDateUtc)
+  ).length;
+  const pendingReviewCount = matchingTrips.filter(
+    (trip) => trip.status === "submitted_for_review"
+  ).length;
+  const flaggedVisitsCount = stopRows.filter(
+    (row) => row.flaggedChecklistCount > 0
   ).length;
 
   // Metric: Check-in/out compliance rate (% completed visits with both timestamps)
@@ -965,6 +1002,11 @@ export async function getOperationsReportForOrg(params: {
 
   // Breakdown: Trips by status
   const statusColorMap: Record<TripStatus, { label: string; color: string }> = {
+    assigned: { label: "Assigned", color: "#3B82F6" },
+    submitted_for_review: { label: "Submitted for review", color: "#B45309" },
+    corrections_requested: { label: "Corrections requested", color: "#9D67B4" },
+    cancelled: { label: "Cancelled", color: "#B91C1C" },
+    closed: { label: "Closed", color: "#0F766E" },
     completed: { label: "Completed", color: "var(--success-green, #059669)" },
     in_progress: { label: "In Progress", color: "var(--brand-primary, #1b3580)" },
     approved: { label: "Approved", color: "#3B82F6" },
@@ -1096,11 +1138,8 @@ export async function getOperationsReportForOrg(params: {
     }
 
     const outstandingAssignments = Math.max(0, userRows.length - userCompleted);
-    const overdueStops = userRows.filter(
-      (r) =>
-        r.actualVisitStatus !== "submitted" &&
-        r.actualVisitStatus !== "reviewed" &&
-        r.tripEndDate < referenceDateUtc
+    const overdueStops = userRows.filter((row) =>
+      isOverdueStop(row, referenceDateUtc)
     ).length;
 
     const profile = profiles[userId];
@@ -1154,6 +1193,65 @@ export async function getOperationsReportForOrg(params: {
     };
   });
 
+  const visitIds = new Set(
+    stopRows.flatMap((row) => (row.actualVisitId ? [row.actualVisitId] : []))
+  );
+  const outcomeRows = await params.reportingRepository.loadReportOutcomes?.(
+    context.orgId,
+    [...visitIds]
+  );
+  const followUps = outcomeRows?.followUps.filter(
+    (row) =>
+      visitIds.has(row.visit_id) &&
+      row.created_at.slice(0, 10) >= startDateFrom &&
+      row.created_at.slice(0, 10) <= startDateTo
+  );
+  const approvedSpend = new Map<string, number>();
+  for (const expense of outcomeRows?.expenses ?? []) {
+    if (visitIds.has(expense.visit_id)) {
+      approvedSpend.set(
+        expense.currency,
+        (approvedSpend.get(expense.currency) ?? 0) + expense.amount_minor
+      );
+    }
+  }
+  let latestActivityTime = -Infinity;
+  for (const row of stopRows) {
+    for (const timestamp of [row.checkedInAt, row.checkedOutAt]) {
+      const value = Date.parse(timestamp ?? "");
+      if (value <= reportTime && value > latestActivityTime) latestActivityTime = value;
+    }
+  }
+  const outcomes = {
+    plannedStops: scheduledVisits,
+    completedVisits,
+    requiredAnswers: stopRows.reduce(
+      (counts, row) => ({
+        completed: counts.completed + row.requiredChecklistCompletedCount,
+        total: counts.total + row.requiredChecklistTotalCount,
+      }),
+      { completed: 0, total: 0 }
+    ),
+    evidence: { completed: visitsWithEvidence, total: completedVisits },
+    followUps: followUps
+      ? {
+          completed: followUps.filter((row) => row.resolved_at !== null).length,
+          total: followUps.length,
+        }
+      : null,
+    approvedSpend: outcomeRows
+      ? [...approvedSpend.entries()]
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([currency, amountMinor]) => ({ currency, amountMinor }))
+      : null,
+    latestVisitActivity: Number.isFinite(latestActivityTime)
+      ? new Date(latestActivityTime).toISOString()
+      : null,
+    pendingReviewTrips: matchingTrips
+      .filter((trip) => trip.status === "submitted_for_review")
+      .map((trip) => ({ id: trip.id, title: trip.title })),
+  };
+
   const definitions: Record<string, string> = {
     visitCompletionRate:
       "Percentage of planned store visit stops with verified check-out (completed visits / planned stops * 100).",
@@ -1170,7 +1268,9 @@ export async function getOperationsReportForOrg(params: {
     evidenceCompletionRate:
       "Percentage of completed store visits with at least one visual or signature evidence item uploaded.",
     overdueVisitsCount:
-      "Count of planned stops where the trip deadline has passed without a submitted or reviewed checkout.",
+      "Unfinished planned stops on assigned, approved, or in-progress trips whose end date passed in UTC.",
+    pendingReviewCount: "Trips currently submitted for completed-work review.",
+    flaggedVisitsCount: "Visits with at least one flagged checklist item.",
     checkInOutComplianceRate:
       "Percentage of completed visits with both check-in and check-out server timestamps.",
   };
@@ -1194,8 +1294,11 @@ export async function getOperationsReportForOrg(params: {
       activeStoresCount,
       evidenceCompletionRate,
       overdueVisitsCount,
+      pendingReviewCount,
+      flaggedVisitsCount,
       checkInOutComplianceRate,
     },
+    outcomes,
     tripsByStatus,
     weeklyVisitsTrend,
     territorySummary,

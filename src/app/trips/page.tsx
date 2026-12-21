@@ -44,12 +44,41 @@ export default async function TripsPage(): Promise<ReactNode> {
     );
   }
 
+  const assignedFollowUps =
+    context.role === "field_employee"
+      ? await supabase
+          .from("trip_follow_ups")
+          .select("id, description, due_date")
+          .eq("organization_id", activeOrgId)
+          .eq("owner_user_id", user.id)
+          .is("resolved_at", null)
+          .order("due_date")
+      : null;
+
   return (
-    <TripsListClient
-      initialTrips={trips}
-      activeOrgId={activeOrgId}
-      activeOrgName={activeOrg.name}
-      currentUserId={user.id}
-    />
+    <>
+      <TripsListClient
+        initialTrips={trips}
+        activeOrgId={activeOrgId}
+        activeOrgName={activeOrg.name}
+        currentUserId={user.id}
+      />
+      {assignedFollowUps?.error ? (
+        <p role="status">Could not load assigned follow-ups. Refresh to try again.</p>
+      ) : assignedFollowUps?.data?.length ? (
+        <section className="card" aria-labelledby="my-follow-ups-heading">
+          <h2 id="my-follow-ups-heading" className="card-title">
+            Assigned follow-ups
+          </h2>
+          <ul>
+            {assignedFollowUps.data.map((item) => (
+              <li key={item.id} id={`follow-up-${item.id}`}>
+                {item.description} · Due {item.due_date}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+    </>
   );
 }

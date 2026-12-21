@@ -121,6 +121,7 @@ function mapTripRow(row: DbTripRow): Trip {
         : null,
     destinationCity: row.destination_city ?? null,
     status: row.status,
+    managerAssigned: row.manager_assigned,
     submittedAt: row.submitted_at,
     decidedBy: row.decided_by,
     decidedAt: row.decided_at,
@@ -212,7 +213,7 @@ export class SupabaseTripsRepository implements TripsRepository {
     let builder = this.supabase
       .from("trips")
       .select(
-        "id, organization_id, owner_user_id, title, start_date, end_date, purpose, travel_mode, start_location, origin_latitude, origin_longitude, destination_city, status, submitted_at, decided_by, decided_at, decision_note, created_at, updated_at"
+        "id, organization_id, owner_user_id, title, start_date, end_date, purpose, travel_mode, start_location, origin_latitude, origin_longitude, destination_city, status, manager_assigned, submitted_at, decided_by, decided_at, decision_note, created_at, updated_at"
       )
       .eq("organization_id", orgId)
       .order("created_at", { ascending: false })
@@ -306,7 +307,7 @@ export class SupabaseTripsRepository implements TripsRepository {
     const { data: tripData, error: tripError } = await this.supabase
       .from("trips")
       .select(
-        "id, organization_id, owner_user_id, title, start_date, end_date, purpose, travel_mode, start_location, origin_latitude, origin_longitude, destination_city, status, submitted_at, decided_by, decided_at, decision_note, created_at, updated_at"
+        "id, organization_id, owner_user_id, title, start_date, end_date, purpose, travel_mode, start_location, origin_latitude, origin_longitude, destination_city, status, manager_assigned, submitted_at, decided_by, decided_at, decision_note, created_at, updated_at"
       )
       .eq("organization_id", orgId)
       .eq("id", tripId)
@@ -447,7 +448,7 @@ export class SupabaseTripsRepository implements TripsRepository {
         status: "draft",
       })
       .select(
-        "id, organization_id, owner_user_id, title, start_date, end_date, purpose, travel_mode, start_location, origin_latitude, origin_longitude, destination_city, status, submitted_at, decided_by, decided_at, decision_note, created_at, updated_at"
+        "id, organization_id, owner_user_id, title, start_date, end_date, purpose, travel_mode, start_location, origin_latitude, origin_longitude, destination_city, status, manager_assigned, submitted_at, decided_by, decided_at, decision_note, created_at, updated_at"
       )
       .single<DbTripRow>();
 
@@ -522,7 +523,7 @@ export class SupabaseTripsRepository implements TripsRepository {
       .eq("organization_id", params.orgId)
       .eq("id", params.tripId)
       .select(
-        "id, organization_id, owner_user_id, title, start_date, end_date, purpose, travel_mode, start_location, origin_latitude, origin_longitude, destination_city, status, submitted_at, decided_by, decided_at, decision_note, created_at, updated_at"
+        "id, organization_id, owner_user_id, title, start_date, end_date, purpose, travel_mode, start_location, origin_latitude, origin_longitude, destination_city, status, manager_assigned, submitted_at, decided_by, decided_at, decision_note, created_at, updated_at"
       )
       .single<DbTripRow>();
 

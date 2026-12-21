@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import type { LocationObject } from "expo-location";
 import { assessCheckIn, checkInMaxAge } from "../services/locationFix";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, TextInput, View } from "react-native";
 import { hasStoreCoordinates } from "../services/directions";
 import { LocationPreview } from "./LocationPreview";
 import { ActionSheet } from "./ActionSheet";
@@ -17,6 +17,7 @@ export interface CheckInModalProps {
   onConfirm: () => void;
   onCancel: () => void;
   onRetryGps: () => void;
+  onRecordUnverified?: (reason: string) => void;
 }
 
 export function CheckInModal({
@@ -27,6 +28,7 @@ export function CheckInModal({
   onConfirm,
   onCancel,
   onRetryGps,
+  onRecordUnverified,
 }: CheckInModalProps): React.JSX.Element | null {
   const { styles } = useStyles();
   const [, expire] = useState(0);
@@ -37,6 +39,8 @@ export function CheckInModal({
     const timer = setTimeout(() => expire((value) => value + 1), remaining + 1);
     return () => clearTimeout(timer);
   }, [visible, currentCoords]);
+  const [recordingUnverified, setRecordingUnverified] = useState(false);
+  const [reason, setReason] = useState("");
   if (!visible || !stop) return null;
 
   const {
@@ -77,65 +81,103 @@ export function CheckInModal({
           />
         </View>
       )}
-      <View style={styles.statusBox} accessibilityLiveRegion="polite">
-        <View style={styles.row}>
-          <Text style={styles.label}>Distance to store</Text>
-          <Text style={styles.value}>
-            {distanceMeters !== null
-              ? `${distanceMeters} meters`
-              : isReading
-                ? "Locating…"
-                : "Unavailable"}
+      {recordingUnverified ? (
+        <>
+          <Text style={styles.label}>
+            Explain why GPS couldn’t verify this visit. Your manager will review it.
           </Text>
-        </View>
+          <TextInput
+            accessibilityLabel="Reason for unverified visit"
+            style={styles.reasonInput}
+            value={reason}
+            onChangeText={setReason}
+            editable={!isSubmitting}
+            maxLength={1000}
+            multiline
+          />
+          <VisitAction
+            title="Back to GPS check-in"
+            disabled={isSubmitting}
+            onPress={() => setRecordingUnverified(false)}
+          />
+          <VisitAction
+            title={isSubmitting ? "Saving visit…" : "Save for manager review"}
+            disabled={isSubmitting || reason.trim().length < 3}
+            onPress={() => onRecordUnverified?.(reason.trim())}
+            primary
+            full
+          />
+        </>
+      ) : (
+        <>
+          <View style={styles.statusBox} accessibilityLiveRegion="polite">
+            <View style={styles.row}>
+              <Text style={styles.label}>Distance to store</Text>
+              <Text style={styles.value}>
+                {distanceMeters !== null
+                  ? `${distanceMeters} meters`
+                  : isReading
+                    ? "Locating…"
+                    : "Unavailable"}
+              </Text>
+            </View>
 
-        <View style={styles.row}>
-          <Text style={styles.label}>GPS accuracy</Text>
-          <Text
-            style={[
-              styles.value,
-              accuracy != null &&
-                (isAccuracyPoor ? styles.warningText : styles.successText),
-            ]}
-          >
-            {accuracy != null && Number.isFinite(accuracy) && accuracy > 0
-              ? `±${Math.round(accuracy)}m`
-              : isReading
-                ? "Locating…"
-                : "Unavailable"}
-          </Text>
-        </View>
+            <View style={styles.row}>
+              <Text style={styles.label}>GPS accuracy</Text>
+              <Text
+                style={[
+                  styles.value,
+                  accuracy != null &&
+                    (isAccuracyPoor ? styles.warningText : styles.successText),
+                ]}
+              >
+                {accuracy != null && Number.isFinite(accuracy) && accuracy > 0
+                  ? `±${Math.round(accuracy)}m`
+                  : isReading
+                    ? "Locating…"
+                    : "Unavailable"}
+              </Text>
+            </View>
 
-        <Text style={styles.label}>
-          {showArea && hasStoreCoordinates(center)
-            ? `Check in within ${radius} m of the store using a fresh GPS reading.`
-            : "Check-in requires an active store geofence."}
-        </Text>
-      </View>
+            <Text style={styles.label}>
+              {showArea && hasStoreCoordinates(center)
+                ? `Check in within ${radius} m of the store using a fresh GPS reading.`
+                : "Check-in requires an active store geofence."}
+            </Text>
+          </View>
 
-      {!isReading && !!issue && (
-        <View style={styles.alertBanner}>
-          <Text accessibilityRole="alert" style={styles.alertText}>
-            {issue}
-          </Text>
-        </View>
+          {!isReading && !!issue && (
+            <View style={styles.alertBanner}>
+              <Text accessibilityRole="alert" style={styles.alertText}>
+                {issue}
+              </Text>
+            </View>
+          )}
+
+          <View style={styles.buttonRow}>
+            <VisitAction
+              title="Retry GPS"
+              disabled={isReading || isSubmitting}
+              onPress={onRetryGps}
+            />
+            <VisitAction title="Cancel" disabled={isSubmitting} onPress={onCancel} />
+          </View>
+          <VisitAction
+            title={isSubmitting ? "Submitting check-in…" : "Confirm check-in"}
+            onPress={onConfirm}
+            disabled={confirmDisabled}
+            primary
+            full
+          />
+          {onRecordUnverified && (
+            <VisitAction
+              title="Record an unverified visit"
+              disabled={isSubmitting}
+              onPress={() => setRecordingUnverified(true)}
+            />
+          )}
+        </>
       )}
-
-      <View style={styles.buttonRow}>
-        <VisitAction
-          title="Retry GPS"
-          disabled={isReading || isSubmitting}
-          onPress={onRetryGps}
-        />
-        <VisitAction title="Cancel" disabled={isSubmitting} onPress={onCancel} />
-      </View>
-      <VisitAction
-        title={isSubmitting ? "Submitting check-in…" : "Confirm check-in"}
-        onPress={onConfirm}
-        disabled={confirmDisabled}
-        primary
-        full
-      />
     </ActionSheet>
   );
 }
@@ -159,6 +201,16 @@ const useStyles = createThemedStyles((theme) =>
       marginBottom: 16,
     },
     preview: { marginBottom: theme.space.sm },
+    reasonInput: {
+      color: theme.colors.textPrimary,
+      borderColor: theme.colors.borderSubtle,
+      borderWidth: 1,
+      borderRadius: 10,
+      minHeight: 80,
+      padding: 10,
+      marginVertical: theme.space.md,
+      textAlignVertical: "top",
+    },
     statusBox: {
       backgroundColor: theme.colors.canvasBg,
       borderRadius: 16,

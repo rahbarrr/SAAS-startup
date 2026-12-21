@@ -35,12 +35,15 @@ export async function GET(
     const storeIds = [...new Set(detail.stops.map((stop) => stop.storeId))];
     const storesRepository = new SupabaseStoresRepository(supabase);
     const withExecution = request.nextUrl.searchParams.get("include") === "execution";
-    const [visits, stores, fences] = await Promise.all([
+    const [visits, stores, fences, checklist] = await Promise.all([
       new SupabaseVisitsRepository(supabase).listVisitsForStops(orgId, detail.stops.map((s) => s.id)),
       withExecution ? storesRepository.getStoresByIds(orgId, storeIds) : null,
       withExecution && storeIds.length
         ? supabase.from("store_geofences").select("store_id,latitude,longitude,radius_m,enabled")
             .eq("org_id", orgId).in("store_id", storeIds)
+        : null,
+      withExecution && detail.trip.managerAssigned && detail.trip.ownerUserId === user?.id
+        ? supabase.rpc("preview_assigned_visit_checklist", { p_org_id: orgId, p_trip_id: tripId })
         : null,
     ]);
     if (fences?.error) throw new AppError("INTERNAL_ERROR", "Could not load trip geofences.", 500);
@@ -48,6 +51,7 @@ export async function GET(
     return jsonSuccess(
       {
         ...detail,
+        ...(checklist && !checklist.error && { executionChecklist: checklist.data }),
         ...(stores && { executionStores: stores.map(({ id, name, addressLine1, city, latitude, longitude }) => {
           const fence = fenceByStore.get(id);
           return { id, name, addressLine1, city, latitude, longitude,

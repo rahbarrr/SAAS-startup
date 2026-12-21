@@ -27,6 +27,7 @@ interface RawTripStopRecord {
 
 export interface RawTripDetailResponse {
   executionStores?: RawStoreRecord[];
+  executionChecklist?: MobileTrip["executionChecklist"];
   progress?: MobileTrip["progress"];
   trip: {
     id: string;
@@ -43,6 +44,8 @@ export interface RawTripDetailResponse {
     submittedAt?: string | null;
     decisionNote?: string | null;
     status: MobileTripSummary["status"];
+    managerAssigned?: boolean;
+    updatedAt?: string;
   };
   stops: RawTripStopRecord[];
   journeyMilestones?: MobileJourneyMilestone[];
@@ -162,7 +165,8 @@ export interface MobileOperationsReport {
 
 export interface MobileNotification {
   auditEventId: string;
-  tripId: string;
+  tripId: string | null;
+  actionHref?: string;
   title: string;
   message: string;
   isRead: boolean;
@@ -177,7 +181,8 @@ export class MobileConnectionError extends Error {
 export class MobileRequestError extends Error {
   constructor(
     message: string,
-    readonly status: number
+    readonly status: number,
+    readonly locationCode?: string
   ) {
     super(message);
   }
@@ -417,7 +422,9 @@ export class FieldTrackMobileApiClient {
   }
 
   getPersonalVisitReport() {
-    return this.request<{ days: { date: string; count: number }[] }>("reports?scope=personal");
+    return this.request<{ days: { date: string; count: number }[] }>(
+      "reports?scope=personal"
+    );
   }
 
   async getOperationsReport(range: "7d" | "30d" | "quarter", territory?: string, signal?: AbortSignal) {
@@ -559,16 +566,42 @@ export class FieldTrackMobileApiClient {
     };
   }
 
-  saveStore(input: Pick<RawStoreRecord, "name" | "addressLine1" | "city" | "region" | "countryCode" | "latitude" | "longitude">, id?: string) {
+  saveStore(
+    input: Pick<
+      RawStoreRecord,
+      | "name"
+      | "addressLine1"
+      | "city"
+      | "region"
+      | "countryCode"
+      | "latitude"
+      | "longitude"
+    >,
+    id?: string
+  ) {
     const path = id ? `stores/${encodeURIComponent(id)}` : "stores";
     return this.request<RawStoreRecord>(path, input, id ? "PATCH" : "POST");
   }
 
-  async findStoreAddresses(address: string, city: string, countryCode: string, signal: AbortSignal) {
-    return (await this.requestEnvelope<(Pick<RawStoreRecord, "id" | "city" | "latitude" | "longitude"> & {
-      formatted: string;
-      address: string;
-    })[]>("stores/location", { action: "address", address, city, countryCode }, "POST", signal)).data;
+  async findStoreAddresses(
+    address: string,
+    city: string,
+    countryCode: string,
+    signal: AbortSignal
+  ) {
+    return (
+      await this.requestEnvelope<
+        (Pick<RawStoreRecord, "id" | "city" | "latitude" | "longitude"> & {
+          formatted: string;
+          address: string;
+        })[]
+      >(
+        "stores/location",
+        { action: "address", address, city, countryCode },
+        "POST",
+        signal
+      )
+    ).data;
   }
 
   getStoreActivity(storeId: string, kind: "scheduled" | "history", offset = 0) {
@@ -578,9 +611,15 @@ export class FieldTrackMobileApiClient {
   }
 
   async getWorkspaceBilling(signal?: AbortSignal) {
-    const { data: { subscription, usage, access } } = await this.requestEnvelope<{
+    const {
+      data: { subscription, usage, access },
+    } = await this.requestEnvelope<{
       subscription: { planTier: string; status: string; seatCount: number };
-      usage: { activeAndInvitedMembers: number; activeStores: number; monthlyVisits: number };
+      usage: {
+        activeAndInvitedMembers: number;
+        activeStores: number;
+        monthlyVisits: number;
+      };
       access: { message: string };
     }>("billing", undefined, "GET", signal);
     return {
@@ -601,9 +640,15 @@ export class FieldTrackMobileApiClient {
       items: MobileAuditEvent[];
       pagination: { nextCursor: string | null };
     }>(`audit?${query}`, undefined, "GET", signal);
-    const items = data.items.map(({ id, actionType, entityType, actorRole, createdAt }) => ({
-      id, actionType, entityType, actorRole, createdAt,
-    }));
+    const items = data.items.map(
+      ({ id, actionType, entityType, actorRole, createdAt }) => ({
+        id,
+        actionType,
+        entityType,
+        actorRole,
+        createdAt,
+      })
+    );
     return { items, nextCursor: data.pagination.nextCursor };
   }
 
@@ -617,16 +662,21 @@ export class FieldTrackMobileApiClient {
   }
 
   inviteTeamMember(email: string, role: "manager" | "field_employee") {
-    return this.request<{ inviteToken: string; emailDelivery?: { delivered: boolean; provider: string } }>(
-      "invitations", { email, role, expiresInHours: 72 },
-    );
+    return this.request<{
+      inviteToken: string;
+      emailDelivery?: { delivered: boolean; provider: string };
+    }>("invitations", { email, role, expiresInHours: 72 });
   }
 
-  async listTeamPage(cursor?: string, signal?: AbortSignal, filters?: {
-    search?: string;
-    role?: MobileTeamMember["role"];
-    status?: MobileTeamMember["status"];
-  }) {
+  async listTeamPage(
+    cursor?: string,
+    signal?: AbortSignal,
+    filters?: {
+      search?: string;
+      role?: MobileTeamMember["role"];
+      status?: MobileTeamMember["status"];
+    }
+  ) {
     const query = new URLSearchParams({ limit: "30", names: "1" });
     if (cursor) query.set("cursor", cursor);
     if (filters?.search) query.set("search", filters.search);
@@ -662,10 +712,42 @@ export class FieldTrackMobileApiClient {
     );
   }
 
+  assignTrip(
+    employeeId: string,
+    plan: Parameters<FieldTrackMobileApiClient["saveTripDraft"]>[0]
+  ) {
+    return this.request<{ id: string }>("trips/assign", { employeeId, plan });
+  }
+
+  saveUnplannedStopEvidence(
+    tripId: string,
+    stopId: string,
+    input: {
+      evidenceId: string;
+      fileType: "image/jpeg" | "application/pdf";
+      caption: string;
+      confirm: boolean;
+    }
+  ) {
+    return this.request<{ confirmed: boolean; signedUploadUrl: string | null }>(
+      `trips/${encodeURIComponent(tripId)}/unplanned-stops/${encodeURIComponent(stopId)}/evidence`,
+      input
+    );
+  }
+
+  runAssignedTripAction<T = unknown>(tripId: string, input: Record<string, unknown>) {
+    return this.request<T>(`trips/${encodeURIComponent(tripId)}/lifecycle`, input);
+  }
+
   async getTripReview(tripId: string, signal?: AbortSignal) {
-    return (await this.requestEnvelope<RawTripDetailResponse>(
-      `trips/${encodeURIComponent(tripId)}?include=execution`, undefined, "GET", signal
-    )).data;
+    return (
+      await this.requestEnvelope<RawTripDetailResponse>(
+        `trips/${encodeURIComponent(tripId)}?include=execution`,
+        undefined,
+        "GET",
+        signal
+      )
+    ).data;
   }
 
   submitTrip(tripId: string) {
@@ -703,7 +785,9 @@ export class FieldTrackMobileApiClient {
       );
     }
 
-    const storesMap = new Map((detail.executionStores ?? []).map((store) => [store.id, store]));
+    const storesMap = new Map(
+      (detail.executionStores ?? []).map((store) => [store.id, store])
+    );
     const neededStores = new Set(detail.stops.map((stop) => stop.storeId));
     let cursor: string | undefined;
     while (!detail.executionStores && neededStores.size > 0) {
@@ -739,6 +823,8 @@ export class FieldTrackMobileApiClient {
       orgId: detail.trip.orgId,
       title: detail.trip.title,
       status: detail.trip.status,
+      managerAssigned: detail.trip.managerAssigned,
+      executionChecklist: detail.executionChecklist,
       ownerUserId: detail.trip.ownerUserId,
       startDate: detail.trip.startDate,
       endDate: detail.trip.endDate,
@@ -857,7 +943,10 @@ export class FieldTrackMobileApiClient {
     if (!response.ok) {
       throw new MobileRequestError(
         body?.error?.message ?? `Check-in failed (${response.status})`,
-        response.status
+        response.status,
+        typeof body?.error?.details?.locationCode === "string"
+          ? body.error.details.locationCode
+          : undefined
       );
     }
 

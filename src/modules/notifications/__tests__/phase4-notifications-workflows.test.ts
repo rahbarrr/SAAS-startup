@@ -271,6 +271,47 @@ describe("Phase 4: In-App Notifications & Delivery Isolation", () => {
     return { tenancyRepo, notificationsRepo };
   }
 
+  it("routes a retried assigned-trip submission once to its reviewing manager", () => {
+    const { notificationsRepo } = setupFixture();
+    const original = notificationsRepo.dataset.trips[0];
+    if (!original) throw new Error("Missing trip fixture");
+    const trip: Trip = {
+      ...original,
+      ownerUserId: repUser.id,
+      status: "submitted_for_review",
+      managerAssigned: true,
+    };
+    const event: TripAuditEvent = {
+      id: "assigned-submission",
+      orgId,
+      tripId: trip.id,
+      actorUserId: repUser.id,
+      eventType: "assigned_trip_action",
+      oldStatus: "in_progress",
+      newStatus: "submitted_for_review",
+      createdAt: "2026-10-21T12:00:00Z",
+      note: null,
+      metadata: { reason_code: "submit" },
+    };
+    const input = { orgId, trips: [trip], auditEvents: [event, event], readReceipts: [] };
+    expect(
+      deriveInAppNotificationsFromCommittedEvents({
+        ...input,
+        recipientUserId: managerUser.id,
+        recipientRole: "manager",
+      }).items
+    ).toMatchObject([
+      { actionHref: `/trips/${trip.id}`, category: "submission_awaiting_approval" },
+    ]);
+    expect(
+      deriveInAppNotificationsFromCommittedEvents({
+        ...input,
+        recipientUserId: repUser.id,
+        recipientRole: "field_employee",
+      }).items
+    ).toEqual([]);
+  });
+
   it("routes submission notifications to managers and decision notifications to owners", () => {
     const { notificationsRepo } = setupFixture();
 

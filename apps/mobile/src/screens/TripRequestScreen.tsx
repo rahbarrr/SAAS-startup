@@ -1,3 +1,16 @@
+import * as Location from "expo-location";
+import {
+  discardFailedVisitOperation,
+  listVisitOperations,
+  outboxScope,
+  queueVisitOperation,
+  subscribeToVisitOutbox,
+  syncVisitOperations,
+  tripSubmissionOperationId,
+  type VisitOutboxRow,
+} from "../services/visitOutbox";
+import { LiveTrackingManager } from "../services/liveTracking";
+import type { MobileTripSummary } from "../types";
 import { NativeIcon } from "../components/NativeIcon";
 import { ActionRow } from "../components/ActionRow";
 import { WorkspaceHeader } from "../components/WorkspaceHeader";
@@ -5,6 +18,7 @@ import { formatTimestamp, formatTripDates } from "../services/formatting";
 import { DateAction, RouteEditor, StopEditor } from "../components/TripSchedule";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
+  AppState,
   BackHandler,
   KeyboardAvoidingView,
   Linking,
@@ -57,6 +71,8 @@ export function TripRequestScreen({
   tripId,
   userId,
   canReview,
+  manager = false,
+  onExecute,
 }: {
   cacheScope: DirectoryScope | null;
   client: FieldTrackMobileApiClient;
@@ -64,6 +80,8 @@ export function TripRequestScreen({
   tripId?: string;
   userId: string;
   canReview: boolean;
+  manager?: boolean;
+  onExecute?: (trip: MobileTripSummary) => void;
 }) {
   const { styles, theme } = useStyles();
   const saving = useRef(false);
@@ -190,14 +208,18 @@ export function TripRequestScreen({
     return () => request.abort();
   }, [client, editing, pickingStops, search, storeRequest, storeSearch, tripId]);
 
-  async function run(action: () => Promise<unknown>, close = true) {
+  async function run(
+    action: () => Promise<unknown>,
+    close = true,
+    invalidateCache = true
+  ) {
     if (saving.current) return;
     saving.current = true;
     setBusy(true);
     setError(null);
     try {
       await action();
-      if (tripId && cacheScope)
+      if (invalidateCache && tripId && cacheScope)
         await clearSavedTripReview(cacheScope, tripId).catch(() => {});
       if (close) onClose();
     } catch (cause) {
@@ -219,11 +241,77 @@ export function TripRequestScreen({
     }
   }
 
+  const [employeeId, setEmployeeId] = useState("");
+  const [employees, setEmployees] = useState<
+    Array<{ userId: string; fullName?: string | null }>
+  >([]);
+  const [teamError, setTeamError] = useState<string | null>(null);
+  const [teamLoading, setTeamLoading] = useState(manager && !tripId);
+  const [teamAttempt, setTeamAttempt] = useState(0);
+  const [sharedPoint, setSharedPoint] = useState<string | null>(null);
+  useEffect(() => {
+    if (!manager || tripId) return;
+    const controller = new AbortController();
+    setTeamError(null);
+    setTeamLoading(true);
+    async function load() {
+      const members = [];
+      let cursor: string | undefined;
+      do {
+        const page = await client.listTeamPage(cursor, controller.signal, {
+          role: "field_employee",
+          status: "active",
+        });
+        members.push(...page.items.filter((item) => item.managerUserId === userId));
+        cursor = page.nextCursor ?? undefined;
+      } while (cursor && !controller.signal.aborted);
+      if (!controller.signal.aborted) setEmployees(members);
+    }
+    void load()
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted)
+          setTeamError(
+            error instanceof Error ? error.message : "Could not load the team."
+          );
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setTeamLoading(false);
+      });
+    return () => controller.abort();
+  }, [client, manager, tripId, userId, teamAttempt]);
+  useEffect(() => {
+    if (!sharedPoint) return;
+    const timer = setTimeout(() => setSharedPoint(null), 15000);
+    return () => clearTimeout(timer);
+  }, [sharedPoint]);
+
   const fieldErrors = validateTripFields(fields);
   const trip = detail?.trip;
+  const managed = Boolean(trip?.managerAssigned || trip?.status === "assigned");
+  const assignedEdit = Boolean(manager && trip?.status === "assigned");
+  useEffect(() => {
+    if (!managed || !trip || trip.status !== "in_progress" || trip.ownerUserId !== userId)
+      return;
+    const activeTripId = trip.id;
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state !== "active") return;
+      void Location.getForegroundPermissionsAsync()
+        .then(async (permission) => {
+          if (permission.granted) return;
+          await LiveTrackingManager.stopTracking(client, "Device permission withdrawn");
+          await client.stopTrackingSession({
+            tripId: activeTripId,
+            reason: "Device permission withdrawn",
+          });
+        })
+        .catch(() => undefined);
+    });
+    return () => subscription.remove();
+  }, [client, managed, trip, userId]);
   const canEdit =
-    trip?.ownerUserId === userId &&
-    (trip.status === "draft" || trip.status === "changes_requested");
+    assignedEdit ||
+    (trip?.ownerUserId === userId &&
+      (trip.status === "draft" || trip.status === "changes_requested"));
   const reviewing =
     canReview && trip?.ownerUserId !== userId && trip?.status === "submitted";
   const plannerPath = trip ? "/trips/" + encodeURIComponent(trip.id) : "/trips/new";
@@ -232,6 +320,72 @@ export function TripRequestScreen({
     void Linking.openURL(new URL(plannerPath, client.getBaseUrl()).toString()).catch(() =>
       setError("Could not open the trip planner in your browser.")
     );
+  }
+
+  const [queuedSubmission, setQueuedSubmission] = useState<VisitOutboxRow | null>(null);
+  const submissionTripId = managed && trip?.ownerUserId === userId ? trip.id : null;
+  useEffect(() => {
+    if (!submissionTripId) return;
+    const scope = outboxScope(client, userId);
+    const id = tripSubmissionOperationId(submissionTripId);
+    let disposed = false;
+    const controller = new AbortController();
+    const refreshQueue = async () => {
+      const rows = await listVisitOperations(scope);
+      if (!disposed) setQueuedSubmission(rows.find((row) => row.id === id) ?? null);
+    };
+    void refreshQueue().catch(() => undefined);
+    const unsubscribe = subscribeToVisitOutbox(
+      (completedTripId, completedOperationId) => {
+        void refreshQueue().catch(() => undefined);
+        if (completedTripId === submissionTripId && completedOperationId === id) {
+          void loadTripReview(client, cacheScope, submissionTripId, controller.signal)
+            .then((next) => {
+              if (!disposed) {
+                setDetail(next.detail);
+                setSavedReview(next.saved);
+              }
+            })
+            .catch(() => undefined);
+        }
+      }
+    );
+    return () => {
+      disposed = true;
+      controller.abort();
+      unsubscribe();
+    };
+  }, [cacheScope, client, submissionTripId, userId]);
+
+  async function queueSubmission() {
+    if (!trip?.updatedAt)
+      throw new Error("Refresh this trip while online before submitting it.");
+    const scope = outboxScope(client, userId);
+    const operationId = tripSubmissionOperationId(trip.id);
+    const current = queuedSubmission?.failure
+      ? (await client.getTripReview(trip.id)).trip
+      : trip;
+    if (current.status !== "in_progress" || !current.updatedAt) {
+      throw new Error("This trip is no longer available for submission.");
+    }
+    if (queuedSubmission?.failure) await discardFailedVisitOperation(scope, operationId);
+    await queueVisitOperation(scope, operationId, trip.id, {
+      kind: "submit-trip",
+      expectedUpdatedAt: current.updatedAt,
+    });
+    await syncVisitOperations(scope, client);
+  }
+
+  async function changeLifecycle(action: string) {
+    if (!trip?.updatedAt)
+      throw new Error("Refresh this trip while online before changing it.");
+    await client.runAssignedTripAction(trip.id, {
+      action,
+      expectedUpdatedAt: trip.updatedAt,
+      note: note.trim() || undefined,
+    });
+    setDetail(await client.getTripReview(trip.id));
+    setNote("");
   }
 
   function editTrip(current: RawTripDetailResponse) {
@@ -346,7 +500,10 @@ export function TripRequestScreen({
           ) : (
             <View style={styles.group}>
               <WorkspaceHeader
-                title={trip?.title ?? (tripId ? "Trip details" : "New trip request")}
+                title={
+                  trip?.title ??
+                  (tripId ? "Trip details" : manager ? "Assign trip" : "New trip request")
+                }
                 onBack={backDisabled ? undefined : goBack}
                 backLabel={reviewing ? "Back to approvals" : "Back to trips"}
               />
@@ -499,6 +656,222 @@ export function TripRequestScreen({
                       );
                     })}
                   </View>
+                  {managed &&
+                    (!savedReview ||
+                      (trip.ownerUserId === userId && trip.status === "in_progress")) && (
+                      <View style={styles.tripSummary}>
+                        {trip.ownerUserId === userId && trip.status === "assigned" && (
+                          <VisitAction
+                            title="Start trip"
+                            primary
+                            disabled={busy}
+                            onPress={() =>
+                              void run(() => changeLifecycle("start"), false)
+                            }
+                          />
+                        )}
+                        {trip.ownerUserId === userId && trip.status === "in_progress" && (
+                          <>
+                            <Text style={styles.meta}>
+                              Complete every stop and sync its evidence before submitting.
+                              If submission is blocked, retry after syncing.
+                            </Text>
+                            <TextInput
+                              style={styles.input}
+                              accessibilityLabel="Unverified visit reason"
+                              placeholder="Reason for an unverified visit"
+                              placeholderTextColor={theme.colors.textMuted}
+                              value={note}
+                              onChangeText={setNote}
+                              maxLength={1000}
+                            />
+                            {detail.stops
+                              .filter((stop) => stop.status === "planned")
+                              .map((stop) => (
+                                <VisitAction
+                                  key={stop.id}
+                                  title={`Record stop ${stop.sequenceNumber} as unverified`}
+                                  disabled={busy || savedReview || note.trim().length < 3}
+                                  onPress={() =>
+                                    void run(async () => {
+                                      await client.runAssignedTripAction(trip.id, {
+                                        action: "manual_visit",
+                                        stopId: stop.id,
+                                        note,
+                                      });
+                                      onExecute?.(trip);
+                                    }, false)
+                                  }
+                                />
+                              ))}
+                            <VisitAction
+                              title="Open visits"
+                              primary
+                              disabled={busy || !onExecute}
+                              onPress={() => onExecute?.(trip)}
+                            />
+                            {queuedSubmission && (
+                              <Text accessibilityLiveRegion="polite" style={styles.meta}>
+                                {queuedSubmission.failure ??
+                                  "Submission pending. Visits and evidence will sync first."}
+                              </Text>
+                            )}
+                            <VisitAction
+                              title={
+                                queuedSubmission?.failure
+                                  ? "Retry trip submission"
+                                  : "Submit completed trip"
+                              }
+                              disabled={
+                                busy ||
+                                Boolean(queuedSubmission && !queuedSubmission.failure)
+                              }
+                              onPress={() => void run(queueSubmission, false, false)}
+                            />
+                            <VisitAction
+                              title="Share current work location"
+                              disabled={busy || savedReview}
+                              onPress={() =>
+                                void run(async () => {
+                                  const permission =
+                                    await Location.requestForegroundPermissionsAsync();
+                                  if (!permission.granted)
+                                    throw new Error(
+                                      "Allow device location before sharing a work point."
+                                    );
+                                  const { coords } =
+                                    await Location.getCurrentPositionAsync({});
+                                  await client.startTrackingSession({ tripId: trip.id });
+                                  await client.runAssignedTripAction(trip.id, {
+                                    action: "share_location",
+                                    latitude: coords.latitude,
+                                    longitude: coords.longitude,
+                                  });
+                                  setSharedPoint("Current work location shared.");
+                                }, false)
+                              }
+                            />
+                            <VisitAction
+                              title="Stop location sharing"
+                              disabled={busy || savedReview}
+                              onPress={() =>
+                                void run(async () => {
+                                  await client.stopTrackingSession({
+                                    tripId: trip.id,
+                                    reason: "Employee stopped sharing",
+                                  });
+                                  await LiveTrackingManager.stopTracking(client);
+                                  setSharedPoint(null);
+                                }, false)
+                              }
+                            />
+                          </>
+                        )}
+                        {manager && trip.status === "in_progress" && (
+                          <VisitAction
+                            title="Show last shared work location"
+                            disabled={busy}
+                            onPress={() =>
+                              void run(async () => {
+                                const point = await client.runAssignedTripAction<{
+                                  latitude: number;
+                                  longitude: number;
+                                  sharedAt: string;
+                                } | null>(trip.id, { action: "read_shared_location" });
+                                setSharedPoint(
+                                  point
+                                    ? `${point.latitude.toFixed(5)}, ${point.longitude.toFixed(5)} at ${new Date(point.sharedAt).toLocaleString()}`
+                                    : "No work location is currently shared."
+                                );
+                              }, false)
+                            }
+                          />
+                        )}
+                        {sharedPoint && <Text style={styles.meta}>{sharedPoint}</Text>}
+                        <VisitAction
+                          title="Open follow-ups and expenses in browser"
+                          disabled={busy}
+                          onPress={openPlanner}
+                        />
+                        {((manager &&
+                          ["assigned", "in_progress", "submitted_for_review"].includes(
+                            trip.status
+                          )) ||
+                          (trip.ownerUserId === userId &&
+                            trip.status === "corrections_requested")) && (
+                          <TextInput
+                            style={styles.input}
+                            accessibilityLabel="Workflow note"
+                            placeholder="Note or reason"
+                            placeholderTextColor={theme.colors.textMuted}
+                            value={note}
+                            onChangeText={setNote}
+                            maxLength={1000}
+                          />
+                        )}
+                        {manager && ["assigned", "in_progress"].includes(trip.status) && (
+                          <VisitAction
+                            title="Cancel trip"
+                            disabled={busy || note.trim().length < 3}
+                            onPress={() =>
+                              void run(() => changeLifecycle("cancel"), false)
+                            }
+                          />
+                        )}
+                        {manager && trip.status === "in_progress" && (
+                          <VisitAction
+                            title="Send trip update"
+                            disabled={busy || note.trim().length < 3}
+                            onPress={() =>
+                              void run(() => changeLifecycle("update_active"), false)
+                            }
+                          />
+                        )}
+                        {manager && trip.status === "submitted_for_review" && (
+                          <>
+                            <VisitAction
+                              title="Open evidence review in browser"
+                              disabled={busy}
+                              onPress={openPlanner}
+                            />
+                            <VisitAction
+                              title="Request corrections"
+                              disabled={busy || note.trim().length < 3}
+                              onPress={() =>
+                                void run(
+                                  () => changeLifecycle("request_corrections"),
+                                  false
+                                )
+                              }
+                            />
+                            <VisitAction
+                              title="Verify evidence and close"
+                              disabled={busy}
+                              onPress={() =>
+                                void run(() => changeLifecycle("close"), false)
+                              }
+                            />
+                          </>
+                        )}
+                        {trip.ownerUserId === userId &&
+                          trip.status === "corrections_requested" && (
+                            <>
+                              <VisitAction
+                                title="Open visit evidence in browser"
+                                disabled={busy}
+                                onPress={openPlanner}
+                              />
+                              <VisitAction
+                                title="Resubmit corrected trip"
+                                disabled={busy || note.trim().length < 3}
+                                onPress={() =>
+                                  void run(() => changeLifecycle("resubmit"), false)
+                                }
+                              />
+                            </>
+                          )}
+                      </View>
+                    )}
                   {canEdit && (
                     <VisitAction
                       title="Edit itinerary"
@@ -759,7 +1132,33 @@ export function TripRequestScreen({
                   onPress={() => setPickingStops(false)}
                 />
               )}
-              {!pickingStops && !tripId && !detail && (
+              {!pickingStops && manager && !tripId && !detail && (
+                <View style={styles.group}>
+                  <Text style={styles.label}>Assigned employee</Text>
+                  {teamLoading && <Text style={styles.meta}>Loading team…</Text>}
+                  {teamError && (
+                    <VisitAction
+                      title="Retry loading team"
+                      onPress={() => setTeamAttempt(teamAttempt + 1)}
+                    />
+                  )}
+                  {!teamLoading && !teamError && employees.length === 0 && (
+                    <Text style={styles.meta}>
+                      No active employees are assigned to your team.
+                    </Text>
+                  )}
+                  {employees.map((employee) => (
+                    <VisitAction
+                      key={employee.userId}
+                      title={employee.fullName || employee.userId}
+                      primary={employee.userId === employeeId}
+                      disabled={busy}
+                      onPress={() => setEmployeeId(employee.userId)}
+                    />
+                  ))}
+                </View>
+              )}
+              {!pickingStops && !manager && !tripId && !detail && (
                 <>
                   <ActionRow
                     icon="trips"
@@ -800,8 +1199,19 @@ export function TripRequestScreen({
                   )}
                   <VisitAction
                     primary
-                    title="Save trip draft"
-                    disabled={busy || !fields.title.trim() || stops.length === 0}
+                    title={
+                      manager && !tripId && !detail
+                        ? "Assign trip"
+                        : assignedEdit
+                          ? "Save assigned trip"
+                          : "Save trip draft"
+                    }
+                    disabled={
+                      busy ||
+                      !fields.title.trim() ||
+                      stops.length === 0 ||
+                      (manager && !tripId && !detail && !employeeId)
+                    }
                     onPress={() => {
                       setShowFieldErrors(true);
                       if (Object.keys(fieldErrors).length) return;
@@ -810,19 +1220,24 @@ export function TripRequestScreen({
                           throw new Error(
                             "Describe the trip purpose in at least three characters."
                           );
-                        const saved = await client.saveTripDraft(
-                          {
-                            ...fields,
-                            ...buildItinerary(
-                              route,
-                              stops,
-                              schedule,
-                              fields.startDate,
-                              fields.endDate
-                            ),
-                          },
-                          trip?.id
-                        );
+                        const plan = {
+                          ...fields,
+                          ...buildItinerary(route, stops, schedule, fields.startDate, fields.endDate),
+                        };
+                        let saved: RawTripDetailResponse;
+                        if (manager && !tripId && !detail) {
+                          const assigned = await client.assignTrip(employeeId, plan);
+                          saved = await client.getTripReview(assigned.id);
+                        } else if (assignedEdit && trip?.updatedAt) {
+                          await client.runAssignedTripAction(trip.id, {
+                            action: "edit",
+                            expectedUpdatedAt: trip.updatedAt,
+                            plan,
+                          });
+                          saved = await client.getTripReview(trip.id);
+                        } else {
+                          saved = await client.saveTripDraft(plan, trip?.id);
+                        }
                         setDetail(saved);
                         setEditing(false);
                         if (!tripId) {

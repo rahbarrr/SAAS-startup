@@ -35,6 +35,7 @@ export function VisitChecklist({
   tripId,
   usingCachedTrip = false,
   onCheckoutReady,
+  executionChecklist,
 }: {
   client: FieldTrackMobileApiClient;
   visitId: string;
@@ -42,6 +43,9 @@ export function VisitChecklist({
   tripId: string;
   usingCachedTrip?: boolean;
   onCheckoutReady?: (visitId: string, ready: boolean) => void;
+  executionChecklist?:
+    | Pick<MobileChecklistItem, "questionKey" | "label" | "answerType" | "required">[]
+    | null;
 }) {
   const { styles, theme } = useStyles();
   const [detail, setDetail] = useState<Pick<MobileVisitDetail, "checklistItems"> | null>(
@@ -83,12 +87,17 @@ export function VisitChecklist({
           ],
           ["out_of_stock_count", "Number of out-of-stock SKUs observed", "number", false],
         ] as const;
-        items = questions.map(([questionKey, label, answerType, required]) => ({
-          id: questionKey,
-          questionKey,
-          label,
-          answerType,
-          required,
+        items = (
+          executionChecklist ??
+          questions.map(([questionKey, label, answerType, required]) => ({
+            questionKey,
+            label,
+            answerType,
+            required,
+          }))
+        ).map((question) => ({
+          id: question.questionKey,
+          ...question,
           answerValue: null,
           flagged: false,
           completedAt: null,
@@ -134,7 +143,7 @@ export function VisitChecklist({
     return () => {
       current = false;
     };
-  }, [attempt, client, scope, tripId, usingCachedTrip, visitId]);
+  }, [attempt, client, scope, tripId, usingCachedTrip, visitId, executionChecklist]);
 
   useEffect(
     () =>

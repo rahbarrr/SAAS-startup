@@ -69,6 +69,7 @@ class MockTenancyRepo implements TenancyRepository {
 }
 
 class MockReportingRepo implements ReportingRepository {
+  loadReportOutcomes?: ReportingRepository["loadReportOutcomes"];
   public dataset: OrgOperationalDataset = {
     stores: [],
     trips: [],
@@ -350,6 +351,99 @@ describe("Phase 4: Live Reports & Analytics Engine", () => {
     const downtown = report.territorySummary.find((t) => t.territory === "Downtown");
     expect(downtown?.visitedStores).toBe(1);
     expect(downtown?.coveragePercentage).toBe(100);
+  });
+
+  it("calculates outcomes from scoped visits and keeps approved currencies separate", async () => {
+    const { tenancyRepo, reportingRepo } = setupFixture();
+    const [visit] = reportingRepo.dataset.visits;
+    if (!visit) throw new Error("Missing visit fixture");
+    reportingRepo.loadReportOutcomes = async () => ({
+      followUps: [
+        {
+          id: "task",
+          visit_id: visit.id,
+          created_at: "2026-10-20T12:00:00Z",
+          resolved_at: "2026-10-21T12:00:00Z",
+        },
+        {
+          id: "older",
+          visit_id: visit.id,
+          created_at: "2026-08-20T12:00:00Z",
+          resolved_at: null,
+        },
+        {
+          id: "outside",
+          visit_id: "other-visit",
+          created_at: "2026-10-20T12:00:00Z",
+          resolved_at: null,
+        },
+      ],
+      expenses: [
+        { id: "one", visit_id: visit.id, amount_minor: 6400, currency: "INR" },
+        { id: "two", visit_id: visit.id, amount_minor: 800, currency: "USD" },
+        { id: "outside", visit_id: "other-visit", amount_minor: 999999, currency: "USD" },
+      ],
+    });
+    const report = await getOperationsReportForOrg({
+      user: managerUser,
+      candidateOrgId: orgId,
+      rawQuery: { range: "30d" },
+      tenancyRepository: tenancyRepo,
+      reportingRepository: reportingRepo,
+      now: new Date("2026-10-25T12:00:00Z"),
+    });
+    expect(report.outcomes).toMatchObject({
+      followUps: { total: 1, completed: 1 },
+      evidence: { total: 2, completed: 0 },
+      completedVisits: 2,
+      approvedSpend: [
+        { amountMinor: 6400, currency: "INR" },
+        { amountMinor: 800, currency: "USD" },
+      ],
+    });
+  });
+
+  it("separates overdue work from cancellations, skipped stops, and pending reviews", async () => {
+    const { tenancyRepo, reportingRepo } = setupFixture();
+    const [trip] = reportingRepo.dataset.trips;
+    const [stop] = reportingRepo.dataset.tripStops;
+    if (!trip || !stop) throw new Error("Missing trip fixture");
+    for (const status of ["assigned", "cancelled", "submitted_for_review"] as const) {
+      reportingRepo.dataset.trips.push({ ...trip, id: status, status });
+      reportingRepo.dataset.tripStops.push({
+        ...stop,
+        tripId: status,
+        id: `stop-${status}`,
+        status: "planned",
+      });
+    }
+    reportingRepo.dataset.tripStops.push({
+      ...stop,
+      tripId: "assigned",
+      id: "skip",
+      status: "skipped",
+    });
+    const report = await getOperationsReportForOrg({
+      user: managerUser,
+      candidateOrgId: orgId,
+      rawQuery: { range: "30d" },
+      tenancyRepository: tenancyRepo,
+      reportingRepository: reportingRepo,
+      now: new Date("2026-10-25T12:00:00Z"),
+    });
+    expect(report.kpis).toMatchObject({
+      overdueVisitsCount: 1,
+      pendingReviewCount: 1,
+      flaggedVisitsCount: 1,
+    });
+    expect(report.repPerformance[0]?.overdueStops).toBe(1);
+    expect(
+      report.rows
+        .filter((row) =>
+          row.attentionReasons.some((reason) => reason.startsWith("Overdue stop"))
+        )
+        .map((row) => row.tripStopId)
+    ).toEqual(["stop-assigned"]);
   });
 
   it.each([

@@ -86,7 +86,8 @@ export default async function EditTripPage(props: EditTripPageProps): Promise<Re
   const isEditableStatus =
     tripDetail.trip.status === "draft" || tripDetail.trip.status === "changes_requested";
 
-  if (!isOwner || !isEditableStatus) {
+  const managerEdit = context.role === "manager" && tripDetail.trip.status === "assigned";
+  if (!managerEdit && (!isOwner || !isEditableStatus)) {
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
         <Link href={`/trips/${tripId}`} className="card-meta">
@@ -109,6 +110,7 @@ export default async function EditTripPage(props: EditTripPageProps): Promise<Re
       activeOrgId={activeOrgId}
       tripId={tripId}
       mode="edit"
+      assignedTripUpdatedAt={managerEdit ? tripDetail.trip.updatedAt : undefined}
       initialTitle={tripDetail.trip.title}
       initialPurpose={tripDetail.trip.purpose}
       initialTravelMode={tripDetail.trip.travelMode ?? ""}
