@@ -32,7 +32,14 @@ async function account(role) {
   return { id: data.user.id, email, password };
 }
 
-async function request(path, status, token, body, method = body ? "POST" : "GET", expectedLocationCode) {
+async function request(
+  path,
+  status,
+  token,
+  body,
+  method = body ? "POST" : "GET",
+  expectedLocationCode
+) {
   const response = await fetch(app + path, {
     method,
     redirect: "error",
@@ -48,7 +55,8 @@ async function request(path, status, token, body, method = body ? "POST" : "GET"
     status,
     path + " returned " + response.status + " " + (result.error?.code ?? "")
   );
-  if (expectedLocationCode) assert.equal(result.error?.details?.locationCode, expectedLocationCode, path);
+  if (expectedLocationCode)
+    assert.equal(result.error?.details?.locationCode, expectedLocationCode, path);
   return result.data;
 }
 
@@ -213,16 +221,25 @@ const departureReplay = await request(
 );
 assert.equal(departureReplay.id, departure.id);
 const storeActivity = workspace + "/stores/" + store.id + "/activity";
-const scheduled = await request(storeActivity + "?kind=scheduled&offset=0", 200, employeeToken);
+const scheduled = await request(
+  storeActivity + "?kind=scheduled&offset=0",
+  200,
+  employeeToken
+);
 assert.ok(scheduled.items.some((item) => item.id === approved.stops[0].id));
 await request(storeActivity + "?kind=scheduled&offset=0", 403, outsideToken);
 const geofencesPath = workspace + "/stores/geofences";
 const geofence = {
-  storeId: store.id, latitude: 28.6, longitude: 77.2, radiusM: 100, enabled: true,
+  storeId: store.id,
+  latitude: 28.6,
+  longitude: 77.2,
+  radiusM: 100,
+  enabled: true,
 };
 await request(geofencesPath, 403, employeeToken, geofence);
 await request(geofencesPath, 200, adminToken, geofence);
-const latitudeAtDistance = (metres) => geofence.latitude + metres / 6371000 * 180 / Math.PI;
+const latitudeAtDistance = (metres) =>
+  geofence.latitude + ((metres / 6371000) * 180) / Math.PI;
 const checkInRequest = {
   tripStopId: approved.stops[0].id,
   eventSource: "manual",
@@ -236,31 +253,61 @@ const checkInRequest = {
   },
 };
 const visitsPath = workspace + "/visits";
-await request(visitsPath, 400, employeeToken, {
-  ...checkInRequest,
-  idempotencyKey: randomUUID(),
-  location: { ...checkInRequest.location, latitude: latitudeAtDistance(101) },
-}, "POST", "LOCATION_OUTSIDE_GEOFENCE");
-await request(visitsPath, 400, employeeToken, {
-  ...checkInRequest,
-  idempotencyKey: randomUUID(),
-  location: { ...checkInRequest.location, accuracyMeters: 50.1 },
-}, "POST", "LOCATION_INACCURATE");
-await request(visitsPath, 400, employeeToken, {
-  ...checkInRequest,
-  idempotencyKey: randomUUID(),
-  deviceRecordedAt: new Date(Date.now() - 70_000).toISOString(),
-}, "POST", "LOCATION_STALE");
+await request(
+  visitsPath,
+  400,
+  employeeToken,
+  {
+    ...checkInRequest,
+    idempotencyKey: randomUUID(),
+    location: { ...checkInRequest.location, latitude: latitudeAtDistance(101) },
+  },
+  "POST",
+  "LOCATION_OUTSIDE_GEOFENCE"
+);
+await request(
+  visitsPath,
+  400,
+  employeeToken,
+  {
+    ...checkInRequest,
+    idempotencyKey: randomUUID(),
+    location: { ...checkInRequest.location, accuracyMeters: 50.1 },
+  },
+  "POST",
+  "LOCATION_INACCURATE"
+);
+await request(
+  visitsPath,
+  400,
+  employeeToken,
+  {
+    ...checkInRequest,
+    idempotencyKey: randomUUID(),
+    deviceRecordedAt: new Date(Date.now() - 70_000).toISOString(),
+  },
+  "POST",
+  "LOCATION_STALE"
+);
 await request(geofencesPath, 200, adminToken, { ...geofence, enabled: false });
-await request(visitsPath, 400, employeeToken, {
-  ...checkInRequest,
-  idempotencyKey: randomUUID(),
-}, "POST", "GEOFENCE_UNAVAILABLE");
+await request(
+  visitsPath,
+  400,
+  employeeToken,
+  {
+    ...checkInRequest,
+    idempotencyKey: randomUUID(),
+  },
+  "POST",
+  "GEOFENCE_UNAVAILABLE"
+);
 await request(geofencesPath, 200, adminToken, geofence);
 const checkin = await request(visitsPath, 201, employeeToken, checkInRequest);
 assert.equal(checkin.visit.verificationStatus, "verified");
 assert.equal(checkin.visit.geofenceRadiusMeters, geofence.radiusM);
-console.log("Manual check-in respected the configured radius, accuracy limit, timestamp and disabled geofence.");
+console.log(
+  "Manual check-in respected the configured radius, accuracy limit, timestamp and disabled geofence."
+);
 const itinerary = await request(tripPath, 200, employeeToken);
 const arrival = itinerary.journeyMilestones.find((row) => row.kind === "arrival");
 assert.equal(arrival.source, "verified_store_check_in");
@@ -286,9 +333,16 @@ assert.equal(session.status, "active");
 // A sample taken before the database acknowledged consent can never be replayed as fresh.
 position.recordedAt = new Date(Date.parse(session.startedAt) - 1).toISOString();
 await request(tracking + "/events", 422, employeeToken, position);
-const waitForConsent = Math.max(Date.parse(session.startedAt), Date.parse(consent.consentRecordedAt)) - Date.now() + 2;
-assert.ok(waitForConsent < 5000, "Test device clock must be synchronized with the local database.");
-if (waitForConsent > 0) await new Promise((resolve) => setTimeout(resolve, waitForConsent));
+const waitForConsent =
+  Math.max(Date.parse(session.startedAt), Date.parse(consent.consentRecordedAt)) -
+  Date.now() +
+  2;
+assert.ok(
+  waitForConsent < 5000,
+  "Test device clock must be synchronized with the local database."
+);
+if (waitForConsent > 0)
+  await new Promise((resolve) => setTimeout(resolve, waitForConsent));
 position.recordedAt = new Date().toISOString();
 const sent = await request(tracking + "/events", 201, employeeToken, position);
 assert.equal(sent.employeeId, employee.id);
@@ -356,12 +410,20 @@ const managerInvite = await request(workspace + "/invitations", 201, adminToken,
   expiresInHours: 72,
 });
 await request(invitationPath, 200, managerToken, { token: managerInvite.inviteToken });
-const updatedStore = await request(storePath, 200, managerToken, {
-  addressLine1: "1 Main Road, Unit 2",
-}, "PATCH");
+const updatedStore = await request(
+  storePath,
+  200,
+  managerToken,
+  {
+    addressLine1: "1 Main Road, Unit 2",
+  },
+  "PATCH"
+);
 assert.equal(updatedStore.addressLine1, "1 Main Road, Unit 2");
 assert.equal(updatedStore.latitude, store.latitude);
-console.log("Store management allowed an authorized manager edit and denied the employee edit.");
+console.log(
+  "Store management allowed an authorized manager edit and denied the employee edit."
+);
 for (const token of [employeeToken, managerToken, adminToken, outsideToken]) {
   const removed = await fetch(app + tracking + "/latest", {
     headers: { Authorization: "Bearer " + token },
@@ -460,13 +522,29 @@ assert.deepEqual(
   replayedCheckout.evidence.map((item) => item.id),
   [evidence.id]
 );
-const history = await request(storeActivity + "?kind=history&offset=0", 200, employeeToken);
-assert.ok(history.items.some((item) => item.id === checkin.visit.id && item.checkedOutAt));
-console.log("Store activity showed the assigned visit before check-in and in history after checkout.");
+const history = await request(
+  storeActivity + "?kind=history&offset=0",
+  200,
+  employeeToken
+);
+assert.ok(
+  history.items.some((item) => item.id === checkin.visit.id && item.checkedOutAt)
+);
+console.log(
+  "Store activity showed the assigned visit before check-in and in history after checkout."
+);
 const personalReport = workspace + "/reports?scope=personal";
-const personal = await request(personalReport + "&employeeUserId=" + admin.id, 200, employeeToken);
+const personal = await request(
+  personalReport + "&employeeUserId=" + admin.id,
+  200,
+  employeeToken
+);
 assert.equal(personal.days.length, 7);
-assert.equal(personal.days.find((day) => day.date === checkedOut.visit.checkedOutAt.slice(0, 10))?.count, 1);
+assert.equal(
+  personal.days.find((day) => day.date === checkedOut.visit.checkedOutAt.slice(0, 10))
+    ?.count,
+  1
+);
 const adminPersonal = await request(personalReport, 200, adminToken);
 assert.ok(adminPersonal.days.every((day) => day.count === 0));
 await request(personalReport, 403, outsideToken);
