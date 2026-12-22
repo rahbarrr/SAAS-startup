@@ -22,7 +22,11 @@ import {
   View,
 } from "react-native";
 import { VisitAction } from "../components/VisitAction";
-import { readWorkspaceSnapshot, saveWorkspaceSnapshot, type DirectoryScope } from "../services/storeDirectoryCache";
+import {
+  readWorkspaceSnapshot,
+  saveWorkspaceSnapshot,
+  type DirectoryScope,
+} from "../services/storeDirectoryCache";
 import { FieldTrackMobileApiClient, MobileRequestError } from "../services/api";
 import { MobileAuthService } from "../services/auth";
 import { TripRequestScreen } from "./TripRequestScreen";
@@ -88,6 +92,7 @@ export function TripSelectorScreen({
   const canReview = role === "admin" || role === "manager";
   const reviewing = approvalQueue && canReview;
   const inProgress = canReview && !reviewing && progressOnly;
+  const [completedWork, setCompletedWork] = useState(false);
   useEffect(() => {
     if (!onBack || request || notificationTripId) return;
     const listener = BackHandler.addEventListener("hardwareBackPress", () => {
@@ -108,7 +113,12 @@ export function TripSelectorScreen({
     [activeOrgId, session.accessToken, session.baseUrl]
   );
 
-  const lastPage = useRef<{ client: typeof reviewClient; search: string; reviewing: boolean; time: number } | null>(null);
+  const lastPage = useRef<{
+    client: typeof reviewClient;
+    search: string;
+    reviewing: boolean;
+    time: number;
+  } | null>(null);
 
   const loadTrips = useCallback(
     async (cursor?: string, mode: "loading" | "refreshing" = "loading") => {
@@ -122,11 +132,16 @@ export function TripSelectorScreen({
         setErrorMessage(null);
       }
       setPageError(null);
-      const resource = (reviewing ? "approvals:" : inProgress ? "progress:" : "trips:") + role;
+      const resource =
+        (reviewing ? (completedWork ? "completed-work:" : "approvals:") : inProgress ? "progress:" : "trips:") +
+        role;
       const cacheFirstPage = !cursor && !search && cacheScope;
       try {
         if (cacheFirstPage) {
-          const saved = await readWorkspaceSnapshot<MobileTripSummary[]>(cacheFirstPage, resource).catch(() => null);
+          const saved = await readWorkspaceSnapshot<MobileTripSummary[]>(
+            cacheFirstPage,
+            resource
+          ).catch(() => null);
           if (version !== requestVersion.current) return;
           if (saved) {
             setTrips(saved);
@@ -141,7 +156,13 @@ export function TripSelectorScreen({
           return;
         }
         const page = reviewing
-          ? await reviewClient.listApprovalsPage({ cursor, search })
+          ? completedWork
+            ? await reviewClient.listTripsPage({
+                status: "submitted_for_review",
+                cursor,
+                search,
+              })
+            : await reviewClient.listApprovalsPage({ cursor, search })
           : await reviewClient.listTripsPage({
               ownerUserId: canReview ? undefined : session.user.id,
               status: inProgress ? "in_progress" : undefined,
@@ -150,9 +171,18 @@ export function TripSelectorScreen({
               search,
             });
         if (version !== requestVersion.current) return;
-        if (!cursor) lastPage.current = { client: reviewClient, search, reviewing, time: Date.now() };
+        if (!cursor)
+          lastPage.current = {
+            client: reviewClient,
+            search,
+            reviewing,
+            time: Date.now(),
+          };
         setCached(false);
-        if (cacheFirstPage) void saveWorkspaceSnapshot(cacheFirstPage, resource, page.items).catch(() => {});
+        if (cacheFirstPage)
+          void saveWorkspaceSnapshot(cacheFirstPage, resource, page.items).catch(
+            () => {}
+          );
         setTrips((current) => {
           if (!cursor) return page.items;
           const seen = new Set(current.map((trip) => trip.id));
@@ -165,7 +195,8 @@ export function TripSelectorScreen({
           setTrips([]);
           setNextCursor(null);
           setCached(false);
-          if (cacheScope) void saveWorkspaceSnapshot(cacheScope, resource, null).catch(() => {});
+          if (cacheScope)
+            void saveWorkspaceSnapshot(cacheScope, resource, null).catch(() => {});
         }
         const message =
           err instanceof Error ? err.message : "Failed to load field trips.";
@@ -178,12 +209,29 @@ export function TripSelectorScreen({
         }
       }
     },
-    [cacheScope, canReview, inProgress, onSessionUpdated, reviewClient, reviewing, role, search, session]
+    [
+      cacheScope,
+      canReview,
+      completedWork,
+      inProgress,
+      onSessionUpdated,
+      reviewClient,
+      reviewing,
+      role,
+      search,
+      session,
+    ]
   );
 
   useEffect(() => {
     const last = lastPage.current;
-    if (last && last.client === reviewClient && last.search === search && last.reviewing === reviewing && Date.now() - last.time < 15_000) {
+    if (
+      last &&
+      last.client === reviewClient &&
+      last.search === search &&
+      last.reviewing === reviewing &&
+      Date.now() - last.time < 15_000
+    ) {
       setIsLoadingMore(false);
       return;
     }
@@ -306,12 +354,28 @@ export function TripSelectorScreen({
                         title={reviewing ? "Approvals" : "Trips"}
                         context={
                           reviewing
-                            ? "Submitted trips awaiting a decision"
+                            ? completedWork
+                              ? "Completed work awaiting review"
+                              : "Submitted trips awaiting a decision"
                             : canReview
                               ? "Workspace trips"
                               : "Assigned fieldwork"
                         }
                       />
+                      {reviewing && role === "manager" && (
+                        <VisitAction
+                          title={
+                            completedWork ? "Show trip requests" : "Show completed work"
+                          }
+                          onPress={() => {
+                            requestVersion.current += 1;
+                            lastPage.current = null;
+                            setTrips([]);
+                            setNextCursor(null);
+                            setCompletedWork(!completedWork);
+                          }}
+                        />
+                      )}
                       {!activeOrgId && (
                         <TouchableOpacity
                           accessibilityRole="button"
@@ -412,7 +476,11 @@ export function TripSelectorScreen({
                         </View>
                       )}
 
-                      {cached && <Text accessibilityLiveRegion="polite" style={styles.stateText}>Showing the last saved list</Text>}
+                      {cached && (
+                        <Text accessibilityLiveRegion="polite" style={styles.stateText}>
+                          Showing the last saved list
+                        </Text>
+                      )}
                       {errorMessage ? (
                         <View style={styles.errorBox}>
                           <Text accessibilityRole="alert" style={styles.errorText}>
@@ -487,7 +555,7 @@ export function TripSelectorScreen({
 
                       {activeOrgId && !reviewing && (
                         <VisitAction
-                          title="New trip request"
+                          title={role === "manager" ? "Assign trip" : "New trip request"}
                           primary
                           onPress={() => setRequest({})}
                         />
@@ -566,6 +634,7 @@ export function TripSelectorScreen({
                         .filter(Boolean).join(" · ")
                       : "";
                     const canExecute =
+                      !item.managerAssigned &&
                       item.ownerUserId === session.user.id &&
                       (item.status === "approved" || item.status === "in_progress");
                     return (
@@ -626,6 +695,8 @@ export function TripSelectorScreen({
                   tripId={notificationTripId ?? request?.tripId}
                   userId={session.user.id}
                   canReview={canReview}
+                  manager={role === "manager"}
+                  onExecute={(trip) => void handleOpenTrip(trip)}
                   onClose={() => {
                     setRequest(null);
                     if (notificationTripId) onNotificationTripClosed?.();

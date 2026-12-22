@@ -15,10 +15,33 @@ import {
   saveVisitChecklistSnapshot,
 } from "./visitDrafts";
 
+export function tripSubmissionOperationId(tripId: string) {
+  return `submit-trip:${tripId}`;
+}
+
 export type VisitOperation =
+  | { kind: "submit-trip"; expectedUpdatedAt: string }
+  | {
+      kind: "unplanned-stop";
+      stop: {
+        stopId: string;
+        name: string;
+        category: "customer" | "hotel" | "restaurant" | "transport" | "other";
+        reason: string;
+        deviceRecordedAt: string;
+      };
+    }
+  | {
+      kind: "manual-visit";
+      stopId: string;
+      note: string;
+      deviceRecordedAt: string;
+    }
   | { kind: "journey-milestone"; milestone: "departure" | "arrival" }
   | {
       kind: "check-in";
+      allowStaleLocationReview?: boolean;
+      locationFailure?: string;
       params: Parameters<FieldTrackMobileApiClient["manualCheckIn"]>[0];
     }
   | {
@@ -31,6 +54,7 @@ export type VisitOperation =
     }
   | {
       kind: "pdf" | "evidence";
+      unplannedStopId?: string;
       fileType?: "application/pdf" | "image/jpeg";
       visitId: string;
       filename: string;
@@ -39,6 +63,7 @@ export type VisitOperation =
     };
 
 export interface VisitOutboxRow {
+  created_at: number;
   id: string;
   trip_id: string;
   payload: string;
@@ -161,6 +186,73 @@ export async function retryVisitOperation(scope: string, id: string) {
   notify();
 }
 
+const legacyCheckInLocationCodes = new Map([
+  ["A device location is required to check in.", "LOCATION_UNAVAILABLE"],
+  [
+    "The location reading is stale or has an invalid timestamp. Get a fresh GPS reading.",
+    "LOCATION_STALE",
+  ],
+  [
+    "GPS accuracy must be 50 metres or better. Get a fresh GPS reading.",
+    "LOCATION_INACCURATE",
+  ],
+  [
+    "You are outside this store’s geofence. Move closer and get a fresh GPS reading.",
+    "LOCATION_OUTSIDE_GEOFENCE",
+  ],
+  [
+    "This store has no enabled geofence. Contact your workspace administrator.",
+    "GEOFENCE_UNAVAILABLE",
+  ],
+]);
+const supportedLocationCodes = new Set(legacyCheckInLocationCodes.values());
+
+function locationFailureCode(error: unknown) {
+  if (!(error instanceof MobileRequestError) || error.status !== 400) return undefined;
+  return error.locationCode ?? legacyCheckInLocationCodes.get(error.message);
+}
+
+export function canRecoverUnverifiedCheckIn(row: VisitOutboxRow) {
+  if (!row.id.startsWith("checkin:") || !row.failure) return false;
+  const operation = JSON.parse(row.payload) as VisitOperation;
+  if (operation.kind !== "check-in" || !operation.allowStaleLocationReview) return false;
+  const code = operation.locationFailure ?? legacyCheckInLocationCodes.get(row.failure);
+  return code !== undefined && supportedLocationCodes.has(code);
+}
+
+export async function recoverUnverifiedCheckIn(
+  scope: string,
+  row: VisitOutboxRow,
+  reason: string
+) {
+  const note = reason.trim();
+  if (!canRecoverUnverifiedCheckIn(row) || note.length < 3 || note.length > 1000)
+    throw new Error("Enter a reason of 3 to 1000 characters for this check-in.");
+  const operation = JSON.parse(row.payload) as Extract<
+    VisitOperation,
+    { kind: "check-in" }
+  >;
+  const result = await (
+    await getDatabase()
+  ).runAsync(
+    "UPDATE visit_outbox SET payload = ?, attempts = 0, next_attempt = 0, failure = NULL WHERE scope = ? AND id = ? AND payload = ? AND failure = ?",
+    JSON.stringify({
+      kind: "manual-visit",
+      stopId: operation.params.tripStopId,
+      note,
+      deviceRecordedAt:
+        operation.params.deviceRecordedAt ?? new Date(row.created_at).toISOString(),
+    } satisfies VisitOperation),
+    scope,
+    row.id,
+    row.payload,
+    row.failure
+  );
+  if (result.changes !== 1)
+    throw new Error("The saved check-in changed. Refresh and try again.");
+  notify();
+}
+
 export async function discardFailedVisitOperation(scope: string, id: string) {
   const row = await (
     await getDatabase()
@@ -227,22 +319,101 @@ async function drainVisitOperations(scope: string, client: FieldTrackMobileApiCl
   if (connection.isConnected === false) return;
   const db = await getDatabase();
   const connectionFailure = new MobileConnectionError().message;
-  for (const row of await listVisitOperations(scope)) {
-    // Older builds stored a terminal failure after five failed connections.
-    const blocked = row.failure && row.failure !== connectionFailure;
-    if (paused.has(scope) || blocked || row.next_attempt > Date.now()) return;
-    const operation = JSON.parse(row.payload) as VisitOperation;
+  const operations = (await listVisitOperations(scope)).map((row) => ({
+    row,
+    operation: JSON.parse(row.payload) as VisitOperation,
+  }));
+  // A submission waiting on evidence must never run ahead of a later upload.
+  const ordered = [
+    ...operations.filter(({ operation }) => operation.kind !== "submit-trip"),
+    ...operations.filter(({ operation }) => operation.kind === "submit-trip"),
+  ];
+  const blockedTrips = new Set<string>();
+  for (const { row, operation } of ordered) {
+    if (paused.has(scope)) return;
+    if (blockedTrips.has(row.trip_id)) continue;
+    if ((row.failure && row.failure !== connectionFailure) || row.next_attempt > Date.now()) {
+      blockedTrips.add(row.trip_id);
+      continue;
+    }
     try {
       switch (operation.kind) {
+        case "submit-trip": {
+          // Reconcile a previous success if its response was lost.
+          const { trip } = await client.getTripReview(row.trip_id);
+          if (trip.status === "submitted_for_review" || trip.status === "closed") break;
+          await client.runAssignedTripAction(row.trip_id, {
+            action: "submit",
+            expectedUpdatedAt: operation.expectedUpdatedAt,
+          });
+          break;
+        }
+        case "unplanned-stop":
+          await client.runAssignedTripAction(row.trip_id, {
+            action: "capture_unplanned_stop",
+            ...operation.stop,
+          });
+          break;
         case "journey-milestone":
           await client.recordJourneyMilestone(row.trip_id, operation.milestone);
           break;
+        case "manual-visit":
         case "check-in": {
-          const { visitId, detail } = await client.manualCheckIn(operation.params);
+          const stopId =
+            operation.kind === "manual-visit"
+              ? operation.stopId
+              : operation.params.tripStopId;
+          const recordForReview = async (
+            note: string,
+            deviceRecordedAt: string,
+            key: string
+          ) => {
+            const visit = await client.runAssignedTripAction<{ id: string }>(
+              row.trip_id,
+              {
+                action: "manual_visit",
+                stopId,
+                note,
+                deviceRecordedAt,
+                idempotencyKey: key,
+              }
+            );
+            return { visitId: visit.id, detail: await client.getVisit(visit.id) };
+          };
+          let result: Awaited<ReturnType<FieldTrackMobileApiClient["manualCheckIn"]>>;
+          if (operation.kind === "manual-visit") {
+            result = await recordForReview(
+              operation.note,
+              operation.deviceRecordedAt,
+              row.id
+            );
+          } else {
+            try {
+              result = await client.manualCheckIn(operation.params);
+            } catch (error) {
+              if (
+                !operation.allowStaleLocationReview ||
+                !operation.params.deviceRecordedAt ||
+                !operation.params.idempotencyKey ||
+                locationFailureCode(error) !== "LOCATION_STALE"
+              )
+                throw error;
+
+              const recordedAt = Date.parse(operation.params.deviceRecordedAt);
+              if (!Number.isFinite(recordedAt) || recordedAt >= Date.now() - 60_000)
+                throw error;
+              result = await recordForReview(
+                "Offline check-in. The location reading expired before synchronization.",
+                operation.params.deviceRecordedAt,
+                operation.params.idempotencyKey
+              );
+            }
+          }
+          const { visitId, detail } = result;
           await db.runAsync(
             "INSERT OR REPLACE INTO visit_ids (scope, local_id, server_id) VALUES (?, ?, ?)",
             scope,
-            `local:${operation.params.tripStopId}`,
+            `local:${stopId}`,
             visitId
           );
           if (detail?.visit.status === "in_progress") {
@@ -281,6 +452,51 @@ async function drainVisitOperations(scope: string, client: FieldTrackMobileApiCl
         case "pdf":
         case "evidence": {
           const fileType = operation.fileType ?? "application/pdf";
+          if (operation.unplannedStopId) {
+            const input = {
+              evidenceId: row.id,
+              fileType,
+              caption: operation.filename.slice(0, 500),
+              confirm: false,
+            };
+            const ticket = await client.saveUnplannedStopEvidence(
+              row.trip_id,
+              operation.unplannedStopId,
+              input
+            );
+            if (!ticket.confirmed) {
+              const file = getPendingEvidence(row.id);
+              if (!ticket.signedUploadUrl || !file.exists)
+                throw new MobileRequestError(
+                  "The queued evidence cannot be uploaded.",
+                  422
+                );
+              const response = await expoFetch(ticket.signedUploadUrl, {
+                method: "PUT",
+                headers: { "Content-Type": fileType },
+                body: file,
+              });
+              if (!response.ok)
+                throw new MobileRequestError(
+                  "Evidence storage upload failed.",
+                  response.status
+                );
+              await client.saveUnplannedStopEvidence(
+                row.trip_id,
+                operation.unplannedStopId,
+                {
+                  ...input,
+                  confirm: true,
+                }
+              );
+            }
+            try {
+              removePendingEvidence(row.id);
+            } catch {
+              /* Sign-out clears remaining local files. */
+            }
+            break;
+          }
           const visitId = await resolveVisitId(scope, operation.visitId);
           let path = operation.storagePath;
           if (!path) {
@@ -333,9 +549,22 @@ async function drainVisitOperations(scope: string, client: FieldTrackMobileApiCl
       }
     } catch (cause) {
       const attempts = row.attempts + 1;
-      const delay = visitRetryDelay(cause, attempts);
+      const waitingForEvidence =
+        operation.kind === "submit-trip" &&
+        cause instanceof MobileRequestError &&
+        cause.status === 409 &&
+        cause.message === "Complete all stops and synchronize their evidence first";
+      const delay =
+        waitingForEvidence && attempts < 5
+          ? Math.min(2_000 * 2 ** (attempts - 1), 60_000)
+          : visitRetryDelay(cause, attempts);
+      const code = operation.kind === "check-in" ? locationFailureCode(cause) : undefined;
+      const payload =
+        operation.kind === "check-in"
+          ? JSON.stringify({ ...operation, locationFailure: code })
+          : null;
       await db.runAsync(
-        "UPDATE visit_outbox SET attempts = ?, next_attempt = ?, failure = ? WHERE scope = ? AND id = ?",
+        "UPDATE visit_outbox SET attempts = ?, next_attempt = ?, failure = ?, payload = coalesce(?, payload) WHERE scope = ? AND id = ?",
         attempts,
         delay === null ? 0 : Date.now() + delay,
         delay === null
@@ -343,6 +572,7 @@ async function drainVisitOperations(scope: string, client: FieldTrackMobileApiCl
             ? cause.message
             : "Visit sync failed."
           : null,
+        payload,
         scope,
         row.id
       );
@@ -352,7 +582,8 @@ async function drainVisitOperations(scope: string, client: FieldTrackMobileApiCl
           .then(({ notifyBlockedSync }) => notifyBlockedSync(scope, client.getBaseUrl()))
           .catch(() => {});
       }
-      return;
+      blockedTrips.add(row.trip_id);
+      continue;
     }
     await db.runAsync(
       "DELETE FROM visit_outbox WHERE scope = ? AND id = ?",

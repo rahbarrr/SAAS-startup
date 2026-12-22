@@ -26,6 +26,15 @@ export interface MobileJourneyMilestone {
 }
 
 export interface MobileTrip {
+  managerAssigned?: boolean;
+  executionChecklist?:
+    | {
+        questionKey: string;
+        label: string;
+        answerType: "boolean" | "text" | "number";
+        required: boolean;
+      }[]
+    | null;
   progress?: {
     completed: number;
     remaining: number;
@@ -61,6 +70,11 @@ export interface MobileTrip {
 }
 
 export type MobileTripLifecycleStatus =
+  | "assigned"
+  | "submitted_for_review"
+  | "corrections_requested"
+  | "cancelled"
+  | "closed"
   | "draft"
   | "submitted"
   | "approved"
@@ -70,6 +84,7 @@ export type MobileTripLifecycleStatus =
   | "completed";
 
 export interface MobileTripSummary {
+  managerAssigned?: boolean;
   id: string;
   orgId: string;
   ownerUserId: string;

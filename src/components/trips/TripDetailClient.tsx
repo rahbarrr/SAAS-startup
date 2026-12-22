@@ -23,6 +23,7 @@ import type {
   TripDetail,
   TripJourneyMilestone,
 } from "@/modules/trips/domain";
+import { AssignedTripActions } from "./AssignedTripActions";
 import { AiTripPlanningModal } from "./AiTripPlanningModal";
 import { RouteOptimizationModal } from "./RouteOptimizationModal";
 
@@ -43,6 +44,15 @@ export interface TripDetailClientProps {
       longitude?: number | null;
     }
   >;
+  unplannedStops?: {
+    id: string;
+    name: string;
+    category: string;
+    reason: string;
+    device_recorded_at: string;
+    unplanned_stop_evidence: { id: string; caption: string }[];
+  }[];
+  unplannedStopsUnavailable?: boolean;
   progress?: ReturnType<typeof calculateTripProgress>;
   visitsMap?: Record<string, { id: string; status: string }>;
 }
@@ -55,6 +65,8 @@ export function TripDetailClient({
   storesMap,
   progress,
   visitsMap,
+  unplannedStops,
+  unplannedStopsUnavailable,
 }: TripDetailClientProps): ReactNode {
   const router = useRouter();
   const [detail, setDetail] = useState<TripDetail>(initialDetail);
@@ -63,6 +75,9 @@ export function TripDetailClient({
   >(visitsMap ?? {});
   const [isCheckingIn, setIsCheckingIn] = useState<string | null>(null);
   const trip = detail.trip;
+  const managerAssigned =
+    trip.managerAssigned ||
+    detail.auditEvents.some((event) => event.eventType === "trip_assigned");
 
   // Reviewer form state
   const [decisionChoice, setDecisionChoice] = useState<TripDecisionStatus>("approved");
@@ -942,6 +957,45 @@ export function TripDetailClient({
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
+          {(unplannedStopsUnavailable || Boolean(unplannedStops?.length)) && (
+            <section className="card" aria-labelledby="unplanned-stops-heading">
+              <h2 id="unplanned-stops-heading">Unplanned stops</h2>
+              {unplannedStopsUnavailable ? (
+                <p role="status">Could not load unplanned stops. Refresh to try again.</p>
+              ) : (
+                <ul>
+                  {unplannedStops?.map((stop) => (
+                    <li key={stop.id}>
+                      <strong>{stop.name}</strong>
+                      <p className="card-meta">
+                        {stop.category} · {formatUtcTimestamp(stop.device_recorded_at)} ·
+                        Unverified
+                      </p>
+                      <p>{stop.reason}</p>
+                      {stop.unplanned_stop_evidence.map((file) => (
+                        <a
+                          key={file.id}
+                          className="card-meta"
+                          href={`/api/orgs/${activeOrgId}/trips/${trip.id}/unplanned-stops/${stop.id}/evidence?evidenceId=${file.id}`}
+                        >
+                          Download {file.caption}
+                        </a>
+                      ))}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
+          {managerAssigned && (
+            <AssignedTripActions
+              detail={detail}
+              orgId={activeOrgId}
+              role={userRole}
+              isOwner={isOwner}
+              visits={visitsState}
+            />
+          )}
           {isOwner && (trip.status === "draft" || trip.status === "changes_requested") ? (
             <section className="card" aria-labelledby="submit-trip-heading">
               <h2

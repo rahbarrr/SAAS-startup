@@ -37,6 +37,7 @@ import { GeofenceConsentModal } from "../components/GeofenceConsentModal";
 import { GeofenceStatusBanner } from "../components/GeofenceStatusBanner";
 import { LiveTrackingBar } from "../components/LiveTrackingBar";
 import { CheckInModal } from "../components/CheckInModal";
+import { UnplannedStopForm } from "../components/UnplannedStopForm";
 import { VisitChecklist } from "../components/VisitChecklist";
 import {
   MobileConnectionError,
@@ -49,7 +50,9 @@ import { ConsentManager } from "../services/consent";
 import { GeofenceManager, reminderProviderWarning } from "../services/geofencing";
 import { LiveTrackingManager } from "../services/liveTracking";
 import {
+  canRecoverUnverifiedCheckIn,
   discardFailedVisitOperation,
+  recoverUnverifiedCheckIn,
   listVisitOperations,
   outboxScope,
   queueVisitOperation,
@@ -248,11 +251,17 @@ export function ActiveTripScreen({
 
   const [pending, setPending] = useState<VisitOutboxRow[]>([]);
   const localCheckIn = pending.find(
-    (row) => row.trip_id === trip.id && !row.failure && row.id.startsWith("checkin:")
+    (row) =>
+      !row.failure &&
+      (row.id.startsWith("checkin:") || row.id.startsWith("manual-visit:"))
   );
-  const activeVisitId =
-    confirmedVisitId ?? (localCheckIn ? "local:" + localCheckIn.id.slice(8) : null);
-  const failedOperation = pending[0]?.failure ? pending[0] : null;
+  const localStopId = localCheckIn?.id.split(":")[1];
+  const activeVisitId = confirmedVisitId ?? (localStopId ? `local:${localStopId}` : null);
+  const failedOperation = pending.find((row) => row.failure);
+  const [recovery, setRecovery] = useState<{ operationId: string; reason: string }>();
+  const [recovering, setRecovering] = useState(false);
+  const recoveryReason =
+    recovery?.operationId === failedOperation?.id ? (recovery?.reason ?? "") : "";
   const [readyNotesVisitId, setReadyNotesVisitId] = useState<string | null>(null);
   const [noteSaveStatus, setNoteSaveStatus] = useState("");
   const [savingNotes, setSavingNotes] = useState(false);
@@ -309,10 +318,7 @@ export function ActiveTripScreen({
       if (!scope) return;
       const rows = await listVisitOperations(scope);
       if (!mounted) return;
-      const current = rows.filter((row) => row.trip_id === trip.id);
-      const next = rows[0]?.failure
-        ? [rows[0], ...current.filter((row) => row.id !== rows[0]?.id)]
-        : current;
+      const next = rows.filter((row) => row.trip_id === trip.id);
       setPending((previous) =>
         previous.length === next.length &&
         previous.every((row, index) => {
@@ -636,6 +642,30 @@ export function ActiveTripScreen({
     }
   };
 
+  const handleRecordUnverifiedVisit = async (reason: string) => {
+    if (!scope || !trip.managerAssigned || !selectedStopForCheckIn || isProcessingManual)
+      return;
+    setIsProcessingManual(true);
+    try {
+      const stopId = selectedStopForCheckIn.id;
+      await queueVisitOperation(scope, `manual-visit:${stopId}`, trip.id, {
+        kind: "manual-visit",
+        stopId,
+        note: reason,
+        deviceRecordedAt: new Date().toISOString(),
+      });
+      setSelectedStopForCheckIn(null);
+      void syncVisitOperations(scope, apiClient).catch(() => {});
+    } catch (error) {
+      Alert.alert(
+        "Couldn’t save visit",
+        error instanceof Error ? error.message : "Try saving the visit again."
+      );
+    } finally {
+      setIsProcessingManual(false);
+    }
+  };
+
   const handleConfirmGpsCheckIn = async () => {
     if (!selectedStopForCheckIn || !checkInCoords || isProcessingManual ||
         activeVisitId || pending.length || trip.status === "completed" ||
@@ -665,6 +695,7 @@ export function ActiveTripScreen({
         await queueVisitOperation(scope, params.idempotencyKey, trip.id, {
           kind: "check-in",
           params,
+          allowStaleLocationReview: trip.managerAssigned === true,
         });
         setVisitNotes("");
         setSelectedStopForCheckIn(null);
@@ -715,7 +746,12 @@ export function ActiveTripScreen({
   useEffect(() => GeofenceManager.subscribeToArrival((stop) => handleArrival(stop)), []);
 
   const canEditNotes = notesReady && !savingNotes && !isProcessingManual && !checkoutQueued;
-  const canCheckout = canEditNotes && checklistReady && !failedOperation;
+  const awaitingAssignedChecklist = Boolean(
+    trip.managerAssigned &&
+    trip.executionChecklist === undefined &&
+    activeVisitId?.startsWith("local:")
+  );
+  const canCheckout = !awaitingAssignedChecklist && canEditNotes && checklistReady && !failedOperation;
 
   const handleManualCheckOut = async () => {
     if (!activeVisitId || !canCheckout) return;
@@ -765,8 +801,7 @@ export function ActiveTripScreen({
     }
   };
 
-  const acceptedStopId =
-    acceptedVisit?.tripStopId ?? localCheckIn?.id.slice("checkin:".length);
+  const acceptedStopId = acceptedVisit?.tripStopId ?? localStopId;
   const visitStore = trip.stops.find((stop) => stop.id === acceptedStopId);
   const visitedCount = trip.stops.filter((stop) => stop.status === "visited").length;
   const confirmed =
@@ -785,7 +820,15 @@ export function ActiveTripScreen({
         title={activeVisitId ? (visitStore?.storeName ?? "Store visit") : trip.title}
         context={activeVisitId ? "Store visit" : "Trip details"}
         onBack={onBackToTrips}
-        action={activeVisitId ? undefined : { icon: "trips", label: "Open route map", onPress: () => setRouteOpen(true) }}
+        action={
+          activeVisitId
+            ? undefined
+            : {
+                icon: "trips",
+                label: "Open route map",
+                onPress: () => setRouteOpen(true),
+              }
+        }
       />
 
       {/* Stops List */}
@@ -878,6 +921,19 @@ export function ActiveTripScreen({
                 />
               </View>
             )}
+            {scope &&
+              trip.managerAssigned &&
+              trip.status === "in_progress" &&
+              currentUserId &&
+              trip.ownerUserId === currentUserId && (
+                <UnplannedStopForm
+                  key={trip.id}
+                  scope={scope}
+                  tripId={trip.id}
+                  client={apiClient}
+                  userId={currentUserId}
+                />
+              )}
             {pending.length > 0 && (
               <View accessibilityLiveRegion="polite" style={styles.syncNotice}>
                 <Text style={styles.tripMeta}>
@@ -890,8 +946,49 @@ export function ActiveTripScreen({
                     <Text accessibilityRole="alert" style={styles.errorText}>
                       {failedOperation.failure}
                     </Text>
+                    {trip.managerAssigned &&
+                      canRecoverUnverifiedCheckIn(failedOperation) && (
+                        <>
+                          <TextInput
+                            accessibilityLabel="Reason for unverified check-in"
+                            placeholder="Reason for unverified check-in"
+                            placeholderTextColor={theme.colors.textMuted}
+                            style={styles.notesInput}
+                            value={recoveryReason}
+                            maxLength={1000}
+                            editable={!recovering}
+                            onChangeText={(reason) =>
+                              setRecovery({ operationId: failedOperation.id, reason })
+                            }
+                          />
+                          <VisitAction
+                            title="Send unverified check-in for review"
+                            disabled={recovering || recoveryReason.trim().length < 3}
+                            onPress={() => {
+                              setRecovering(true);
+                              void recoverUnverifiedCheckIn(
+                                scope,
+                                failedOperation,
+                                recoveryReason
+                              )
+                                .then(() => {
+                                  setRecovery(undefined);
+                                  return syncVisitOperations(scope, apiClient);
+                                })
+                                .catch((error) =>
+                                  Alert.alert(
+                                    "Could not update saved check-in",
+                                    error instanceof Error ? error.message : "Try again."
+                                  )
+                                )
+                                .finally(() => setRecovering(false));
+                            }}
+                          />
+                        </>
+                      )}
                     <VisitAction
                       title="Retry sync"
+                      disabled={recovering}
                       onPress={() => {
                         void retryVisitOperation(scope, failedOperation.id)
                           .then(() => syncVisitOperations(scope, apiClient))
@@ -905,6 +1002,7 @@ export function ActiveTripScreen({
                     />
                     <VisitAction
                       title="Discard failed action"
+                      disabled={recovering}
                       onPress={() =>
                         Alert.alert(
                           "Discard failed action?",
@@ -961,9 +1059,12 @@ export function ActiveTripScreen({
                           ? "Check-in saved on device · awaiting verification"
                           : verified
                             ? "Geofence verified"
-                            : confirmed
-                              ? "Check-in confirmed"
-                              : "Checking visit status…"}
+                            : confirmed &&
+                                acceptedVisit?.verificationStatus === "pending_review"
+                              ? "Unverified · pending manager review"
+                              : confirmed
+                                ? "Check-in confirmed"
+                                : "Checking visit status…"}
                     </Text>
                   </View>
                   {confirmed && acceptedVisit?.checkedInAt && !checkoutQueued && (
@@ -1005,14 +1106,23 @@ export function ActiveTripScreen({
                     </Text>
                   </TouchableOpacity>
                 </View>
-                <VisitChecklist
-                  key={activeVisitId}
-                  client={apiClient}
-                  visitId={activeVisitId}
-                  tripId={trip.id}
-                  userId={currentUserId}
-                  onCheckoutReady={updateCheckoutReadiness}
-                />
+                {awaitingAssignedChecklist ? (
+                  <Text style={styles.tripMeta} accessibilityLiveRegion="polite">
+                    Reconnect to sync check-in and load the team checklist before
+                    checkout.
+                  </Text>
+                ) : (
+                  <VisitChecklist
+                    key={activeVisitId}
+                    client={apiClient}
+                    visitId={activeVisitId}
+                    tripId={trip.id}
+                    userId={currentUserId}
+                    onCheckoutReady={updateCheckoutReadiness}
+                    usingCachedTrip={usingCachedTrip}
+                    executionChecklist={trip.executionChecklist}
+                  />
+                )}
                 <View style={styles.notesPanel}>
                   <TextInput
                     accessibilityLabel="Visit notes"
@@ -1132,7 +1242,6 @@ export function ActiveTripScreen({
                 onRevokeConsent={handleRevokeConsent}
               />
             )}
-
           </>
         }
       />
@@ -1167,6 +1276,7 @@ export function ActiveTripScreen({
 
       {/* GPS Check-In Modal */}
       <CheckInModal
+        key={selectedStopForCheckIn?.id ?? "closed"}
         visible={Boolean(selectedStopForCheckIn)}
         stop={selectedStopForCheckIn}
         currentCoords={checkInCoords}
@@ -1174,6 +1284,9 @@ export function ActiveTripScreen({
         onConfirm={handleConfirmGpsCheckIn}
         onCancel={() => { gpsRequest.current += 1; setSelectedStopForCheckIn(null); }}
         onRetryGps={handleRefreshGpsReading}
+        onRecordUnverified={
+          scope && trip.managerAssigned ? handleRecordUnverifiedVisit : undefined
+        }
       />
 
       {/* Consent Modal */}

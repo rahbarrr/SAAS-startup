@@ -175,10 +175,6 @@ export function InAppNotificationsList({
             <h2 id="notifications-filter-heading" className="card-title">
               Committed Workflow Events ({unreadCount} Unread of {items.length})
             </h2>
-            <p className="card-meta">
-              Derived deterministically from committed <code>trip_audit_events</code>{" "}
-              rows. Retries never create duplicate notifications.
-            </p>
           </div>
 
           <div
@@ -307,9 +303,11 @@ export function InAppNotificationsList({
                       <strong>In-App Only</strong>
                     </p>
                   </div>
-                  <StatusBadge
-                    descriptor={getApprovalStatusDescriptor(item.tripStatus)}
-                  />
+                  {item.tripStatus && (
+                    <StatusBadge
+                      descriptor={getApprovalStatusDescriptor(item.tripStatus)}
+                    />
+                  )}
                 </div>
 
                 <p className="break-long-words" style={{ margin: "0.25rem 0" }}>
@@ -326,13 +324,24 @@ export function InAppNotificationsList({
                   }}
                 >
                   <Link href={item.actionHref} className="btn btn-secondary">
-                    Open Trip / Review
+                    {item.eventType === "follow_up_assigned"
+                      ? "Open follow-up"
+                      : "Open trip or review"}
                   </Link>
 
                   {item.isRead ? (
-                    <span className="card-meta inline-flex items-center gap-1.5" aria-label="Notification read status">
-                      <CheckCheck size={14} className="text-[#216A85]" aria-hidden="true" />
-                      <span>Read {item.readAt ? `(${item.readAt.slice(0, 16)} UTC)` : ""}</span>
+                    <span
+                      className="card-meta inline-flex items-center gap-1.5"
+                      aria-label="Notification read status"
+                    >
+                      <CheckCheck
+                        size={14}
+                        className="text-[#216A85]"
+                        aria-hidden="true"
+                      />
+                      <span>
+                        Read {item.readAt ? `(${item.readAt.slice(0, 16)} UTC)` : ""}
+                      </span>
                     </span>
                   ) : (
                     <button

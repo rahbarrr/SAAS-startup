@@ -9,7 +9,15 @@ import type {
 } from "@/types/database";
 import { NOTIFICATION_EVENT_TYPES, type NotificationReadReceipt } from "./domain";
 
+export interface FollowUpNotice {
+  id: string;
+  follow_up_id: string;
+  created_at: string;
+  read_at: string | null;
+}
+
 export interface OrgCommittedNotificationDataset {
+  followUpNotices?: FollowUpNotice[];
   trips: Trip[];
   auditEvents: TripAuditEvent[];
   readReceipts: NotificationReadReceipt[];
@@ -20,6 +28,7 @@ export interface NotificationsRepository {
     orgId: string;
     userId: string;
   }): Promise<OrgCommittedNotificationDataset>;
+  markFollowUpNoticesRead?(orgId: string, userId: string, ids: string[]): Promise<void>;
   markNotificationReadIdempotent(params: {
     orgId: string;
     userId: string;
@@ -91,7 +100,7 @@ export class SupabaseNotificationsRepository implements NotificationsRepository 
         .order("created_at", { ascending: false })
         .limit(200)
         .returns<DbTripAuditEventRow[]>();
-    const [tripsRes, currentAudits, readsRes] = await Promise.all([
+    const [tripsRes, currentAudits, readsRes, followUpsRes] = await Promise.all([
       this.client
         .from("trips")
         .select("*")
@@ -104,6 +113,14 @@ export class SupabaseNotificationsRepository implements NotificationsRepository 
         .eq("organization_id", params.orgId)
         .eq("user_id", params.userId)
         .returns<DbInAppNotificationReadRow[]>(),
+      this.client
+        .from("follow_up_notifications")
+        .select("id,follow_up_id,created_at,read_at")
+        .eq("organization_id", params.orgId)
+        .eq("recipient_user_id", params.userId)
+        .order("created_at", { ascending: false })
+        .limit(200)
+        .returns<FollowUpNotice[]>(),
     ]);
 
     // The API can ship before the manually approved reminder enum migrations.
@@ -116,7 +133,7 @@ export class SupabaseNotificationsRepository implements NotificationsRepository 
             )
           )
         : currentAudits;
-    if (tripsRes.error || auditsRes.error || readsRes.error) {
+    if (tripsRes.error || auditsRes.error || readsRes.error || followUpsRes.error) {
       throw new AppError(
         "INTERNAL_ERROR",
         "Failed to load committed notification events",
@@ -128,7 +145,25 @@ export class SupabaseNotificationsRepository implements NotificationsRepository 
       trips: (tripsRes.data ?? []).map(mapTripRow),
       auditEvents: (auditsRes.data ?? []).map(mapAuditRow),
       readReceipts: (readsRes.data ?? []).map(mapReceiptRow),
+      followUpNotices: followUpsRes.data ?? [],
     };
+  }
+
+  async markFollowUpNoticesRead(
+    orgId: string,
+    userId: string,
+    ids: string[]
+  ): Promise<void> {
+    if (ids.length === 0) return;
+    const { error } = await this.client
+      .from("follow_up_notifications")
+      .update({ read_at: new Date().toISOString() })
+      .eq("organization_id", orgId)
+      .eq("recipient_user_id", userId)
+      .is("read_at", null)
+      .in("id", ids);
+    if (error)
+      throw new AppError("INTERNAL_ERROR", "Could not record follow-up read state", 500);
   }
 
   async markNotificationReadIdempotent(params: {

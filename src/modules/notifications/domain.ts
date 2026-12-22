@@ -7,6 +7,8 @@ import type { OrgRole } from "@/modules/tenancy/domain";
 import type { Trip, TripAuditEvent, TripStatus } from "@/modules/trips/domain";
 
 export const NOTIFICATION_EVENT_TYPES = [
+  "trip_assigned",
+  "assigned_trip_action",
   "trip_submitted",
   "trip_resubmitted",
   "trip_approved",
@@ -22,6 +24,7 @@ export const NOTIFICATION_EVENT_TYPES = [
   "trip_upcoming",
   "visit_upcoming",
   "checkout_due",
+  "visit_needs_verification",
 ] as const;
 
 export type NotificationAuditEventType = (typeof NOTIFICATION_EVENT_TYPES)[number];
@@ -40,15 +43,15 @@ export interface InAppNotification {
   id: string;
   auditEventId: string;
   orgId: string;
-  tripId: string;
+  tripId: string | null;
   tripTitle: string;
   tripTitleTruncated: string;
   tripDateRangeUtcLabel: string;
-  tripStatus: TripStatus;
-  eventType: NotificationAuditEventType;
+  tripStatus: TripStatus | null;
+  eventType: NotificationAuditEventType | "follow_up_assigned";
   category: InAppNotificationCategory;
   recipientUserId: string;
-  actorUserId: string;
+  actorUserId: string | null;
   title: string;
   message: string;
   actionHref: string;
@@ -146,10 +149,30 @@ export function deriveInAppNotificationsFromCommittedEvents(params: {
       event.eventType === "trip_approved" ||
       event.eventType === "trip_changes_requested" ||
       event.eventType === "trip_rejected";
+    const assignmentTitles: Readonly<Record<string, string>> = {
+      assigned: "Trip assigned",
+      edit: "Assigned trip updated",
+      update_active: "Active trip updated",
+      request_corrections: "Trip corrections requested",
+      cancel: "Trip cancelled",
+      close: "Trip closed",
+    };
+    const assignmentAction =
+      event.eventType === "trip_assigned"
+        ? "assigned"
+        : event.eventType === "assigned_trip_action"
+          ? String(event.metadata.reason_code)
+          : "";
+    const assignmentTitle = Object.hasOwn(assignmentTitles, assignmentAction)
+      ? assignmentTitles[assignmentAction]
+      : undefined;
+    const shouldDeliverAssignmentToOwner =
+      Boolean(assignmentTitle) && trip.ownerUserId === params.recipientUserId;
     const progressTitles = {
       trip_upcoming: "Upcoming trip",
       visit_upcoming: "Store visit due within 15 minutes",
       checkout_due: "Check out when your visit is complete",
+      visit_needs_verification: "Visit needs location verification",
       store_checkin: "Verified store check-in",
       store_checkout: "Store visit completed",
       stop_missed: "Missed or skipped store stop",
@@ -164,10 +187,11 @@ export function deriveInAppNotificationsFromCommittedEvents(params: {
       event.eventType === "trip_started" ||
       event.eventType === "trip_completed";
 
-    // Route submission events to managers/admins who are NOT the trip owner
+    const assignedSubmission =
+      assignmentAction === "submit" || assignmentAction === "resubmit";
     const shouldDeliverSubmissionToManager =
-      isSubmissionEvent &&
-      canReviewSubmissions &&
+      ((isSubmissionEvent && canReviewSubmissions) ||
+        (assignedSubmission && params.recipientRole === "manager")) &&
       trip.ownerUserId !== params.recipientUserId;
 
     // Route decision events to the trip owner
@@ -186,6 +210,7 @@ export function deriveInAppNotificationsFromCommittedEvents(params: {
     if (
       !shouldDeliverSubmissionToManager &&
       !shouldDeliverDecisionToOwner &&
+      !shouldDeliverAssignmentToOwner &&
       !shouldDeliverWorkflowEvent
     ) {
       continue;
@@ -200,7 +225,18 @@ export function deriveInAppNotificationsFromCommittedEvents(params: {
     let category: InAppNotificationCategory = "approval_decision";
     let actionHref = `/trips/${trip.id}`;
 
-    if (progressTitle) {
+    if (assignedSubmission) {
+      category = "submission_awaiting_approval";
+      title =
+        assignmentAction === "resubmit"
+          ? "Trip resubmitted for review"
+          : "Trip ready for review";
+      message = truncatedTitle.displayText;
+    } else if (assignmentTitle) {
+      category = "workflow_event";
+      title = assignmentTitle;
+      message = [truncatedTitle.displayText, event.note].filter(Boolean).join(" · ");
+    } else if (progressTitle) {
       category = "workflow_event";
       title = progressTitle;
       message = [truncatedTitle.displayText, event.note].filter(Boolean).join(" · ");

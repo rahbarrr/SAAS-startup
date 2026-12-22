@@ -79,7 +79,7 @@ export function TripsListClient({
             </Link>
           )}
           <Link href="/trips/new" className="btn btn-primary">
-            + Plan New Trip
+            {currentRole === "manager" ? "+ Assign Trip" : "+ Plan New Trip"}
           </Link>
         </div>
       </section>
@@ -214,6 +214,11 @@ export function TripsListClient({
               style={{ minWidth: "10.5rem", flex: 1 }}
             >
               <option value="all">All Statuses ({initialTrips.length})</option>
+              <option value="assigned">Assigned</option>
+              <option value="submitted_for_review">Submitted for review</option>
+              <option value="corrections_requested">Corrections requested</option>
+              <option value="cancelled">Cancelled</option>
+              <option value="closed">Closed</option>
               <option value="draft">Drafts</option>
               <option value="submitted">Submitted (Awaiting Approval)</option>
               <option value="approved">Approved</option>
@@ -250,10 +255,12 @@ export function TripsListClient({
           title={initialTrips.length === 0 ? "No trips yet" : "No matching field trips"}
           description={
             initialTrips.length === 0
-              ? "Plan a multi-store field trip, assign destination stops, and submit for manager approval."
+              ? currentRole === "manager"
+                ? "Assign a trip with planned stops to an employee on your team."
+                : "Plan a multi-store field trip, assign destination stops, and submit for manager approval."
               : "Try broadening your status filters or search query."
           }
-          actionLabel="+ Plan New Trip"
+          actionLabel={currentRole === "manager" ? "+ Assign Trip" : "+ Plan New Trip"}
           actionHref="/trips/new"
         />
       ) : viewMode === "list" ? (
@@ -349,7 +356,13 @@ export function TripsListClient({
                   >
                     <strong>Purpose:</strong> {trip.purpose}
                   </span>
-                  <div style={{ display: "flex", gap: "0.375rem", flexWrap: "wrap" }}>
+                  <div
+                    style={{
+                      display: "flex",
+                      gap: "0.375rem",
+                      flexWrap: "wrap",
+                    }}
+                  >
                     <Link href={`/trips/${trip.id}`} className="btn btn-sm btn-secondary">
                       View Details →
                     </Link>
@@ -412,7 +425,13 @@ export function TripsListClient({
                     <span>{formatUtcDateRange(trip.startDate, trip.endDate)}</span>
                   </div>
                 </div>
-                <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "0.75rem",
+                  }}
+                >
                   <StatusBadge descriptor={getApprovalStatusDescriptor(trip.status)} />
                   <Link href={`/trips/${trip.id}`} className="btn btn-sm btn-secondary">
                     Open

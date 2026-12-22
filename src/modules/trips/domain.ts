@@ -1,5 +1,10 @@
 export const TRIP_STATUSES = [
   "draft",
+  "assigned",
+  "submitted_for_review",
+  "corrections_requested",
+  "cancelled",
+  "closed",
   "submitted",
   "approved",
   "changes_requested",
@@ -23,6 +28,8 @@ export type TripStopStatus = (typeof TRIP_STOP_STATUSES)[number];
 
 export const TRIP_AUDIT_EVENT_TYPES = [
   "trip_created",
+  "trip_assigned",
+  "assigned_trip_action",
   "trip_updated",
   "trip_submitted",
   "trip_resubmitted",
@@ -40,6 +47,7 @@ export const TRIP_AUDIT_EVENT_TYPES = [
   "trip_upcoming",
   "visit_upcoming",
   "checkout_due",
+  "visit_needs_verification",
 ] as const;
 
 export type TripAuditEventType = (typeof TRIP_AUDIT_EVENT_TYPES)[number];
@@ -72,6 +80,7 @@ export type ApprovalInboxStatusFilter = (typeof APPROVAL_INBOX_STATUS_FILTERS)[n
 export type TravelMode = "car" | "bus" | "train" | "flight" | "other";
 
 export interface Trip {
+  managerAssigned?: boolean;
   travelMode?: TravelMode | null;
   id: string;
   orgId: string;
@@ -242,6 +251,22 @@ export function buildEmployeeDecisionHistory(detail: TripDetail): {
         requiresEmployeeAction: false,
         decidedBy: trip.decidedBy,
         decidedAt: trip.decidedAt,
+      },
+    };
+  }
+
+  if (trip.status === "assigned") {
+    return {
+      decisions,
+      notification: {
+        channel: "in_app_only",
+        tripId: trip.id,
+        currentStatus: trip.status,
+        headline: "Trip assigned by manager",
+        detail: "Review the trip dates and planned stops.",
+        requiresEmployeeAction: false,
+        decidedBy: null,
+        decidedAt: null,
       },
     };
   }

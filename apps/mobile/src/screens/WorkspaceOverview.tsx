@@ -72,7 +72,10 @@ export function WorkspaceOverview({
   onWorkspaceSettings,
 }: {
   cacheScope: DirectoryScope | null;
-  tab: Exclude<WorkspaceTab, "Trips" | "Approvals" | "Stores" | "Team" | "Audit" | "Workspace settings">;
+  tab: Exclude<
+    WorkspaceTab,
+    "Trips" | "Approvals" | "Stores" | "Team" | "Audit" | "Workspace settings"
+  >;
   session: MobileAuthSession;
   trip: MobileTrip | null;
   onSelectTrip: (
@@ -164,7 +167,12 @@ export function WorkspaceOverview({
   const [notificationsError, setNotificationsError] = useState<string | null>(null);
   const [cachedInbox, setCachedInbox] = useState(false);
   const [notifications, setNotifications] = useState<MobileNotification[] | null>(null);
-  const lastHistory = useRef<{ client: FieldTrackMobileApiClient; revision: number; trip: typeof trip; time: number } | null>(null);
+  const lastHistory = useRef<{
+    client: FieldTrackMobileApiClient;
+    revision: number;
+    trip: typeof trip;
+    time: number;
+  } | null>(null);
   const [cachedHistory, setCachedHistory] = useState(false);
   const [visits, setVisits] = useState<MobileVisitSummary[]>([]);
   const [evidenceVisitId, setEvidenceVisitId] = useState<string | null>(null);
@@ -208,7 +216,13 @@ export function WorkspaceOverview({
     }
     if (tab === "Activity") {
       const last = lastHistory.current;
-      if (last && last.client === client && last.revision === revision && last.trip === trip && Date.now() - last.time < 15_000) {
+      if (
+        last &&
+        last.client === client &&
+        last.revision === revision &&
+        last.trip === trip &&
+        Date.now() - last.time < 15_000
+      ) {
         setLoadingPage(false);
         return;
       }
@@ -301,7 +315,12 @@ export function WorkspaceOverview({
       const resource = isAdmin ? "dashboard:admin" : "dashboard:manager";
       void (async () => {
         try {
-          const saved = cacheScope && await readWorkspaceSnapshot<MobileDashboardMetrics>(cacheScope, resource).catch(() => null);
+          const saved =
+            cacheScope &&
+            (await readWorkspaceSnapshot<MobileDashboardMetrics>(
+              cacheScope,
+              resource
+            ).catch(() => null));
           if (!current) return;
           if (saved) {
             setMetrics(saved);
@@ -311,12 +330,18 @@ export function WorkspaceOverview({
           if (!current) return;
           setMetrics(fresh);
           setCachedMetrics(false);
-          if (cacheScope) void saveWorkspaceSnapshot(cacheScope, resource, fresh).catch(() => {});
+          if (cacheScope)
+            void saveWorkspaceSnapshot(cacheScope, resource, fresh).catch(() => {});
         } catch (cause) {
-          if (current && cause instanceof MobileRequestError && [401, 403].includes(cause.status)) {
+          if (
+            current &&
+            cause instanceof MobileRequestError &&
+            [401, 403].includes(cause.status)
+          ) {
             setMetrics(null);
             setCachedMetrics(false);
-            if (cacheScope) void saveWorkspaceSnapshot(cacheScope, resource, null).catch(() => {});
+            if (cacheScope)
+              void saveWorkspaceSnapshot(cacheScope, resource, null).catch(() => {});
           }
         } finally {
           if (current) setLoadState("idle");
@@ -355,7 +380,9 @@ export function WorkspaceOverview({
       setInboxTotal(onlyUnread ? result.unreadCount : result.totalCount);
     };
     void (async () => {
-      const saved = cacheScope && await readWorkspaceSnapshot<Inbox>(cacheScope, resource).catch(() => null);
+      const saved =
+        cacheScope &&
+        (await readWorkspaceSnapshot<Inbox>(cacheScope, resource).catch(() => null));
       if (!current) return;
       if (saved) {
         apply(saved);
@@ -366,14 +393,19 @@ export function WorkspaceOverview({
         if (!current) return;
         apply(fresh);
         setCachedInbox(false);
-        if (cacheScope) void saveWorkspaceSnapshot(cacheScope, resource, fresh).catch(() => {});
+        if (cacheScope)
+          void saveWorkspaceSnapshot(cacheScope, resource, fresh).catch(() => {});
       } catch (cause) {
         if (!current) return;
         if (cause instanceof MobileRequestError && [401, 403].includes(cause.status)) {
           setNotifications(null);
           setCachedInbox(false);
           if (cacheScope)
-            void Promise.all(["inbox:unread", "inbox:all"].map((key) => saveWorkspaceSnapshot(cacheScope, key, null))).catch(() => {});
+            void Promise.all(
+              ["inbox:unread", "inbox:all"].map((key) =>
+                saveWorkspaceSnapshot(cacheScope, key, null)
+              )
+            ).catch(() => {});
         }
         setNotificationsError("Could not refresh notifications.");
       } finally {
@@ -528,7 +560,9 @@ export function WorkspaceOverview({
                 ? "Visits"
                 : tab === "Profile"
                   ? "Settings and profile"
-                  : tab === "Reports" && !canManage ? "My reports" : tab
+                  : tab === "Reports" && !canManage
+                    ? "My reports"
+                    : tab
         }
         context={
           tab === "Home" && !canManage
@@ -784,7 +818,23 @@ export function WorkspaceOverview({
               <Action
                 light
                 text="View trip"
-                onPress={() => onNotificationTrip(item.tripId)}
+                onPress={() => {
+                  if (item.tripId) onNotificationTrip(item.tripId);
+                }}
+              />
+            )}
+            {!item.tripId && item.actionHref?.startsWith("/trips#follow-up-") && (
+              <Action
+                light
+                text="Open follow-up in browser"
+                onPress={() => {
+                  void Linking.openURL(
+                    new URL(
+                      item.actionHref ?? "/trips",
+                      createClient().getBaseUrl()
+                    ).toString()
+                  ).catch(() => setNotificationsError("Could not open the follow-up."));
+                }}
               />
             )}
             {!item.isRead && (
@@ -798,10 +848,21 @@ export function WorkspaceOverview({
                     .markNotificationRead(item.auditEventId)
                     .then(async () => {
                       if (cacheScope)
-                        await Promise.all(["inbox:unread", "inbox:all"].map((key) => saveWorkspaceSnapshot(cacheScope, key, null))).catch(() => {});
-                      setNotifications((current) => current?.flatMap((entry) =>
-                        entry.auditEventId !== item.auditEventId ? [entry] : onlyUnread ? [] : [{ ...entry, isRead: true }]
-                      ) ?? null);
+                        await Promise.all(
+                          ["inbox:unread", "inbox:all"].map((key) =>
+                            saveWorkspaceSnapshot(cacheScope, key, null)
+                          )
+                        ).catch(() => {});
+                      setNotifications(
+                        (current) =>
+                          current?.flatMap((entry) =>
+                            entry.auditEventId !== item.auditEventId
+                              ? [entry]
+                              : onlyUnread
+                                ? []
+                                : [{ ...entry, isRead: true }]
+                          ) ?? null
+                      );
                       setInboxRevision((value) => value + 1);
                     })
                     .catch(() =>
@@ -850,9 +911,20 @@ export function WorkspaceOverview({
       {tab === "Notifications" ? (
         inbox
       ) : tab === "Reports" ? (
-        canManage
-          ? <OperationsReport cacheScope={cacheScope} client={client} revision={revision} admin={isAdmin} />
-          : <PersonalVisitReport cacheScope={cacheScope} client={client} revision={revision} />
+        canManage ? (
+          <OperationsReport
+            cacheScope={cacheScope}
+            client={client}
+            revision={revision}
+            admin={isAdmin}
+          />
+        ) : (
+          <PersonalVisitReport
+            cacheScope={cacheScope}
+            client={client}
+            revision={revision}
+          />
+        )
       ) : tab === "Profile" ? (
         <>
           <View style={styles.section}>
@@ -1134,17 +1206,30 @@ export function WorkspaceOverview({
 
           {tab === "Home" && canManage && (
             <View style={styles.section}>
-              {cachedMetrics && <Text style={styles.text}>Showing last saved metrics</Text>}
+              {cachedMetrics && (
+                <Text style={styles.text}>Showing last saved metrics</Text>
+              )}
               {metrics ? (
                 <View style={[styles.metrics, compactNumbers && styles.metricsList]}>
                   {(isAdmin
                     ? [
-                        [metrics.fieldStaffCount === undefined ? "Travelers" : "Field staff", metrics.fieldStaffCount ?? metrics.activeTravelers ?? "—"],
-                      ["Live routes", metrics.tripsByStatus?.in_progress ?? "—"],
-                      ["Completion", metrics.completedVisits + metrics.pendingVisits > 0
-                        ? Math.round(100 * metrics.completedVisits / (metrics.completedVisits + metrics.pendingVisits)) + "%"
-                        : "—"],
-                    ]
+                        [
+                          metrics.fieldStaffCount === undefined
+                            ? "Travelers"
+                            : "Field staff",
+                          metrics.fieldStaffCount ?? metrics.activeTravelers ?? "—",
+                        ],
+                        ["Live routes", metrics.tripsByStatus?.in_progress ?? "—"],
+                        [
+                          "Completion",
+                          metrics.completedVisits + metrics.pendingVisits > 0
+                            ? Math.round(
+                                (100 * metrics.completedVisits) /
+                                  (metrics.completedVisits + metrics.pendingVisits)
+                              ) + "%"
+                            : "—",
+                        ],
+                      ]
                     : [
                         ["On route", metrics.tripsByStatus?.in_progress ?? "—"],
                         ["Exceptions", metrics.exceptionsRequiringAttention],
@@ -1162,7 +1247,9 @@ export function WorkspaceOverview({
                   {[0, 1, 2].map((item) => <View key={item} style={styles.kpiPlaceholder} />)}
                 </View>
               ) : (
-                <Text style={styles.text}>Team metrics unavailable. Pull to refresh.</Text>
+                <Text style={styles.text}>
+                  Team metrics unavailable. Pull to refresh.
+                </Text>
               )}
               {!isAdmin && metrics && metrics.exceptionsRequiringAttention > 0 && (
                 <View style={styles.dispatchFocus}>
@@ -1401,8 +1488,12 @@ const useStyles = createThemedStyles((theme) =>
     },
     dispatchActionLabel: { color: "#042933", fontWeight: "700", fontSize: theme.type.supporting },
     dispatchRow: {
-      minHeight: 54, flexDirection: "row", alignItems: "center", gap: 12,
-      borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: theme.colors.borderSubtle,
+      minHeight: 54,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: theme.colors.borderSubtle,
       paddingVertical: 6,
     },
     notificationRow: {
