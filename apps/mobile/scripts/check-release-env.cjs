@@ -53,15 +53,24 @@ if (["preview", "staging-android", "production", "production-apk"].includes(prof
       console.error("Production requires the FieldTrack production channel, API and Supabase project.");
       process.exitCode = 1;
     }
-    if (
-      process.env.EAS_BUILD_PLATFORM !== "ios" &&
-      process.env.EXPO_PUBLIC_WORKSPACE_PUSH_ENABLED === "true" &&
-      !process.env.GOOGLE_SERVICES_JSON
-    ) {
-      console.error("Android workspace push requires the production Firebase configuration.");
+  }
+  if (process.env.EAS_BUILD_PLATFORM !== "ios" &&
+      process.env.EXPO_PUBLIC_WORKSPACE_PUSH_ENABLED === "true") {
+    const fs = require("node:fs");
+    const expectedPackage = profile === "staging-android"
+      ? "com.fieldtrack.mobile.staging" : "com.fieldtrack.mobile";
+    try {
+      const firebase = JSON.parse(fs.readFileSync(process.env.GOOGLE_SERVICES_JSON, "utf8"));
+      if (!firebase.client?.some(client =>
+        client.client_info?.android_client_info?.package_name === expectedPackage)) {
+        throw new Error("Firebase package mismatch");
+      }
+    } catch {
+      console.error("Push-enabled Android builds require GOOGLE_SERVICES_JSON matching the Android application package.");
       process.exitCode = 1;
     }
   }
+
   if (provider || key) {
     let publicKey = /^sb_publishable_[A-Za-z0-9_-]+$/.test(key ?? "");
     if (!publicKey && key?.split(".").length === 3) {

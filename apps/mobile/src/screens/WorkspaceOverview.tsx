@@ -18,6 +18,7 @@ import { WorkspaceHeader } from "../components/WorkspaceHeader";
 import { NativeIcon } from "../components/NativeIcon";
 import { ActionRow as SettingsRow } from "../components/ActionRow";
 import { useNetInfo } from "@react-native-community/netinfo";
+import { addNotificationReceivedListener } from "expo-notifications";
 import { setWorkspacePush, supportsWorkspacePush } from "../services/workspacePush";
 import { arrivalsEnabled, setArrivalsEnabled } from "../services/arrivalNotifications";
 import { useDeviceLock } from "../components/DeviceLock";
@@ -162,6 +163,15 @@ export function WorkspaceOverview({
   const [inboxLimit, setInboxLimit] = useState(5);
   const [inboxTotal, setInboxTotal] = useState(0);
   const [inboxRevision, setInboxRevision] = useState(0);
+  useEffect(() => {
+    if (tab !== "Notifications" || !supportsWorkspacePush(session)) return;
+    const subscription = addNotificationReceivedListener(({ request }) => {
+      if (request.content.data?.kind === "fieldtrack-workspace") {
+        setInboxRevision((value) => value + 1);
+      }
+    });
+    return () => subscription.remove();
+  }, [session, tab]);
   const [loadingInbox, setLoadingInbox] = useState(true);
   const [markingRead, setMarkingRead] = useState(false);
   const [notificationsError, setNotificationsError] = useState<string | null>(null);

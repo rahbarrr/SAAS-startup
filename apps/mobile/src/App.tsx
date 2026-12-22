@@ -352,6 +352,8 @@ function WorkspaceApp({
 
   const handleSelectOrganization = async (orgId: string) => {
     if (orgId === session?.activeOrgId) return;
+    // A workspace change requires a new notification opt-in.
+    if (session) await setWorkspacePush(session, false);
     await pauseCurrentWorkspace();
     if (directoryScope) await clearStoreDirectory(directoryScope).catch(() => {});
     await GeofenceManager.stopGeofencing();
