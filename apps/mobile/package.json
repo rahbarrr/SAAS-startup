@@ -52,6 +52,9 @@
     "metro-minify-terser": {
       "terser": "5.51.4"
     },
-    "ws@7": "7.5.14"
+    "ws@7": "7.5.14",
+    "simple-plist": {
+      "plist": "5.0.1"
+    }
   }
 }
