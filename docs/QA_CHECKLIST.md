@@ -152,3 +152,9 @@ See the [release candidate report](redesign-evidence/rc/Release-Candidate.md).
 - [x] Disposable four-store trip preserved stop order and timing across save and reload. Required checklist items blocked checkout until completed.
 - [x] Two accepted checkouts produced 2 of 4 completed on 390 px employee web, 1280 px admin web and the Android API 36 QA emulator.
 - [ ] Physical Android callbacks, production multi-store walkthrough and native push receipt.
+
+### Android navigation regression checks, December 18
+
+- [x] On the ARM64 release QA build, measure the three dashboard header targets and four bottom tabs for employee, manager and administrator at 320 × 640 dp. Check for overlap and a minimum of 48 dp on each axis. Repeat in light mode with default text and dark mode at 200% text. In the latter, select each tab in sequence and confirm only the intended tab has the selected state. The six screenshots and three CSVs are indexed under Device-checks.md in the QA archive.
+- [x] Repeat the same two APKs on one host-GPU API 36 emulator with all three Android animation scales at zero. Alternate the installation order between pairs. After twelve warm-up taps, record twelve taps on the current tab and twelve switches from Today to Trips to Visits and back. Pause 650 ms after each tap. Capture separate Perfetto runs and restore the original animation settings. See performance/reduced-motion/Analysis.md in the archive.
+- [ ] Resolve the reduced-motion regression before sign-off. Repeat both controls at normal and reduced motion on a representative 60 Hz phone. Compare absolute late-frame counts per tap as well as percentages, p95 and presentation timing. Inspect the native mount and buffer dequeue windows when opening Trips from Today.

@@ -127,7 +127,15 @@ const TabButton = memo(function TabButton({
       android_ripple={
         ripple ? { color: theme.colors.primary + "30", borderless: false } : undefined
       }
-      style={ripple ? tabStyle : ({ pressed }) => [tabStyle, pressed && styles.pressed]}
+      style={
+        ripple
+          ? tabStyle
+          : ({ pressed }) => [
+              tabStyle,
+              // On Android the selected indicator replaces the temporary press highlight.
+              pressed && (Platform.OS !== "android" || !active) && styles.pressed,
+            ]
+      }
     >
       <View style={[styles.indicator, active && styles.selected]}>
         <NativeIcon

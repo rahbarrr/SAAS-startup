@@ -32,7 +32,14 @@ async function account(role) {
   return { id: data.user.id, email, password };
 }
 
-async function request(path, status, token, body, method = body ? "POST" : "GET", expectedLocationCode) {
+async function request(
+  path,
+  status,
+  token,
+  body,
+  method = body ? "POST" : "GET",
+  expectedLocationCode
+) {
   const response = await fetch(app + path, {
     method,
     redirect: "error",
@@ -48,7 +55,8 @@ async function request(path, status, token, body, method = body ? "POST" : "GET"
     status,
     path + " returned " + response.status + " " + (result.error?.code ?? "")
   );
-  if (expectedLocationCode) assert.equal(result.error?.details?.locationCode, expectedLocationCode, path);
+  if (expectedLocationCode)
+    assert.equal(result.error?.details?.locationCode, expectedLocationCode, path);
   return result.data;
 }
 
@@ -213,16 +221,25 @@ const departureReplay = await request(
 );
 assert.equal(departureReplay.id, departure.id);
 const storeActivity = workspace + "/stores/" + store.id + "/activity";
-const scheduled = await request(storeActivity + "?kind=scheduled&offset=0", 200, employeeToken);
+const scheduled = await request(
+  storeActivity + "?kind=scheduled&offset=0",
+  200,
+  employeeToken
+);
 assert.ok(scheduled.items.some((item) => item.id === approved.stops[0].id));
 await request(storeActivity + "?kind=scheduled&offset=0", 403, outsideToken);
 const geofencesPath = workspace + "/stores/geofences";
 const geofence = {
-  storeId: store.id, latitude: 28.6, longitude: 77.2, radiusM: 100, enabled: true,
+  storeId: store.id,
+  latitude: 28.6,
+  longitude: 77.2,
+  radiusM: 100,
+  enabled: true,
 };
 await request(geofencesPath, 403, employeeToken, geofence);
 await request(geofencesPath, 200, adminToken, geofence);
-const latitudeAtDistance = (metres) => geofence.latitude + metres / 6371000 * 180 / Math.PI;
+const latitudeAtDistance = (metres) =>
+  geofence.latitude + ((metres / 6371000) * 180) / Math.PI;
 const checkInRequest = {
   tripStopId: approved.stops[0].id,
   eventSource: "manual",
@@ -236,31 +253,61 @@ const checkInRequest = {
   },
 };
 const visitsPath = workspace + "/visits";
-await request(visitsPath, 400, employeeToken, {
-  ...checkInRequest,
-  idempotencyKey: randomUUID(),
-  location: { ...checkInRequest.location, latitude: latitudeAtDistance(101) },
-}, "POST", "LOCATION_OUTSIDE_GEOFENCE");
-await request(visitsPath, 400, employeeToken, {
-  ...checkInRequest,
-  idempotencyKey: randomUUID(),
-  location: { ...checkInRequest.location, accuracyMeters: 50.1 },
-}, "POST", "LOCATION_INACCURATE");
-await request(visitsPath, 400, employeeToken, {
-  ...checkInRequest,
-  idempotencyKey: randomUUID(),
-  deviceRecordedAt: new Date(Date.now() - 70_000).toISOString(),
-}, "POST", "LOCATION_STALE");
+await request(
+  visitsPath,
+  400,
+  employeeToken,
+  {
+    ...checkInRequest,
+    idempotencyKey: randomUUID(),
+    location: { ...checkInRequest.location, latitude: latitudeAtDistance(101) },
+  },
+  "POST",
+  "LOCATION_OUTSIDE_GEOFENCE"
+);
+await request(
+  visitsPath,
+  400,
+  employeeToken,
+  {
+    ...checkInRequest,
+    idempotencyKey: randomUUID(),
+    location: { ...checkInRequest.location, accuracyMeters: 50.1 },
+  },
+  "POST",
+  "LOCATION_INACCURATE"
+);
+await request(
+  visitsPath,
+  400,
+  employeeToken,
+  {
+    ...checkInRequest,
+    idempotencyKey: randomUUID(),
+    deviceRecordedAt: new Date(Date.now() - 70_000).toISOString(),
+  },
+  "POST",
+  "LOCATION_STALE"
+);
 await request(geofencesPath, 200, adminToken, { ...geofence, enabled: false });
-await request(visitsPath, 400, employeeToken, {
-  ...checkInRequest,
-  idempotencyKey: randomUUID(),
-}, "POST", "GEOFENCE_UNAVAILABLE");
+await request(
+  visitsPath,
+  400,
+  employeeToken,
+  {
+    ...checkInRequest,
+    idempotencyKey: randomUUID(),
+  },
+  "POST",
+  "GEOFENCE_UNAVAILABLE"
+);
 await request(geofencesPath, 200, adminToken, geofence);
 const checkin = await request(visitsPath, 201, employeeToken, checkInRequest);
 assert.equal(checkin.visit.verificationStatus, "verified");
 assert.equal(checkin.visit.geofenceRadiusMeters, geofence.radiusM);
-console.log("Manual check-in respected the configured radius, accuracy limit, timestamp and disabled geofence.");
+console.log(
+  "Manual check-in respected the configured radius, accuracy limit, timestamp and disabled geofence."
+);
 const itinerary = await request(tripPath, 200, employeeToken);
 const arrival = itinerary.journeyMilestones.find((row) => row.kind === "arrival");
 assert.equal(arrival.source, "verified_store_check_in");
@@ -286,12 +333,75 @@ assert.equal(session.status, "active");
 // A sample taken before the database acknowledged consent can never be replayed as fresh.
 position.recordedAt = new Date(Date.parse(session.startedAt) - 1).toISOString();
 await request(tracking + "/events", 422, employeeToken, position);
-const waitForConsent = Math.max(Date.parse(session.startedAt), Date.parse(consent.consentRecordedAt)) - Date.now() + 2;
-assert.ok(waitForConsent < 5000, "Test device clock must be synchronized with the local database.");
-if (waitForConsent > 0) await new Promise((resolve) => setTimeout(resolve, waitForConsent));
+const waitForConsent =
+  Math.max(Date.parse(session.startedAt), Date.parse(consent.consentRecordedAt)) -
+  Date.now() +
+  2;
+assert.ok(
+  waitForConsent < 5000,
+  "Test device clock must be synchronized with the local database."
+);
+if (waitForConsent > 0)
+  await new Promise((resolve) => setTimeout(resolve, waitForConsent));
 position.recordedAt = new Date().toISOString();
 const sent = await request(tracking + "/events", 201, employeeToken, position);
 assert.equal(sent.employeeId, employee.id);
+// Query through each user's JWT so an API filter cannot mask a permissive RLS policy.
+async function trackingRows(table, token, columns = "trip_id") {
+  const query = new URLSearchParams({
+    select: columns,
+    trip_id: "eq." + draft.trip.id,
+    org_id: "eq." + org.id,
+  });
+  const response = await fetch(backend + "/rest/v1/" + table + "?" + query, {
+    headers: { apikey: local.ANON_KEY, Authorization: "Bearer " + token },
+    redirect: "error",
+  });
+  assert.equal(response.status, 200, table);
+  const rows = await response.json();
+  assert.ok(Array.isArray(rows), table);
+  return rows;
+}
+
+async function assertClosedSession(id, expectedStatus) {
+  const rows = await trackingRows(
+    "trip_tracking_sessions",
+    employeeToken,
+    "id,status,ended_at"
+  );
+  const closed = rows.find((row) => row.id === id);
+  assert.equal(closed?.status, expectedStatus);
+  assert.ok(Number.isFinite(Date.parse(closed.ended_at)));
+  assert.equal(
+    rows.some((row) => row.status === "active"),
+    false
+  );
+  // Use a new reading, not a duplicate of the previously accepted sample.
+  const recordedAt = new Date().toISOString();
+  await request(tracking + "/events", 409, employeeToken, { ...position, recordedAt });
+  const denied = await fetch(backend + "/rest/v1/location_events", {
+    method: "POST",
+    headers: {
+      apikey: local.ANON_KEY,
+      Authorization: "Bearer " + employeeToken,
+      "Content-Type": "application/json",
+    },
+    redirect: "error",
+    body: JSON.stringify({
+      org_id: org.id,
+      trip_id: draft.trip.id,
+      employee_id: employee.id,
+      latitude: position.latitude,
+      longitude: position.longitude,
+      accuracy_m: position.accuracyM,
+      recorded_at: recordedAt,
+    }),
+  });
+  assert.equal(denied.status, 403);
+  assert.equal((await denied.json()).code, "42501");
+  assert.equal((await trackingRows("location_events", employeeToken)).length, 1);
+}
+
 const manager = await account("manager");
 const managerToken = await login(manager);
 const managerInvite = await request(workspace + "/invitations", 201, adminToken, {
@@ -300,25 +410,33 @@ const managerInvite = await request(workspace + "/invitations", 201, adminToken,
   expiresInHours: 72,
 });
 await request(invitationPath, 200, managerToken, { token: managerInvite.inviteToken });
-const updatedStore = await request(storePath, 200, managerToken, {
-  addressLine1: "1 Main Road, Unit 2",
-}, "PATCH");
+const updatedStore = await request(
+  storePath,
+  200,
+  managerToken,
+  {
+    addressLine1: "1 Main Road, Unit 2",
+  },
+  "PATCH"
+);
 assert.equal(updatedStore.addressLine1, "1 Main Road, Unit 2");
 assert.equal(updatedStore.latitude, store.latitude);
-console.log("Store management allowed an authorized manager edit and denied the employee edit.");
+console.log(
+  "Store management allowed an authorized manager edit and denied the employee edit."
+);
 for (const token of [employeeToken, managerToken, adminToken, outsideToken]) {
   const removed = await fetch(app + tracking + "/latest", {
     headers: { Authorization: "Bearer " + token },
   });
   assert.equal(removed.status, 404);
-  const samples = await fetch(
-    backend + "/rest/v1/location_events?select=id&trip_id=eq." + draft.trip.id,
-    {
-      headers: { apikey: local.ANON_KEY, Authorization: "Bearer " + token },
-    }
-  );
-  assert.equal(samples.status, 200);
-  assert.equal((await samples.json()).length, token === employeeToken ? 1 : 0);
+  for (const table of [
+    "location_events",
+    "latest_employee_locations",
+    "trip_tracking_sessions",
+  ]) {
+    const rows = await trackingRows(table, token);
+    assert.equal(rows.length, token === employeeToken ? 1 : 0, table);
+  }
 }
 const stopped = await request(
   tracking + "/sessions",
@@ -332,6 +450,7 @@ const stopped = await request(
 );
 assert.equal(stopped.status, "stopped");
 await request(tracking + "/events", 409, employeeToken, position);
+await assertClosedSession(session.id, "stopped");
 console.log(
   "Only the employee could read the consented GPS sample. Session closure blocked new samples."
 );
@@ -373,6 +492,13 @@ const confirmation = {
 const evidence = await request(confirmPath, 201, employeeToken, confirmation);
 const replayedEvidence = await request(confirmPath, 201, employeeToken, confirmation);
 assert.equal(replayedEvidence.id, evidence.id);
+// Leave a distinct, explicitly consented session active for the checkout trigger.
+const resumed = await request(tracking + "/sessions", 201, employeeToken, {
+  tripId: draft.trip.id,
+  consentRecordedAt: new Date().toISOString(),
+});
+assert.equal(resumed.status, "active");
+assert.notEqual(resumed.id, session.id);
 const checkoutRequest = { eventSource: "manual", idempotencyKey: randomUUID() };
 const checkedOut = await request(
   visitPath + "/checkout",
@@ -388,17 +514,37 @@ const replayedCheckout = await request(
 );
 assert.equal(checkedOut.visit.status, "submitted");
 assert.equal(replayedCheckout.visit.checkedOutAt, checkedOut.visit.checkedOutAt);
+await assertClosedSession(resumed.id, "completed");
+console.log(
+  "Stop and final checkout closed distinct GPS sessions. Both API and database rejected new readings."
+);
 assert.deepEqual(
   replayedCheckout.evidence.map((item) => item.id),
   [evidence.id]
 );
-const history = await request(storeActivity + "?kind=history&offset=0", 200, employeeToken);
-assert.ok(history.items.some((item) => item.id === checkin.visit.id && item.checkedOutAt));
-console.log("Store activity showed the assigned visit before check-in and in history after checkout.");
+const history = await request(
+  storeActivity + "?kind=history&offset=0",
+  200,
+  employeeToken
+);
+assert.ok(
+  history.items.some((item) => item.id === checkin.visit.id && item.checkedOutAt)
+);
+console.log(
+  "Store activity showed the assigned visit before check-in and in history after checkout."
+);
 const personalReport = workspace + "/reports?scope=personal";
-const personal = await request(personalReport + "&employeeUserId=" + admin.id, 200, employeeToken);
+const personal = await request(
+  personalReport + "&employeeUserId=" + admin.id,
+  200,
+  employeeToken
+);
 assert.equal(personal.days.length, 7);
-assert.equal(personal.days.find((day) => day.date === checkedOut.visit.checkedOutAt.slice(0, 10))?.count, 1);
+assert.equal(
+  personal.days.find((day) => day.date === checkedOut.visit.checkedOutAt.slice(0, 10))
+    ?.count,
+  1
+);
 const adminPersonal = await request(personalReport, 200, adminToken);
 assert.ok(adminPersonal.days.every((day) => day.count === 0));
 await request(personalReport, 403, outsideToken);
